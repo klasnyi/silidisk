@@ -73,9 +73,9 @@ private final class Bench {
     }
     /// What is read comes from the disk then, and not from the memory of the Mac.
     func reopen() {
-        for _ in 0..<5 where run("/usr/sbin/diskutil", "unmountDisk", image.bsd).code != 0 { sleep(1) }
+        let closed = (0..<8).contains { _ in run("/usr/sbin/diskutil", "unmountDisk", image.bsd).code == 0 || sleep(1) != 0 }
         run("/usr/sbin/diskutil", "mountDisk", image.bsd)
-        check("\(name): the files are there after the disk was closed and opened", spoiled.isEmpty && files.count > 0, "\(spoiled)")
+        check("\(name): the files are there after the disk was closed and opened", closed && spoiled.isEmpty && files.count > 0, "\(closed) \(spoiled)")
     }
     /// The disk has to stay as it is, and every file with it.
     func refused(_ what: String, _ job: Job, _ why: (Trouble?) -> Bool, tools: Tools = ownTools) {
@@ -316,11 +316,13 @@ private func checkOnlyExtended(_ folder: String) {
 }
 
 private func checkAPFS(_ folder: String) {
-    let i = Image(folder, "2g")
-    i.layout("GPT", "APFS", "SHOWN", "700m", "ExFAT", "BESIDE", "R")
+    let i = Image(folder, "3g")
+    i.layout("GPT", "APFS", "SHOWN", "2g", "ExFAT", "BESIDE", "R")
     let container = i.disk.partitions[0].container
     run("/usr/sbin/diskutil", "apfs", "addVolume", container, "APFS", "HIDDEN", "-role", "D")
     run("/usr/sbin/diskutil", "unmount", i.disk.partitions[0].volumes[0])
+    run("/usr/sbin/diskutil", "apfs", "addVolume", container, "APFS", "FREE", "-role", "D")
+    check("three volumes are there", FileManager.default.fileExists(atPath: "/Volumes/FREE"))
     // The window shows this partition as not connected: of a disk with macOS only the main volume is shown.
     let place = "/Volumes/HIDDEN"
     let held = Process()
@@ -330,15 +332,18 @@ private func checkAPFS(_ folder: String) {
     guard FileManager.default.fileExists(atPath: place), (try? held.run()) != nil else {
         return check("a volume with the role of data is connected", false, "\(i.disk.partitions)")
     }
+    let shown = i.disk.partitions[0]
+    check("a volume we do not show is connected: it is not said that nothing is", shown.used != nil && shown.mounts.isEmpty, "\(shown)")
     var trouble: Trouble?
     do { try performInChecks(.delete(i.disk.partitions[0]), i.disk, tools: ownTools, images: true) } catch { trouble = error as? Trouble }
+    check("the volume beside it, closed on the way, is open again", FileManager.default.fileExists(atPath: "/Volumes/FREE"))
     check(
         "a volume of APFS we do not show is in use: the partition is not deleted",
         trouble == .busy([held.processIdentifier]) && FileManager.default.fileExists(atPath: place) && i.disk.partitions.count == 2,
         "\(String(describing: trouble)) \(i.disk.partitions)")
     held.terminate()
     held.waitUntilExit()
-    for v in ["HIDDEN", "SHOWN"] { run("/usr/sbin/diskutil", "apfs", "deleteVolume", v) }
+    for v in ["HIDDEN", "FREE", "SHOWN"] { run("/usr/sbin/diskutil", "apfs", "deleteVolume", v) }
     check("APFS without volumes is still APFS", i.disk.partitions[0].format == .apfs && i.disk.partitions[0].volumes.isEmpty, "\(i.disk.partitions)")
     trouble = nil
     do { try performInChecks(.delete(i.disk.partitions[0]), i.disk, tools: ownTools, images: true) } catch { trouble = error as? Trouble }

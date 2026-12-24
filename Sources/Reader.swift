@@ -125,7 +125,7 @@ func readDisks() -> [Disk] {
             let main = volumes.filter { !serviceRoles.contains($0.role) }
             let apfs = p.content == "Apple_APFS" || p.content == "7C3457EF-0000-11AA-AA11-00306543ECAC"
             let container = apfs ? all.first { $0.above.contains(p.id) && $0.yes(kDADiskDescriptionMediaWholeKey) == true } : nil
-            return partition(p, main.isEmpty ? volumes : main, container?.bsd ?? "")
+            return partition(p, main.isEmpty ? volumes : main, container?.bsd ?? "", volumes.compactMap(\.mount))
         }
         let model = whole.text(kDADiskDescriptionDeviceModelKey)
         let vendor = whole.text(kDADiskDescriptionDeviceVendorKey)
@@ -156,14 +156,14 @@ func readDisks() -> [Disk] {
 /// What the window shows: an opened installer of some program is not a disk one looks for here.
 func realDisks() -> [Disk] { readDisks().filter { !$0.image } }
 
-private func partition(_ p: Media, _ volumes: [Media], _ container: String) -> Partition {
+private func partition(_ p: Media, _ volumes: [Media], _ container: String, _ mounted: [String]) -> Partition {
     var names: [String] = []
     for v in volumes {
         let n = v.text(kDADiskDescriptionVolumeNameKey)
         if !n.isEmpty, !names.contains(n) { names.append(n) }
     }
     let mounts = volumes.compactMap(\.mount)
-    let space = mounts.first.flatMap(stat)
+    let space = (mounts.first ?? mounted.first).flatMap(stat)
     // Volumes of APFS share the free space, so what is taken is counted from it.
     return Partition(
         label: names.joined(separator: ", "), size: p.size,
@@ -173,7 +173,8 @@ private func partition(_ p: Media, _ volumes: [Media], _ container: String) -> P
         },
         format: volumes.first.map { Format(kind: $0.kind!, type: $0.text(kDADiskDescriptionVolumeTypeKey)) }
             ?? (container.isEmpty ? nil : .apfs),
-        start: p.base, bsd: p.bsd, container: container, volumes: volumes.map(\.bsd), mounts: mounts)
+        start: p.base, id: p.id, bsd: p.bsd, container: container, volumes: volumes.map(\.bsd), mounts: mounts,
+        mounted: mounted)
 }
 
 private func stat(_ path: String) -> statfs? {

@@ -163,12 +163,9 @@ func checkStickPartitions(_ serial: String) {
     act("FAT32 becomes exFAT", part("TWO").map { .format($0, .both, "Два") })
     put("Два")
     act("APFS is deleted, two others stay", part("Три").map { .delete($0) })
-    for n in 1... {
-        do { try runDiskutil(["unmountDisk", first.bsd]) { _ in } } catch { if n < 5 { sleep(1); continue } }
-        break
-    }
+    let closed = (0..<8).contains { _ in (try? runDiskutil(["unmountDisk", first.bsd]) { _ in }) != nil || sleep(1) != 0 }
     try? runDiskutil(["mountDisk", first.bsd]) { _ in }
-    check("the files are there after the disk was closed and opened", files.count == 2 && files.allSatisfy { (try? String(contentsOfFile: path($0.key), encoding: .utf8)) == $0.value })
+    check("the files are there after the disk was closed and opened", closed && files.count == 2 && files.allSatisfy { (try? String(contentsOfFile: path($0.key), encoding: .utf8)) == $0.value })
     act("MBR: the whole disk for Windows and Mac", .erase(.both, "Весь"))
     act("the only partition is deleted", part("Весь").map { .delete($0) })
     act("the first half is created in the empty table", stick()?.gaps.first.map { .create($0, half, .both, "Половина") })

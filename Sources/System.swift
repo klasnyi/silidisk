@@ -79,7 +79,7 @@ func eject(_ d: Disk) throws {
 func withHolders(_ error: Error, _ d: Disk) -> Error {
     guard case Trouble.busy(let named) = error, named.isEmpty else { return error }
     let devices = Set(
-        d.partitions.flatMap(\.mounts).compactMap { path -> UInt32? in
+        d.partitions.flatMap(\.mounted).compactMap { path -> UInt32? in
             var s = stat()
             return lstat(path, &s) == 0 ? UInt32(bitPattern: s.st_dev) : nil
         })
@@ -158,7 +158,7 @@ struct Holder {
 /// Who keeps files of the disk open. Without administrator rights only the person's own processes are seen; `named` are those diskutil has complained about.
 func holders(_ d: Disk, _ named: [pid_t]) -> [Holder] {
     var found = named
-    for path in d.partitions.flatMap(\.mounts) {
+    for path in d.partitions.flatMap(\.mounted) {
         var pids = [pid_t](repeating: 0, count: 4096)
         let n = proc_listpidspath(
             UInt32(PROC_ALL_PIDS), 0, path, UInt32(PROC_LISTPIDSPATH_PATH_IS_VOLUME | PROC_LISTPIDSPATH_EXCLUDE_EVTONLY), &pids,

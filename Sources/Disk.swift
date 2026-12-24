@@ -58,7 +58,9 @@ enum Format: Equatable {
 struct Partition: Equatable {
     var label: String, size: Int64, used: Int64?, format: Format?  // nil: not recognised, never «empty»
     var start: Int64 = 0  // with the size it tells one partition from another: names like disk4s2 change places after any change of the table
+    var id: UInt64 = 0  // of the record in IOKit
     var bsd = "", container = "", volumes: [String] = [], mounts: [String] = []  // container: the disk APFS makes for its volumes
+    var mounted: [String] = []  // together with the volumes that are not shown, as those with the data of macOS
     var name: String { label.isEmpty ? L("Untitled") : label }
 }
 

@@ -41,8 +41,9 @@ private func perform(_ job: Job, _ d: Disk, _ said: (String) -> Void, _ t: Tools
             try create(g, size, q, job.name, now, t, images, said) { begun = true }
         }
     } catch {
+        if begun { t.known.forget(d) }
         guard let left = t.disks().first(where: { $0.id == d.id }) else { throw begun ? Trouble.lost : .gone }
-        // Partitions nobody holds may have been closed on the way.
+        // Partitions and volumes nobody holds may have been closed on the way.
         try? t.diskutil(["mountDisk", left.bsd]) { _ in }
         // Only where nothing could be lost the same look of the disk proves that nothing has happened: a partition erased a
         // moment ago may look the same too, and a line that macOS has not noticed yet does not show at all.
@@ -58,7 +59,11 @@ private func perform(_ job: Job, _ d: Disk, _ said: (String) -> Void, _ t: Tools
     // The other partitions have to be where they were, and this one as it was asked for. macOS needs a moment to look at them.
     for _ in 0..<50 {
         guard let after = t.disks().first(where: { $0.id == d.id }) else { throw Trouble.lost }
-        if job.isDone(now, after) { return t.known.add(after) }
+        if job.isDone(now, after) {
+            // Another name says nothing of the table: it was not read for that.
+            if job.lost != nil || job.isNew { t.known.add(after) }
+            return
+        }
         t.wait()
     }
     throw Trouble.failed(nil)
@@ -77,8 +82,10 @@ extension Disk {
     var contents: [Partition] {
         partitions.map {
             var p = $0
+            p.id = 0
             p.used = nil
             p.mounts = []
+            p.mounted = []
             p.volumes = []
             p.container = ""
             p.bsd = ""
@@ -138,7 +145,7 @@ private func release(_ p: Partition, _ d: Disk, _ t: Tools, _ images: Bool, _ sa
         t.known.add(d)
     }
     // The volumes of APFS lie on a disk of their own, and not all of them are shown to the person.
-    if !p.mounts.isEmpty || !p.container.isEmpty {
+    if !p.mounted.isEmpty || !p.container.isEmpty {
         said(L("Closing the partition"))
         do { try t.diskutil(p.container.isEmpty ? ["unmount", p.bsd] : ["unmountDisk", p.container]) { _ in } } catch {
             var only = d
@@ -149,7 +156,7 @@ private func release(_ p: Partition, _ d: Disk, _ t: Tools, _ images: Bool, _ sa
     // Closing may take long, and it is the last moment to look.
     let now = try verified(d, t, images)
     guard now.places == d.places, now.entries == d.entries,
-        let same = now.partitions.first(where: { $0.start == p.start && $0.size == p.size && $0.mounts.isEmpty })
+        let same = now.partitions.first(where: { $0.start == p.start && $0.size == p.size && $0.mounted.isEmpty })
     else { throw Trouble.changed }
     return same
 }

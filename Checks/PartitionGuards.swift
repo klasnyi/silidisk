@@ -5,7 +5,7 @@ func partitionAgreement(_ name: String) -> String { L("I understand that all fil
 private let GB: Int64 = 1 << 30
 private let first = Partition(label: "ONE", size: 20 * GB, used: 5, format: .exFAT, start: Gap.step, bsd: "disk77s1")
 private let second = Partition(
-    label: "TWO", size: 10 * GB, used: 5, format: .fat32, start: 21 * GB, bsd: "disk77s2", volumes: ["disk77s2"], mounts: ["/Volumes/TWO"])
+    label: "TWO", size: 10 * GB, used: 5, format: .fat32, start: 21 * GB, bsd: "disk77s2", volumes: ["disk77s2"], mounts: ["/Volumes/TWO"], mounted: ["/Volumes/TWO"])
 private let space = Gap(start: 31 * GB, size: 20 * GB, after: "disk77s2")
 private let stick = Disk(
     id: 7, bsd: "disk77", kind: .stick, model: "Vela", serial: "A1", size: 60 * GB, partitions: [first, second], table: .mbr, gaps: [space],
@@ -61,7 +61,7 @@ func checkPartitionGuards() {
                 if a[0] == fails { throw why }
                 switch a[0] {
                 case "unmount", "unmountDisk":
-                    for i in disk.partitions.indices { disk.partitions[i].mounts = [] }
+                    for i in disk.partitions.indices { (disk.partitions[i].mounts, disk.partitions[i].mounted) = ([], []) }
                     closing?(&disk)
                 case "eraseVolume", "apfs", "addPartition", "partitionDisk", "rename":
                     apply()
@@ -123,7 +123,7 @@ func checkPartitionGuards() {
         "apfs deleteContainer disk77s2 ExFAT KINO 0")
     let bareAPFS = with(gpt) {
         $0.partitions[1].volumes = []
-        $0.partitions[1].mounts = []
+        ($0.partitions[1].mounts, $0.partitions[1].mounted) = ([], [])
     }
     works(
         "APFS with nothing connected that we show: closed all the same", .delete(bareAPFS.partitions[1]), on: bareAPFS, "unmountDisk disk78",
@@ -177,6 +177,17 @@ func checkPartitionGuards() {
         _ = attempt(job, stick, known: after)
         check("after its own work the app knows the table", after.has(with(job.result(stick)) { $0.entries = $0.partitions.count }))
     }
+    let renamed = Known()
+    check(
+        "renamed: the table has not been read, and it is not taken for a known one",
+        attempt(.rename(one, "KINO"), holes, known: renamed) == nil && !renamed.has(holes))
+    let failed = Known()
+    failed.add(holes)
+    _ = attempt(.delete(two), holes, fails: "eraseVolume", known: failed)
+    check("diskutil failed on the way: the table is not known any more", !failed.has(holes))
+    let written = Known()
+    written.add(holes)
+    check("somebody has written to the table, macOS has made new records: it is not known any more", !written.has(with(holes) { $0.partitions[0].id = 99 }))
     check("the system needs time to look at the partitions: not taken for a failure", attempt(.delete(two), slow: 5) == nil)
     works("renamed", .rename(one, "KINO"), "mount disk77s1", "rename disk77s1 KINO")
     let ntfs = with { $0.partitions[1].format = .ntfs }
@@ -256,7 +267,7 @@ func checkPartitionGuards() {
         "another disk while the window with the password is open: the table is not touched",
         got == .changed && !done.contains { $0.hasPrefix("table") }, "\(String(describing: got)), \(done)")
     for (what, change) in [
-        ("another disk", { $0.serial = "A2" }), ("connected again", { $0.partitions[1].mounts = ["/Volumes/TWO"] }),
+        ("another disk", { $0.serial = "A2" }), ("connected again", { $0.partitions[1].mounted = ["/Volumes/TWO"] }),
         ("a partition is gone", { $0.partitions.removeFirst() }),
     ] as [(String, (inout Disk) -> Void)] {
         for job in [Job.delete(two), .format(two, .both, "KINO")] {
@@ -336,6 +347,9 @@ private func checkTables() {
     check("the table that guards a GPT", added(sector([line(0xEE, 1, 9)])) == nil)
     // As on a flash drive written with an image of Linux: macOS shows nothing of the first line, and the system lies there.
     check("a line of type 0 with a size", added(sector([line(0, 9 << 20, 9)])) == nil)
+    var garbage = none
+    garbage[0] = 0x80
+    check("a line with neither type nor size is free, whatever else is in it", added(sector([a, garbage, b])) != nil)
     check("not a table", MBR([UInt8](repeating: 0, count: 512)) == nil)
 
     // The disk the person has seen against the table read from the disk at the last moment.
