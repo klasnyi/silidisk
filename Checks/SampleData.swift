@@ -19,7 +19,7 @@ let sampleDisks = [
         partitions: [
             Partition(label: archive, size: 500 * GB, used: 312 * GB, format: .ntfs, start: Gap.step),
             Partition(label: exchange, size: 300 * GB, used: 48_600_000_000, format: .exFAT, start: 501 * GB),
-        ], table: .mbr, gaps: [Gap(start: 802 * GB, size: 190735 << 20)], entries: 2),
+        ], table: .mbr, gaps: [Gap(start: 802 * GB, size: 190735 << 20)], entries: 2, holes: true),
     Disk(
         id: 3, bsd: "disk93", kind: .card, model: "Lumen SD", serial: "LSD-004418", size: 32 * GB,
         partitions: [Partition(label: "", size: 32 * GB, used: nil, format: nil)]),

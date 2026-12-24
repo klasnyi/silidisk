@@ -174,8 +174,9 @@ final class DiskBar: NSView {
                 edge.setLineDash([5, 4], count: 2, phase: 0)
                 NSColor.tertiaryLabelColor.setStroke()
                 edge.stroke()
-                line(L("Free space"), 19, small, .secondaryLabelColor)
-                line(bytes(piece.size), 37, small, .secondaryLabelColor)
+                let fits = L("Free space").size(withAttributes: [.font: small]).width < r.width - 20
+                if fits { line(L("Free space"), 19, small, .secondaryLabelColor) }
+                line(bytes(piece.size), fits ? 37 : 28, small, .secondaryLabelColor)
                 continue
             }
             let c = Self.color(i, p)

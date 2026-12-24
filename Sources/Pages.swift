@@ -151,13 +151,13 @@ extension Browser {
             right: [button(L("Cancel")) { [unowned self] in showDisk(shown ?? d) }, rename])
     }
 
-    private func passwordBox(_ why: String, again: Bool = false) -> NSView {
+    private func passwordBox(_ why: String, twice: Bool = false) -> NSView {
         box([
             row([
                 symbol("key.fill", 18, width: 38),
                 column(
                     [
-                        label(again ? L("And once more, for NTFS") : L("macOS will ask for a password"), 13, .semibold),
+                        label(twice ? L("macOS will ask for a password twice") : L("macOS will ask for a password"), 13, .semibold),
                         text(why + " " + L("The window belongs to the system, the app does not see the password."), 12),
                     ], spacing: 2),
             ])
@@ -243,15 +243,14 @@ extension Browser {
         let writes = job.purpose == .windows && !creates
         if creates {
             body.append(passwordBox(L("macOS itself cannot add a partition to a disk like this one, and only an administrator may let the app do it.")))
-        }
-        if reads {
+        } else if reads && writes {
             body.append(
-                passwordBox(
-                    L(
-                        "There is free space on the disk. The app first reads the partition table to be sure that nothing is hidden there, and only an administrator may allow it."
-                    )))
+                passwordBox(L("First to read the partition table and see that nothing is hidden in the free space, then to write NTFS."), twice: true))
+        } else if reads {
+            body.append(passwordBox(L("The app first reads the partition table to see that nothing is hidden in the free space.")))
+        } else if writes {
+            body.append(passwordBox(L("Only an administrator may write NTFS to a disk.")))
         }
-        if writes { body.append(passwordBox(L("Only an administrator may write NTFS to a disk."), again: reads)) }
         if case .create = job { _ = primary(go) } else {
             go.isEnabled = false
             go.hasDestructiveAction = true  // no Return key on purpose
