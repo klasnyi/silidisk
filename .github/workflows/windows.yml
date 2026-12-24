@@ -1,0 +1,18 @@
+# Windows opens disks divided by the app on a Mac: chkdsk, formats, files. See Checks/Disks.swift in the main branch.
+name: windows
+on:
+  push:
+    branches: [windows-check]
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    env:
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - shell: bash
+        run: mkdir disks && zstd -d --long=27 disks.tar.zst -o disks.tar && tar -xf disks.tar -C disks && rm disks.tar && ls -la disks
+      - run: python windows.py disks
