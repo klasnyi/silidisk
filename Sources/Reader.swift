@@ -5,6 +5,7 @@ import IOKit
 /// One IOMedia: a whole disk, a partition or a volume inside APFS.
 private struct Media {
     let id: UInt64, above: [UInt64]  // the media it lies on, the nearest first
+    let all: Set<UInt64>  // the same along every way up: a volume may lie on several disks at once
     let about: [String: Any], serial: String, base: Int64, place: Int, role: String, snapshot: Bool
     var content: String { about[kDADiskDescriptionMediaContentKey as String] as? String ?? "" }
     var bsd: String { about[kDADiskDescriptionMediaBSDNameKey as String] as? String ?? "" }
@@ -46,7 +47,24 @@ private struct Media {
             if IOObjectConformsTo(entry, "IOUSBHostDevice") != 0 { serial = value("USB Serial Number") as? String ?? serial ?? "" }
         }
         self.above = above
+        all = Media.everything(above: service)
         self.serial = (serial ?? "").trimmingCharacters(in: .whitespaces)
+    }
+}
+
+extension Media {
+    private static func everything(above entry: io_registry_entry_t) -> Set<UInt64> {
+        var found: Set<UInt64> = []
+        var parents: io_iterator_t = 0
+        guard IORegistryEntryGetParentIterator(entry, kIOServicePlane, &parents) == KERN_SUCCESS else { return [] }
+        defer { IOObjectRelease(parents) }
+        while case let p = IOIteratorNext(parents), p != 0 {
+            if IOObjectConformsTo(p, "IOMedia") != 0 { found.insert(entryID(p)) }
+            // Above the first disk there are only controllers.
+            if IOObjectConformsTo(p, "IOBlockStorageDevice") == 0 { found.formUnion(everything(above: p)) }
+            IOObjectRelease(p)
+        }
+        return found
     }
 }
 
@@ -96,7 +114,8 @@ func readDisks() -> [Disk] {
         let bare = parts.isEmpty && (table == .none || whole.kind != nil)
         let partitions = (bare ? [whole] : parts).map { p -> Partition in
             // The volume lies on several disks at once, so nothing of it is told about this one.
-            if p.content == "Apple_RAID" || p.content.hasPrefix("52414944-") {
+            let shared = all.contains { $0.all.contains(p.id) && $0.all.count > $0.above.count }
+            if shared || p.content == "Apple_RAID" || p.content.hasPrefix("52414944-") {
                 return Partition(label: "", size: p.size, used: nil, format: .raid, start: p.base, bsd: p.bsd)
             }
             let volumes = all.filter { v in
@@ -104,7 +123,9 @@ func readDisks() -> [Disk] {
                     && (!v.snapshot || v.mount == "/")
             }
             let main = volumes.filter { !serviceRoles.contains($0.role) }
-            return partition(p, main.isEmpty ? volumes : main)
+            let apfs = p.content == "Apple_APFS" || p.content == "7C3457EF-0000-11AA-AA11-00306543ECAC"
+            let container = apfs ? all.first { $0.above.contains(p.id) && $0.yes(kDADiskDescriptionMediaWholeKey) == true } : nil
+            return partition(p, main.isEmpty ? volumes : main, container?.bsd ?? "")
         }
         let model = whole.text(kDADiskDescriptionDeviceModelKey)
         let vendor = whole.text(kDADiskDescriptionDeviceVendorKey)
@@ -125,14 +146,17 @@ func readDisks() -> [Disk] {
             image: link == "Virtual Interface", writable: whole.yes(kDADiskDescriptionMediaWritableKey) == true,
             table: bare ? .none : table,
             gaps: bare ? [] : Gap.all(table, whole.size, sector, every.map { ($0.base, $0.size, $0.bsd) }),
-            entries: every.count, logical: table == .mbr && every.contains { $0.place > 4 })
+            entries: every.count,
+            holes: !bare && table == .mbr
+                && !Gap.all(table, whole.size, sector, every.map { ($0.base, $0.size, $0.bsd) }, least: Gap.suspicious).isEmpty,
+            logical: table == .mbr && every.contains { $0.place > 4 })
     }.sorted { $0.bsd.localizedStandardCompare($1.bsd) == .orderedAscending }
 }
 
 /// What the window shows: an opened installer of some program is not a disk one looks for here.
 func realDisks() -> [Disk] { readDisks().filter { !$0.image } }
 
-private func partition(_ p: Media, _ volumes: [Media]) -> Partition {
+private func partition(_ p: Media, _ volumes: [Media], _ container: String) -> Partition {
     var names: [String] = []
     for v in volumes {
         let n = v.text(kDADiskDescriptionVolumeNameKey)
@@ -147,8 +171,9 @@ private func partition(_ p: Media, _ volumes: [Media]) -> Partition {
             let left = p.size - Int64($0.f_bavail) * Int64($0.f_bsize)
             return left < 0 ? nil : left
         },
-        format: volumes.first.map { Format(kind: $0.kind!, type: $0.text(kDADiskDescriptionVolumeTypeKey)) }, start: p.base, bsd: p.bsd,
-        volumes: volumes.map(\.bsd), mounts: mounts)
+        format: volumes.first.map { Format(kind: $0.kind!, type: $0.text(kDADiskDescriptionVolumeTypeKey)) }
+            ?? (container.isEmpty ? nil : .apfs),
+        start: p.base, bsd: p.bsd, container: container, volumes: volumes.map(\.bsd), mounts: mounts)
 }
 
 private func stat(_ path: String) -> statfs? {

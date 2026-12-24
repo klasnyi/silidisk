@@ -22,6 +22,7 @@ func checkPartitionGuards() {
         $0.table = .gpt
         $0.entries = 3
         $0.partitions[1].format = .apfs
+        $0.partitions[1].container = "disk78"
         $0.partitions[1].volumes = ["disk78s1"]
     }
     let (one, two) = (stick.partitions[0], stick.partitions[1])
@@ -29,8 +30,11 @@ func checkPartitionGuards() {
     /// `now`: what the system says about the disk at first; `meanwhile`: how it changes while the person types the password.
     func attempt(
         _ job: Job, _ asked: Disk = stick, now: Disk? = nil, gone: Bool = false, fails: String = "", with why: Trouble = .failed(-1),
-        password: Bool = true, meanwhile: ((inout Disk) -> Void)? = nil, spoils: ((inout Disk) -> Void)? = nil
+        password: Bool = true, meanwhile: ((inout Disk) -> Void)? = nil, closing: ((inout Disk) -> Void)? = nil,
+        spoils: ((inout Disk) -> Void)? = nil, slow: Int = 0, odd: Bool = false, known: Known = Known()
     ) -> Trouble? {
+        var hurry = slow
+        var late: Disk?
         var disk = now ?? asked
         done = []
         func apply() {
@@ -45,13 +49,25 @@ func checkPartitionGuards() {
             spoils?(&disk)
         }
         let tools = Tools(
-            disks: { gone ? [] : [disk] },
+            disks: {
+                if hurry > 0, let late {
+                    hurry -= 1
+                    return [late]
+                }
+                return gone ? [] : [disk]
+            },
             diskutil: { a, _ in
                 done.append(a.joined(separator: " "))
                 if a[0] == fails { throw why }
                 switch a[0] {
-                case "unmount", "unmountDisk": for i in disk.partitions.indices { disk.partitions[i].mounts = [] }
-                case "eraseVolume", "apfs", "addPartition", "partitionDisk", "rename": apply()
+                case "unmount", "unmountDisk":
+                    for i in disk.partitions.indices { disk.partitions[i].mounts = [] }
+                    closing?(&disk)
+                case "eraseVolume", "apfs", "addPartition", "partitionDisk", "rename":
+                    apply()
+                    // For a moment the system does not know what is on the others.
+                    late = disk
+                    for i in disk.partitions.indices { late!.partitions[i].format = nil }
                 default: break
                 }
             },
@@ -61,18 +77,25 @@ func checkPartitionGuards() {
                 meanwhile?(&disk)
                 return Foundation.open("/dev/null", O_RDWR)
             },
+            openToRead: {
+                done.append("read " + $0)
+                guard password else { throw Trouble.password }
+                return Foundation.open("/dev/null", O_RDONLY)
+            },
             ntfs: { _, at, size, _, n in
+                if fails == "ntfs" { throw Trouble.ntfs("no") }
                 done.append("ntfs \(at) \(size) \(n)")
                 if let i = disk.partitions.firstIndex(where: { $0.bsd == "disk77s9" }) { disk.partitions[i].format = .ntfs }
             }, label: { _, size, _, n in
                 done.append("label \(size) \(n)")
                 apply()
+                if fails == "label" { throw Trouble.ntfs("not closed") }
             }, table: { _, d, start, size, before in
                 try before()
                 done.append("table \(start) \(size)")
                 apply()
                 if job.purpose == .windows { disk.partitions[disk.partitions.count - 1].format = .ntfs }
-            })
+            }, read: { _, _ in if odd { throw Trouble.odd } }, known: known, wait: {})
         do {
             try performInChecks(job, asked, tools: tools, images: false)
             return nil
@@ -98,6 +121,13 @@ func checkPartitionGuards() {
     works(
         "APFS is formatted by a command of its own", .format(gpt.partitions[1], .both, "KINO"), on: gpt, "unmountDisk disk78",
         "apfs deleteContainer disk77s2 ExFAT KINO 0")
+    let bareAPFS = with(gpt) {
+        $0.partitions[1].volumes = []
+        $0.partitions[1].mounts = []
+    }
+    works(
+        "APFS with nothing connected that we show: closed all the same", .delete(bareAPFS.partitions[1]), on: bareAPFS, "unmountDisk disk78",
+        "apfs deleteContainer disk77s2 free free 0")
     let joined = Job.format(gpt.partitions[1], .both, "KINO").result(gpt)
     check(
         "APFS is formatted: the free place after it joins it, and this is shown", joined.gaps.isEmpty && joined.partitions[1].size == 30 * GB,
@@ -118,9 +148,36 @@ func checkPartitionGuards() {
         $0.entries = 0
         $0.gaps = [Gap(start: Gap.step, size: 59 * GB)]
     }
+    let half = Job.create(empty.gaps[0], 5 * GB, .both, "KINO")
     works(
-        "an empty table is made anew, the rest stays free", .create(empty.gaps[0], 5 * GB, .both, "KINO"), on: empty,
-        "partitionDisk disk77 2 MBR ExFAT KINO \(5 * GB)B free free 0")
+        "an empty MBR the app has not seen before: read before it is written", half, on: empty, "unmountDisk disk77", "open /dev/rdisk77",
+        "table \(Gap.step) \(5 * GB)", "eraseVolume ExFAT KINO disk77s9", "mountDisk disk77")
+    let left = Known()
+    left.add(empty)
+    check(
+        "an empty MBR left by the app itself is made anew without a password, the rest stays free",
+        attempt(half, empty, known: left) == nil && done == ["partitionDisk disk77 2 MBR ExFAT KINO \(5 * GB)B free free 0"], "\(done)")
+    let bare = with(empty) { $0.table = .gpt }
+    works("an empty GPT", half, on: bare, "partitionDisk disk77 2 GPT ExFAT KINO \(5 * GB)B free free 0")
+    let holes = with { $0.holes = true }
+    for (job, last) in [(Job.delete(two), "free free"), (.format(two, .both, "KINO"), "ExFAT KINO")] {
+        works(
+            "free space on MBR: the table is read first, the disk stays connected", job, on: holes, "read /dev/rdisk77", "unmount disk77s2",
+            "eraseVolume \(last) disk77s2")
+        let known = Known()
+        known.add(holes)
+        check("the table is known: no password", attempt(job, holes, known: known) == nil && !done.contains { $0.hasPrefix("read") }, "\(done)")
+        check(
+            "something hidden in the table: nothing is touched", attempt(job, holes, odd: true) == .odd && done == ["read /dev/rdisk77", "mountDisk disk77"],
+            "\(done)")
+        check(
+            "no password to read the table: nothing is touched",
+            attempt(job, holes, password: false) == .noAccess && done == ["read /dev/rdisk77", "mountDisk disk77"], "\(done)")
+        let after = Known()
+        _ = attempt(job, stick, known: after)
+        check("after its own work the app knows the table", after.has(with(job.result(stick)) { $0.entries = $0.partitions.count }))
+    }
+    check("the system needs time to look at the partitions: not taken for a failure", attempt(.delete(two), slow: 5) == nil)
     works("renamed", .rename(one, "KINO"), "mount disk77s1", "rename disk77s1 KINO")
     let ntfs = with { $0.partitions[1].format = .ntfs }
     works(
@@ -170,6 +227,14 @@ func checkPartitionGuards() {
     refused("larger than the free place", .create(space, 21 * GB, .both, "KINO"), .unsuitable)
     refused("too small", .create(space, Gap.step, .both, "KINO"), .unsuitable)
     refused("a name FAT32 does not take", .format(two, .tv, "КИНО"), .unsuitable)
+    let tiny = with { $0.partitions[1].size = 20 << 20 }
+    refused("FAT32 on a partition that is too small", .format(tiny.partitions[1], .tv, "KINO"), .unsuitable, tiny)
+    let huge = with(gpt) {
+        $0.size = 3000 * GB
+        $0.partitions[1].size = 1500 * GB
+        $0.gaps = [Gap(start: 1521 * GB, size: 1000 * GB, after: "disk77s2")]
+    }
+    refused("APFS becomes FAT32 and together with the free place is over 2 TB", .format(huge.partitions[1], .tv, "KINO"), .unsuitable, huge)
     refused("a new name FAT32 does not take", .rename(two, "КИНО"), .unsuitable)
     refused("NTFS on sectors of 4096 bytes", .format(two, .windows, "KINO"), .unsuitable, with { $0.sector = 4096 })
 
@@ -190,6 +255,27 @@ func checkPartitionGuards() {
     check(
         "another disk while the window with the password is open: the table is not touched",
         got == .changed && !done.contains { $0.hasPrefix("table") }, "\(String(describing: got)), \(done)")
+    for (what, change) in [
+        ("another disk", { $0.serial = "A2" }), ("connected again", { $0.partitions[1].mounts = ["/Volumes/TWO"] }),
+        ("a partition is gone", { $0.partitions.removeFirst() }),
+    ] as [(String, (inout Disk) -> Void)] {
+        for job in [Job.delete(two), .format(two, .both, "KINO")] {
+            let got = attempt(job, closing: change)
+            check(
+                "\(what) while the partition was being closed: not erased", got == .changed && !done.contains { $0.hasPrefix("eraseVolume") },
+                "\(String(describing: got)) \(done)")
+        }
+    }
+    check(
+        "the numbers have changed places while it was being closed: the right partition is deleted",
+        attempt(.delete(two), closing: { ($0.partitions[0].bsd, $0.partitions[1].bsd) = ("disk77s2", "disk77s1") }) == nil
+            && done.last == "eraseVolume free free disk77s1", "\(done)")
+    var told = attempt(.create(space, 5 * GB, .windows, "Кино"), gpt, fails: "ntfs")
+    check(
+        "created, but NTFS did not come out: it is not said that files have been erased",
+        told == .ntfs("no") && told!.words(.create(space, 5 * GB, .windows, "Кино")) != told!.words(.erase(.windows, "Кино")), "\(String(describing: told))")
+    told = attempt(.rename(ntfs.partitions[1], "Кино"), ntfs, fails: "label")
+    check("the engine has begun to rename and failed: it is not said that nothing has changed", told == .failed(nil), "\(String(describing: told))")
     // The files are gone here, though the partition looks just as it did.
     let same = with { $0.partitions[0].label = "USB DISK" }
     let after = attempt(.format(same.partitions[0], .windows, "USB DISK"), same, password: false)
@@ -203,7 +289,7 @@ func checkPartitionGuards() {
     check("diskutil could not create, the disk is as it was", attempt(.create(space, 5 * GB, .both, "KINO"), gpt, fails: "addPartition") == .unchanged(-1))
     for (what, change) in [
         ("the partition beside is gone", { $0.partitions.removeFirst() }), ("the partition beside has another size", { $0.partitions[0].size += 512 }),
-        ("the partition beside has another format", { $0.partitions[0].format = nil }),
+        ("the partition beside has another format", { $0.partitions[0].format = nil }), ("a hidden partition is gone", { $0.entries -= 1 }),
     ] as [(String, (inout Disk) -> Void)] {
         for job in [Job.delete(two), .format(two, .both, "KINO"), create, .rename(two, "KINO")] {
             let got = attempt(job, spoils: change)
@@ -248,6 +334,8 @@ private func checkTables() {
     check("over a partition", added(sector([a, b]), 5 << 29, 1 << 30) == nil && added(sector([a]), 0, 4 << 30) == nil)
     check("an extended partition", [5, 0x0F, 0x85].allSatisfy { added(sector([a, line($0, 5 << 20, 9)])) == nil })
     check("the table that guards a GPT", added(sector([line(0xEE, 1, 9)])) == nil)
+    // As on a flash drive written with an image of Linux: macOS shows nothing of the first line, and the system lies there.
+    check("a line of type 0 with a size", added(sector([line(0, 9 << 20, 9)])) == nil)
     check("not a table", MBR([UInt8](repeating: 0, count: 512)) == nil)
 
     // The disk the person has seen against the table read from the disk at the last moment.
@@ -271,6 +359,8 @@ private func checkTables() {
     check("one more partition in the table: not touched", !written(lines + [line(0x83, UInt32(40 * GB / 512), 9)], stick))
     check("a partition is not in the table: not touched", !written([lines[0]], stick) && !written([lines[0], line(7, 9 << 20, 9)], stick))
     check("a hidden partition is not in the table: not touched", !written(lines, more))
+    check("a line of type 0 with a size: not touched", !written(lines + [line(0, UInt32(40 * GB / 512), 9)], stick))
+    check("an extended partition: not touched", !written(lines + [line(0x0F, UInt32(40 * GB / 512), 9)], more))
 
     print("Free places")
     let MB: Int64 = 1 << 20
@@ -354,6 +444,16 @@ private func checkPartitionPages() {
     t.type("NEW")
     t.press(L("Rename"))
     check("renamed, the disk is shown again", t.wait(for: "NEW", 5) && t.find(L("Eject")) != nil, "\(t.texts)")
+    // A page for a new format is open, and meanwhile files are put on the partition.
+    let choosing = Stage()
+    choosing.pick(archive)
+    choosing.press(L("Format…"), 1)
+    choosing.browser.update(fuller)
+    choosing.wait(0.1)
+    choosing.press(L("Next"))
+    check(
+        "files put on the partition while its new format was being chosen are seen",
+        choosing.texts.contains { $0.contains(bytes(299_000_000_000)) && $0.contains(exchange) }, "\(choosing.texts)")
     var held = sampleWork()
     var asked: [Partition] = []
     held.change = { _, _, _, done in done(.busy([]), sampleDisks) }
@@ -384,5 +484,5 @@ private func checkPartitionPages() {
     check("no partitions: the disk has a name, a partition can be created", none.texts.contains("Vela Mini") && none.find(L("Create Partition…")) != nil, "\(none.texts)")
     none.press(L("Format Disk…"))
     none.press(L("Next"))
-    check("formatting a disk without partitions", none.texts.contains(L("There are no partitions on the disk.")), "\(none.texts)")
+    check("formatting a disk without partitions", none.texts.contains(L("macOS shows no partitions on this disk.")), "\(none.texts)")
 }

@@ -19,48 +19,49 @@ private func perform(_ job: Job, _ d: Disk, _ said: (String) -> Void, _ t: Tools
     do {
         switch job {
         case .erase: break
-        case .rename(let p, _): try rename(p, job.name, now, t, images, said)
-        case .delete(let p):
-            try release(p, now, t, said)
+        case .rename(let p, _): try rename(p, job.name, now, t, images, said) { begun = true }
+        case .delete(let old):
+            let p = try release(old, now, t, images, said)
             said(L("Changing the partition table"))
             begun = true
-            let old = p.format == .apfs
-            try t.diskutil(old ? ["apfs", "deleteContainer", p.bsd, "free", "free", "0"] : ["eraseVolume", "free", "free", p.bsd]) { _ in }
-        case .format(let p, let q, _):
-            try release(p, now, t, said)
+            try t.diskutil(
+                p.container.isEmpty ? ["eraseVolume", "free", "free", p.bsd] : ["apfs", "deleteContainer", p.bsd, "free", "free", "0"]
+            ) { _ in }
+        case .format(let old, let q, _):
+            let p = try release(old, now, t, images, said)
             said(L("Creating \(q.format.name)"))
             begun = true
             let (kind, first) = q.firstFormat(job.name)
             // The command for APFS takes no other size than 0: the free place right after the partition joins it.
-            try t.diskutil(p.format == .apfs ? ["apfs", "deleteContainer", p.bsd, kind, first, "0"] : ["eraseVolume", kind, first, p.bsd]) {
-                _ in
-            }
+            try t.diskutil(
+                p.container.isEmpty ? ["eraseVolume", kind, first, p.bsd] : ["apfs", "deleteContainer", p.bsd, kind, first, "0"]
+            ) { _ in }
             if q == .windows { try makeNTFS(d, at: p.start, job.name, said, t, images) }
         case .create(let g, let size, let q, _):
             try create(g, size, q, job.name, now, t, images, said) { begun = true }
         }
     } catch {
-        let left = t.disks().first { $0.id == d.id }
-        guard let left else { throw Trouble.lost }
+        guard let left = t.disks().first(where: { $0.id == d.id }) else { throw begun ? Trouble.lost : .gone }
         // Partitions nobody holds may have been closed on the way.
         try? t.diskutil(["mountDisk", left.bsd]) { _ in }
-        // An exFAT partition erased a moment ago looks the same as before: about lost files the same look proves nothing.
-        if !begun || job.lost == nil && left.contents == now.contents {
-            switch error {
-            case Trouble.failed(let code): throw Trouble.unchanged(code)
-            case Trouble.ntfs: throw Trouble.unchanged(nil)
-            case Trouble.password: throw Trouble.noAccess
-            default: throw error
-            }
-        }
+        // Only where nothing could be lost the same look of the disk proves that nothing has happened: a partition erased a
+        // moment ago may look the same too, and a line that macOS has not noticed yet does not show at all.
+        let same = job.isNew && now.table == .gpt && left.contents == now.contents && left.entries == now.entries
         switch error {
+        case Trouble.failed(let code) where !begun || same: throw Trouble.unchanged(code)
+        case Trouble.ntfs where !begun || same: throw Trouble.unchanged(nil)
+        case Trouble.password where !begun || same: throw Trouble.noAccess
         case Trouble.password, Trouble.ntfs, Trouble.failed: throw error
-        default: throw Trouble.failed(nil)
+        default: throw begun ? Trouble.failed(nil) : error
         }
     }
-    // The other partitions have to be where they were, and this one as it was asked for.
-    guard let after = t.disks().first(where: { $0.id == d.id }) else { throw Trouble.lost }
-    guard job.isDone(now, after) else { throw Trouble.failed(nil) }
+    // The other partitions have to be where they were, and this one as it was asked for. macOS needs a moment to look at them.
+    for _ in 0..<50 {
+        guard let after = t.disks().first(where: { $0.id == d.id }) else { throw Trouble.lost }
+        if job.isDone(now, after) { return t.known.add(after) }
+        t.wait()
+    }
+    throw Trouble.failed(nil)
 }
 
 extension Disk {
@@ -79,6 +80,7 @@ extension Disk {
             p.used = nil
             p.mounts = []
             p.volumes = []
+            p.container = ""
             p.bsd = ""
             return p
         }
@@ -89,6 +91,9 @@ extension Job {
     /// Whether `after` is what was asked for, and the partitions beside are the same.
     func isDone(_ before: Disk, _ after: Disk) -> Bool {
         func others(_ d: Disk, _ but: Range<Int64>) -> [Partition] { d.contents.filter { !but.contains($0.start) } }
+        // A hidden partition must not get lost either. diskutil may add one of its own.
+        func hidden(_ d: Disk) -> Int { d.entries - d.partitions.count }
+        guard hidden(after) >= hidden(before) else { return false }
         switch self {
         case .erase: return after.partitions.count == 1
         case .delete(let p):
@@ -121,17 +126,32 @@ extension Purpose {
     }
 }
 
-/// Closes one partition. diskutil would delete it together with files that are open right now, without a word (seen 24.12.2026).
-private func release(_ p: Partition, _ d: Disk, _ t: Tools, _ said: (String) -> Void) throws {
-    guard !p.mounts.isEmpty else { return }
-    said(L("Closing the partition"))
-    // The volumes of APFS lie on a disk of their own.
-    let container = p.format == .apfs ? p.volumes.first?.firstMatch(of: #/^disk[0-9]+/#).map { String($0.output) } : nil
-    do { try t.diskutil(container.map { ["unmountDisk", $0] } ?? ["unmount", p.bsd]) { _ in } } catch {
-        var only = d
-        only.partitions = [p]
-        throw withHolders(error, only)
+/// Closes one partition and finds it once more. diskutil would delete it together with files that are open right now, without a
+/// word (seen 24.12.2026).
+private func release(_ p: Partition, _ d: Disk, _ t: Tools, _ images: Bool, _ said: (String) -> Void) throws -> Partition {
+    if t.known.mustRead(d) {
+        said(L("Waiting for the password in the macOS window"))
+        let fd = try t.openToRead("/dev/r" + d.bsd)
+        defer { close(fd) }
+        _ = try verified(d, t, images)
+        try t.read(fd, d)
+        t.known.add(d)
     }
+    // The volumes of APFS lie on a disk of their own, and not all of them are shown to the person.
+    if !p.mounts.isEmpty || !p.container.isEmpty {
+        said(L("Closing the partition"))
+        do { try t.diskutil(p.container.isEmpty ? ["unmount", p.bsd] : ["unmountDisk", p.container]) { _ in } } catch {
+            var only = d
+            only.partitions = [p]
+            throw withHolders(error, only)
+        }
+    }
+    // Closing may take long, and it is the last moment to look.
+    let now = try verified(d, t, images)
+    guard now.places == d.places, now.entries == d.entries,
+        let same = now.partitions.first(where: { $0.start == p.start && $0.size == p.size && $0.mounts.isEmpty })
+    else { throw Trouble.changed }
+    return same
 }
 
 private func create(
@@ -140,11 +160,13 @@ private func create(
 ) throws {
     let (kind, first) = p.firstFormat(name)
     let length = size == g.size ? "0" : "\(size)B"
-    if d.table == .gpt || d.entries == 0 {
+    // An empty MBR may hide what macOS does not show; only a table the app knows is made anew without looking.
+    let anew = d.entries == 0 && (d.table == .gpt || t.known.has(d))
+    if d.table == .gpt || anew {
         said(L("Changing the partition table"))
         begin()
-        if d.entries == 0 {
-            // Nothing is on the disk, and to an empty table diskutil adds nothing: the table is made anew.
+        if anew {
+            // Nothing is on the disk, and to an empty GPT diskutil adds nothing: the table is made anew.
             let rest = size == g.size ? [] : ["free", "free", "0"]
             try t.diskutil(
                 ["partitionDisk", d.bsd, rest.isEmpty ? "1" : "2", d.table == .gpt ? "GPT" : "MBR", kind, first, length] + rest) { _ in }
@@ -169,7 +191,7 @@ private func create(
         }
     }
     let new = try appeared(t, d, { $0.new(in: g, before: d) })
-    if d.table == .mbr, d.entries > 0 {
+    if d.table == .mbr, !anew {
         if p != .windows {
             said(L("Creating \(p.format.name)"))
             try t.diskutil(["eraseVolume", kind, first, new.bsd]) { _ in }
@@ -186,19 +208,27 @@ private func appeared(_ t: Tools, _ d: Disk, _ look: (Disk) -> Partition?) throw
     for _ in 0..<50 {
         guard let now = t.disks().first(where: { $0.id == d.id }) else { throw Trouble.lost }
         if let new = look(now) { return new }
-        usleep(100_000)
+        t.wait()
     }
     throw Trouble.failed(nil)
 }
 
-private func rename(_ p: Partition, _ name: String, _ d: Disk, _ t: Tools, _ images: Bool, _ said: (String) -> Void) throws {
+private func rename(
+    _ p: Partition, _ name: String, _ d: Disk, _ t: Tools, _ images: Bool, _ said: (String) -> Void, _ begin: () -> Void
+) throws {
     said(L("Changing the name"))
     guard p.format == .ntfs else {
         let volume = p.volumes.first ?? p.bsd
         if p.mounts.isEmpty { try t.diskutil(["mount", volume]) { _ in } }
         return try t.diskutil(["rename", volume, name]) { _ in }
     }
-    try release(p, d, t, said)
+    if !p.mounts.isEmpty {
+        do { try t.diskutil(["unmount", p.bsd]) { _ in } } catch {
+            var only = d
+            only.partitions = [p]
+            throw withHolders(error, only)
+        }
+    }
     said(L("Waiting for the password in the macOS window"))
     do {
         let fd = try t.open("/dev/r" + p.bsd)
@@ -207,7 +237,8 @@ private func rename(_ p: Partition, _ name: String, _ d: Disk, _ t: Tools, _ ima
             throw Trouble.changed
         }
         said(L("Changing the name"))
-        try t.label(fd, p.size, d.sector, name)
+        begin()
+        do { try t.label(fd, p.size, d.sector, name) } catch { throw Trouble.failed(nil) }
     }
     try? t.diskutil(["mount", p.bsd]) { _ in }
 }

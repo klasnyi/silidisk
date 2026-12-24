@@ -58,7 +58,7 @@ enum Format: Equatable {
 struct Partition: Equatable {
     var label: String, size: Int64, used: Int64?, format: Format?  // nil: not recognised, never «empty»
     var start: Int64 = 0  // with the size it tells one partition from another: names like disk4s2 change places after any change of the table
-    var bsd = "", volumes: [String] = [], mounts: [String] = []
+    var bsd = "", container = "", volumes: [String] = [], mounts: [String] = []  // container: the disk APFS makes for its volumes
     var name: String { label.isEmpty ? L("Untitled") : label }
 }
 
@@ -67,9 +67,12 @@ struct Gap: Equatable {
     var start: Int64, size: Int64, after = ""  // the partition right before it, a hidden one as well
     static let least: Int64 = 256 << 20  // smaller ones are left between partitions by those who made them
     static let step: Int64 = 1 << 20
+    static let suspicious: Int64 = 16 << 20  // so much may hide a partition that macOS does not show
 
     /// `taken`: all partitions, the hidden ones too.
-    static func all(_ table: Disk.Table, _ size: Int64, _ sector: Int, _ taken: [(start: Int64, size: Int64, bsd: String)]) -> [Gap] {
+    static func all(
+        _ table: Disk.Table, _ size: Int64, _ sector: Int, _ taken: [(start: Int64, size: Int64, bsd: String)], least: Int64 = Gap.least
+    ) -> [Gap] {
         guard table != .none else { return [] }
         // The table itself is at the start, and GPT has a copy of it at the end. MBR counts sectors in 32 bits.
         let end = table == .gpt ? size - 34 * Int64(sector) : min(size, Int64(sector) << 32)
@@ -110,7 +113,9 @@ struct Disk: Equatable {
     var id: UInt64  // of the record in IOKit: a new one every time the disk is connected
     var bsd: String, kind: Kind, model: String, serial: String, size: Int64, sector = 512, partitions: [Partition]
     var running = false, image = false, writable = true  // running: macOS has started from it
-    var table = Table.none, gaps: [Gap] = [], entries = 0, logical = false  // entries: partitions with the hidden ones
+    var table = Table.none, gaps: [Gap] = [], entries = 0  // entries: partitions with the hidden ones
+    var holes = false  // MBR: there are places that no partition known to macOS explains
+    var logical = false
     var locked: Bool { kind == .builtIn || running }
     var raid: Bool { partitions.contains { $0.format == .raid } }
     var name: String { partitions.first?.name ?? (model.isEmpty ? kind.title : model) }
@@ -126,6 +131,7 @@ enum Purpose: CaseIterable {
     case both, tv, mac, windows
     /// MBR and FAT32 count sectors of 512 bytes in 32 bits.
     private static let limit: Int64 = 512 << 32
+    private static let least: Int64 = 64 << 20
     var format: Format {
         switch self {
         case .both: .exFAT
@@ -172,6 +178,7 @@ enum Purpose: CaseIterable {
             // diskutil tries, fails, and the partition is gone from the table (seen 24.12.2026).
             return L("Not for one partition of this disk: its partition table is MBR. The whole disk can be formatted for a Mac.")
         }
+        if let size, self == .tv || self == .mac, size < Self.least { return L("The partition is too small for this.") }
         if self == .tv, size ?? d.size > Self.limit { return L("Not for this disk: FAT32 cannot be larger than 2 TB.") }
         if self == .windows, d.sector != 512 {
             return L("Not for this disk: its sectors are \(d.sector) bytes, the app can only do 512 so far.")

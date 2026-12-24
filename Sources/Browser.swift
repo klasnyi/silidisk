@@ -281,7 +281,7 @@ final class Browser: NSSplitViewController {
         let words = column(
             [
                 label(L("Free space, \(bytes(g.size))"), 13, .semibold),
-                text(problem ?? L("It belongs to no partition. Files cannot be put here until there is one.")),
+                text(problem ?? L("macOS sees no partition here. Files cannot be put here until there is one.")),
             ], spacing: 3)
         let create = button(L("Create Partition…")) { [unowned self] in showChoice(d, .gap(g)) }
         return row(

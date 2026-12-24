@@ -71,6 +71,12 @@ private final class Bench {
         )
         return trouble
     }
+    /// What is read comes from the disk then, and not from the memory of the Mac.
+    func reopen() {
+        for _ in 0..<5 where run("/usr/sbin/diskutil", "unmountDisk", image.bsd).code != 0 { sleep(1) }
+        run("/usr/sbin/diskutil", "mountDisk", image.bsd)
+        check("\(name): the files are there after the disk was closed and opened", spoiled.isEmpty && files.count > 0, "\(spoiled)")
+    }
     /// The disk has to stay as it is, and every file with it.
     func refused(_ what: String, _ job: Job, _ why: (Trouble?) -> Bool, tools: Tools = ownTools) {
         giveRights()
@@ -95,6 +101,7 @@ func checkPartitions(_ folder: String, _ table: String) {
     b.put(table + " NEW")
     b.act("NTFS is created in all that is left", .create(b.gap, b.gap.size, .windows, "Фильмы и сериалы"))
     b.act("NTFS is renamed by the engine", .rename(b.partition("Фильмы и сериалы"), "Кино, имя подлиннее"))
+    b.reopen()
     if table == "MBR" {
         b.refused("four partitions, no place for more", .create(Gap(start: 1 << 30, size: Gap.least), Gap.least, .both, "FIVE"), { $0 == .changed })
         b.refused("APFS on one partition", .format(b.partition(table + " NEW"), .mac, "MAC"), { $0 == .unsuitable })
@@ -119,6 +126,7 @@ func checkPartitions(_ folder: String, _ table: String) {
         b.act("NTFS is deleted", .delete(b.partition(table + " Ёж")))
         b.act("FAT32 is deleted", .delete(b.partition("MOVIES" + table)))
     }
+    b.reopen()
     if table == "MBR" { b.act("the first one is deleted", .delete(b.partition(table + " Йод"))) }
     b.act("the last one is deleted", .delete(b.partition(b.three)))
     check("\(table): nothing is left, and it is not called unrecognised", b.disk.partitions.isEmpty && b.disk.gaps.count == 1, "\(b.disk)")
@@ -148,26 +156,30 @@ func checkPartitionTrouble(_ folder: String) {
             held.waitUntilExit()
             b.refused("no password", create, { $0 == .noAccess }, tools: Tools(open: { _ in throw Trouble.password }))
             // Somebody else changes the table while the window with the password is open.
-            var added = false
-            b.refused(
-                "the table has changed meanwhile", create, { _ in added },
-                tools: Tools(open: {
-                    let fd = try ownTools.open($0)
-                    var sector = [UInt8](repeating: 0, count: 512)
-                    pread(fd, &sector, 512, 0)
-                    let was = sector
-                    sector[446 + 48 + 4] = 0x83
-                    sector[446 + 48 + 9] = 0x40
-                    sector[446 + 48 + 13] = 1
-                    pwrite(fd, sector, 512, 0)
-                    added = (try? addToTable(fd, b.disk, 40 << 26, 1 << 30, {})) == nil
-                    var left = [UInt8](repeating: 0, count: 512)
-                    pread(fd, &left, 512, 0)
-                    added = added && left == sector
-                    pwrite(fd, was, 512, 0)
-                    close(fd)
-                    throw Trouble.password
-                }))
+            var changed: [UInt8] = []
+            var was = [UInt8](repeating: 0, count: 512)
+            var fd: Int32 = -1
+            let d = b.disk
+            var trouble: Trouble?
+            chmod("/dev/r" + d.bsd, 0o600)
+            do {
+                try performInChecks(
+                    create, d,
+                    tools: Tools(open: {
+                        fd = dup(try ownTools.open($0))
+                        pread(fd, &was, 512, 0)
+                        changed = was
+                        (changed[446 + 48 + 4], changed[446 + 48 + 9], changed[446 + 48 + 13]) = (0x83, 0x40, 1)
+                        pwrite(fd, changed, 512, 0)
+                        return dup(fd)
+                    }), images: true)
+            } catch { trouble = error as? Trouble }
+            var left = [UInt8](repeating: 0, count: 512)
+            pread(fd, &left, 512, 0)
+            pwrite(fd, was, 512, 0)
+            close(fd)
+            check("MBR: the table has changed meanwhile: not a byte is written", trouble == .odd && left == changed, "\(String(describing: trouble))")
+            run("/usr/sbin/diskutil", "mountDisk", d.bsd)
         } else {
             b.act("created, though another one is in use", create)
             held.terminate()
@@ -181,6 +193,9 @@ func checkPartitionTrouble(_ folder: String) {
 
     checkBytes(folder)
     checkLogical(folder)
+    checkOdd(folder)
+    checkOnlyExtended(folder)
+    checkAPFS(folder)
     let pulled = Bench(folder, "MBR", as: "PULLED")
     pulled.act("deleted", .delete(pulled.partition(pulled.three)))
     var trouble: Trouble?
@@ -194,7 +209,7 @@ func checkPartitionTrouble(_ folder: String) {
                 return fd
             }), images: true)
     } catch { trouble = error as? Trouble }
-    check("taken out while the password is typed", trouble == .lost, "\(String(describing: trouble))")
+    check("taken out while the password is typed: nothing had been changed", trouble == .gone, "\(String(describing: trouble))")
 }
 
 /// Everything on the disk but the new line and the new partition stays byte for byte.
@@ -231,21 +246,101 @@ private func checkBytes(_ folder: String) {
     check("in the first megabyte only one line of the table", !bytes.isEmpty && bytes.allSatisfy { (446..<510).contains($0) } && bytes.last! - bytes[0] < 16, "\(bytes)")
 }
 
-private func checkLogical(_ folder: String) {
-    let i = Image(folder, "1g")
-    func line(_ type: UInt8, _ start: UInt32, _ count: UInt32) -> [UInt8] {
-        [0, 0xFE, 0xFF, 0xFF, type, 0xFE, 0xFF, 0xFF] + [start, count].flatMap { n in (0..<4).map { UInt8(truncatingIfNeeded: n >> (8 * $0)) } }
-    }
-    func sector(_ lines: [UInt8]...) -> [UInt8] {
-        let all = lines.flatMap { $0 }
-        return [UInt8](repeating: 0, count: 446) + all + [UInt8](repeating: 0, count: 64 - all.count) + [0x55, 0xAA]
-    }
-    let MB: UInt32 = 2048
+private func line(_ type: UInt8, _ start: UInt32, _ count: UInt32) -> [UInt8] {
+    [0, 0xFE, 0xFF, 0xFF, type, 0xFE, 0xFF, 0xFF] + [start, count].flatMap { n in (0..<4).map { UInt8(truncatingIfNeeded: n >> (8 * $0)) } }
+}
+private func sector(_ lines: [UInt8]...) -> [UInt8] {
+    let all = lines.flatMap { $0 }
+    return [UInt8](repeating: 0, count: 446) + all + [UInt8](repeating: 0, count: 64 - all.count) + [0x55, 0xAA]
+}
+private let MB: UInt32 = 2048  // sectors
+
+/// Writes these sectors to the image, past the system.
+private func put(_ i: Image, _ sectors: (UInt32, [UInt8])...) {
+    run("/usr/sbin/diskutil", "unmountDisk", i.bsd)
     let fd = open("/dev/r" + i.bsd, O_RDWR | O_EXLOCK | O_NONBLOCK)
-    pwrite(fd, sector(line(7, MB, 100 * MB)), 512, off_t(200 * MB) * 512)
-    pwrite(fd, sector(line(7, MB, 150 * MB), line(0x0F, 200 * MB, 400 * MB)), 512, 0)
+    for (at, bytes) in sectors.reversed() { pwrite(fd, bytes, 512, off_t(at) * 512) }
     close(fd)
     sleep(1)
+}
+private func firstSector(_ i: Image) -> [UInt8] {
+    var s = [UInt8](repeating: 0, count: 512)
+    chmod("/dev/r" + i.bsd, 0o600)
+    let fd = open("/dev/r" + i.bsd, O_RDONLY)
+    pread(fd, &s, 512, 0)
+    close(fd)
+    return s
+}
+
+private func checkLogical(_ folder: String) {
+    let i = Image(folder, "1g")
+    put(i, (0, sector(line(7, MB, 150 * MB), line(0x0F, 200 * MB, 400 * MB))), (200 * MB, sector(line(7, MB, 100 * MB))))
     let d = i.disk
     check("a logical partition: seen, and nothing but the whole disk can be changed", d.partitions.count == 2 && d.logical && !d.divisible, "\(d)")
+}
+
+/// Tables with something that macOS does not show. diskutil would spoil them, so not a byte may change.
+private func checkOdd(_ folder: String) {
+    let (a, b) = (line(7, MB, 300 * MB), line(7, 301 * MB, 300 * MB))
+    for (what, table, inside) in [
+        ("an empty extended partition", sector(a, b, line(0x0F, 601 * MB, 400 * MB)), sector()),
+        ("a line of type 0 with a size, as in images of Linux", sector(line(0, 64, 500 * MB), line(0xEF, 501 * MB, 4 * MB)), []),
+    ] {
+        let i = Image(folder, "1200m")
+        put(i, (0, table), (601 * MB, inside.isEmpty ? [UInt8](repeating: 0, count: 512) : inside))
+        let d = i.disk
+        var jobs = d.partitions.flatMap { [Job.delete($0), .format($0, .both, "KINO")] }
+        if let g = d.gaps.first { jobs.append(.create(g, Gap.least, .both, "KINO")) }
+        var got: [Trouble?] = []
+        for job in jobs {
+            chmod("/dev/r" + d.bsd, 0o600)
+            do {
+                try performInChecks(job, d, tools: ownTools, images: true)
+                got.append(nil)
+            } catch { got.append(error as? Trouble) }
+        }
+        check(
+            "\(what): \(jobs.count) changes are refused, the table is the same",
+            !jobs.isEmpty && got.allSatisfy { $0 == .odd } && firstSector(i) == table, "\(got) \(d.partitions) \(d.gaps)")
+    }
+}
+
+/// macOS does not take such a table for one at all, so the disk is «not recognised» and not empty.
+private func checkOnlyExtended(_ folder: String) {
+    let i = Image(folder, "1200m")
+    put(i, (0, sector(line(0x0F, 601 * MB, 400 * MB))), (601 * MB, sector()))
+    let d = i.disk
+    check(
+        "only an extended partition: not called empty, no partitions to change",
+        d.partitions.count == 1 && d.partitions[0].format == nil && d.gaps.isEmpty && !d.divisible, "\(d)")
+}
+
+private func checkAPFS(_ folder: String) {
+    let i = Image(folder, "2g")
+    i.layout("GPT", "APFS", "SHOWN", "700m", "ExFAT", "BESIDE", "R")
+    let container = i.disk.partitions[0].container
+    run("/usr/sbin/diskutil", "apfs", "addVolume", container, "APFS", "HIDDEN", "-role", "D")
+    run("/usr/sbin/diskutil", "unmount", i.disk.partitions[0].volumes[0])
+    // The window shows this partition as not connected: of a disk with macOS only the main volume is shown.
+    let place = "/Volumes/HIDDEN"
+    let held = Process()
+    held.executableURL = URL(fileURLWithPath: "/bin/sleep")
+    held.arguments = ["600"]
+    held.currentDirectoryURL = URL(fileURLWithPath: place)
+    guard FileManager.default.fileExists(atPath: place), (try? held.run()) != nil else {
+        return check("a volume with the role of data is connected", false, "\(i.disk.partitions)")
+    }
+    var trouble: Trouble?
+    do { try performInChecks(.delete(i.disk.partitions[0]), i.disk, tools: ownTools, images: true) } catch { trouble = error as? Trouble }
+    check(
+        "a volume of APFS we do not show is in use: the partition is not deleted",
+        trouble == .busy([held.processIdentifier]) && FileManager.default.fileExists(atPath: place) && i.disk.partitions.count == 2,
+        "\(String(describing: trouble)) \(i.disk.partitions)")
+    held.terminate()
+    held.waitUntilExit()
+    for v in ["HIDDEN", "SHOWN"] { run("/usr/sbin/diskutil", "apfs", "deleteVolume", v) }
+    check("APFS without volumes is still APFS", i.disk.partitions[0].format == .apfs && i.disk.partitions[0].volumes.isEmpty, "\(i.disk.partitions)")
+    trouble = nil
+    do { try performInChecks(.delete(i.disk.partitions[0]), i.disk, tools: ownTools, images: true) } catch { trouble = error as? Trouble }
+    check("and can be deleted", trouble == nil && i.disk.partitions.map(\.name) == ["BESIDE"], "\(String(describing: trouble)) \(i.disk.partitions)")
 }

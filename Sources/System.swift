@@ -100,17 +100,19 @@ private func maps(_ pid: pid_t, _ devices: Set<UInt32>) -> Bool {
 
 /// The partition opened by macOS after the person has typed the password. Only macOS sees the password.
 /// O_EXLOCK: not while it is connected, and nobody connects it while it is open.
-func openWithPassword(_ path: String, tool: String = "/usr/libexec/authopen") throws -> Int32 {
+/// Only to read, the disk may stay connected.
+func openWithPassword(_ path: String, reading: Bool = false, tool: String = "/usr/libexec/authopen") throws -> Int32 {
+    let mode = reading ? O_RDONLY : O_RDWR
     var ends: [Int32] = [0, 0]
     guard socketpair(AF_UNIX, SOCK_STREAM, 0, &ends) == 0 else { throw Trouble.password }
     defer { close(ends[0]) }
-    let pid = launch(tool, ["-stdoutpipe", "-o", "\(O_RDWR | O_EXLOCK | O_NONBLOCK)", path], output: ends[1], errors: STDERR_FILENO)
+    let pid = launch(tool, ["-stdoutpipe", "-o", "\(mode | (reading ? 0 : O_EXLOCK) | O_NONBLOCK)", path], output: ends[1], errors: STDERR_FILENO)
     close(ends[1])
     guard let pid else { throw Trouble.password }
     let fd = receiveDescriptor(ends[0])
     _ = succeeded(pid)
     guard let fd else { throw Trouble.password }
-    guard fcntl(fd, F_GETFL) & O_ACCMODE == O_RDWR else {
+    guard fcntl(fd, F_GETFL) & O_ACCMODE == mode else {
         close(fd)
         throw Trouble.password
     }

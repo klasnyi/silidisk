@@ -144,11 +144,9 @@
 "Formatting the partition “%@”" = "Форматируем раздел «%@»";
 "Format: NTFS. On a Mac you can only open and copy files for now. Changing them will come in one of the next versions." = "Формат NTFS. На Mac файлы пока можно только открыть и скопировать. Изменять их можно будет в одной из следующих версий.";
 "Free space" = "Свободно";
-"Free space for a new partition." = "Свободное место для нового раздела.";
 "Free space, %@" = "Свободное место, %@";
 "GB of %@" = "ГБ из %@";
 "I understand that all files on the partition “%@” will be deleted" = "Я понимаю, что все файлы на разделе «%@» удалятся";
-"It belongs to no partition. Files cannot be put here until there is one." = "Оно не относится ни к одному разделу. Пока раздела нет, положить сюда файлы нельзя.";
 "Not for one partition of this disk: its partition table is MBR. The whole disk can be formatted for a Mac." = "Для одного раздела этого диска не подходит: у диска таблица разделов MBR. Для Mac можно отформатировать весь диск.";
 "Only an administrator may write NTFS to a disk." = "Записать на диск NTFS может только администратор этого Mac.";
 "Only an administrator may write to NTFS." = "Менять что-либо на NTFS может только администратор этого Mac.";
@@ -180,7 +178,6 @@
 "The size is from %@ to %@." = "Размер может быть от %@ до %@.";
 "The whole disk" = "Весь диск";
 "The window belongs to the system, the app does not see the password." = "Окно системное, программа пароль не видит.";
-"There are no partitions on the disk." = "Разделов на диске нет.";
 "This disk cannot be changed. Nothing has been touched." = "Этот диск изменить нельзя. Ничего не тронуто.";
 "This format, size or name does not suit the disk. Nothing has been changed." = "Такой формат, размер или имя диску не подходит. Ничего не изменено.";
 "What is the partition for?" = "Для чего нужен раздел?";
@@ -190,3 +187,11 @@
 "macOS could not finish the work, error %@. Take the disk out, connect it again and look what is on it." = "macOS не довела работу до конца, ошибка %@. Выньте диск, вставьте снова и посмотрите, что на нём.";
 "macOS itself cannot add a partition to a disk like this one, and only an administrator may let the app do it." = "Сама macOS добавить раздел на такой диск не умеет, а программе это может разрешить только администратор.";
 "no partitions" = "нет разделов";
+"And once more, for NTFS" = "И ещё раз, для NTFS";
+"Free space." = "Свободное место.";
+"The partition is there, but NTFS could not be created on it. Format this partition once more. The other partitions have not been touched." = "Раздел создан, но сделать на нём NTFS не удалось. Отформатируйте этот раздел ещё раз. Другие разделы не тронуты.";
+"The partition is too small for this." = "Для этого раздел слишком маленький.";
+"There is free space on the disk. The app first reads the partition table to be sure that nothing is hidden there, and only an administrator may allow it." = "На диске есть свободное место. Сначала программа прочитает таблицу разделов и убедится, что там ничего не скрыто. Разрешить это может только администратор.";
+"There is something on the disk that macOS does not show: a hidden or damaged partition. The app does not touch single partitions of such a disk, only the whole disk can be formatted. Nothing has been changed." = "На диске есть то, чего macOS не показывает: скрытый или повреждённый раздел. Отдельные разделы такого диска программа не трогает, отформатировать можно только весь диск. Ничего не изменено.";
+"macOS sees no partition here. Files cannot be put here until there is one." = "macOS не видит здесь ни одного раздела. Пока раздела нет, положить сюда файлы нельзя.";
+"macOS shows no partitions on this disk." = "macOS не показывает на этом диске ни одного раздела.";

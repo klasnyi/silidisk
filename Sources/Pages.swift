@@ -38,7 +38,7 @@ extension Browser {
             about = L("“\(d.name)”, \(bytes(d.size)). The choice decides which devices will open it.")
         case .partition(let p):
             old = p.format == nil ? "" : p.label
-            part = p.size
+            part = d.room(p).0
             about = L("The partition “\(p.name)”, \(bytes(p.size)). The choice decides which devices will open it.")
         case .gap(let g):
             old = ""
@@ -97,7 +97,11 @@ extension Browser {
         field.changed = check
         size?.changed = check
         choose(chosen)
-        next.run = { [unowned self] in showConsent(shown ?? d, job()) }
+        next.run = { [unowned self] in
+            // Files may have been put on it since this page was opened.
+            let now = shown ?? d
+            showConsent(now, job().on(now) ?? job())
+        }
         table.isHidden = true
         let more = ActionButton(title: "", target: nil, action: #selector(ActionButton.fire))
         more.setButtonType(.pushOnPushOff)
@@ -147,13 +151,13 @@ extension Browser {
             right: [button(L("Cancel")) { [unowned self] in showDisk(shown ?? d) }, rename])
     }
 
-    private func passwordBox(_ why: String) -> NSView {
+    private func passwordBox(_ why: String, again: Bool = false) -> NSView {
         box([
             row([
                 symbol("key.fill", 18, width: 38),
                 column(
                     [
-                        label(L("macOS will ask for a password"), 13, .semibold),
+                        label(again ? L("And once more, for NTFS") : L("macOS will ask for a password"), 13, .semibold),
                         text(why + " " + L("The window belongs to the system, the app does not see the password."), 12),
                     ], spacing: 2),
             ])
@@ -184,7 +188,7 @@ extension Browser {
             doing = L("Erase Disk")
             warning = L("All files on the disk will be deleted and cannot be recovered")
             promise = L("I understand that all files on the disk “\(d.whole)” will be deleted")
-            if was.isEmpty { was = [L("There are no partitions on the disk.")] }
+            if was.isEmpty { was = [L("macOS shows no partitions on this disk.")] }
             will = [L("An empty disk. \(p.title).")]
         case .format(let x, let p, _):
             title = L("Erase the partition “\(x.name)”?")
@@ -199,7 +203,7 @@ extension Browser {
             warning = L("All files on the partition will be deleted and cannot be recovered")
             promise = L("I understand that all files on the partition “\(x.name)” will be deleted")
             was = [told(x, named: true)]
-            will = [L("Free space for a new partition.")]
+            will = [L("Free space.")]
         case .create(_, let size, let p, _):
             title = L("Create the partition “\(job.name)”?")
             doing = L("Create Partition")
@@ -233,11 +237,21 @@ extension Browser {
             ]),
             sides,
         ]
-        if job.purpose == .windows {
-            body.append(passwordBox(L("Only an administrator may write NTFS to a disk.")))
-        } else if case .create = job, d.table == .mbr, d.entries > 0 {
+        // A partition on MBR is created by the app itself, and that is one password for everything.
+        let creates = job.isNew && d.table == .mbr && !(d.entries == 0 && Known.shared.has(d))
+        let reads = !job.isNew && job.place != nil && Known.shared.mustRead(d)
+        let writes = job.purpose == .windows && !creates
+        if creates {
             body.append(passwordBox(L("macOS itself cannot add a partition to a disk like this one, and only an administrator may let the app do it.")))
         }
+        if reads {
+            body.append(
+                passwordBox(
+                    L(
+                        "There is free space on the disk. The app first reads the partition table to be sure that nothing is hidden there, and only an administrator may allow it."
+                    )))
+        }
+        if writes { body.append(passwordBox(L("Only an administrator may write NTFS to a disk."), again: reads)) }
         if case .create = job { _ = primary(go) } else {
             go.isEnabled = false
             go.hasDestructiveAction = true  // no Return key on purpose

@@ -54,7 +54,7 @@ enum Job: Equatable {
     func suits(_ d: Disk) -> Bool {
         switch self {
         case .erase(let p, let n): p.problem(d) == nil && p.nameProblem(n) == nil
-        case .format(let x, let p, let n): d.divisible && p.problem(d, part: x.size) == nil && p.nameProblem(n) == nil
+        case .format(let x, let p, let n): d.divisible && p.problem(d, part: d.room(x).0) == nil && p.nameProblem(n) == nil
         case .create(let g, let size, let p, let n):
             d.divisible && d.problem(g) == nil && size >= Gap.least && size <= g.size && size % Gap.step == 0
                 && p.problem(d, part: size) == nil && p.nameProblem(n) == nil
@@ -85,12 +85,8 @@ enum Job: Equatable {
             new.partitions = [Partition(label: name, size: d.size, used: 0, format: p.format)]
             new.gaps = []
         case .format(let x, let p, _):
-            var size = x.size
-            // diskutil gives the partition the free place right after it (see `perform`).
-            if x.format == .apfs, let next = d.gaps.first(where: { abs(x.start + x.size - $0.start) <= Gap.step }) {
-                size = next.start + next.size - x.start
-                new.gaps.removeAll { $0 == next }
-            }
+            let (size, joined) = d.room(x)
+            new.gaps.removeAll { $0 == joined }
             new.partitions[place(x)] = Partition(label: name, size: size, used: 0, format: p.format, start: x.start)
         case .create(let g, let size, let p, _):
             new.partitions.append(Partition(label: name, size: size, used: 0, format: p.format, start: g.start))
@@ -120,6 +116,12 @@ extension Partition {
 }
 
 extension Disk {
+    /// How large the partition will be when it gets another format. diskutil gives APFS the free place right after it (see `perform`).
+    func room(_ p: Partition) -> (Int64, Gap?) {
+        guard !p.container.isEmpty, let next = gaps.first(where: { abs(p.start + p.size - $0.start) <= Gap.step }) else { return (p.size, nil) }
+        return (next.start + next.size - p.start, next)
+    }
+
     /// Why a partition cannot be created here.
     func problem(_ g: Gap) -> String? {
         if table == .mbr, entries > 3 {

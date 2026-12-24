@@ -83,7 +83,8 @@ func pretendToBeAuthopen() -> Int32 {
     let path = CommandLine.arguments.last!
     let flags = Int32(CommandLine.arguments[CommandLine.arguments.firstIndex(of: "-o")! + 1])!
     let fd = open(path, flags)
-    guard fd >= 0, path.hasPrefix("/dev/rdisk"), flags & O_EXLOCK != 0 else { return 1 }
+    // Only for writing the disk has to be closed for everybody else.
+    guard fd >= 0, path.hasPrefix("/dev/rdisk"), flags & O_EXLOCK != 0 || flags & O_ACCMODE == O_RDONLY else { return 1 }
     chmod(path, 0)
     let byte = UnsafeMutablePointer<UInt8>.allocate(capacity: 1)
     byte.pointee = 0
@@ -97,7 +98,9 @@ func pretendToBeAuthopen() -> Int32 {
         }
     }
 }
-let ownTools = Tools(open: { try openWithPassword($0, tool: CommandLine.arguments[0]) })
+let ownTools = Tools(
+    open: { try openWithPassword($0, tool: CommandLine.arguments[0]) },
+    openToRead: { try openWithPassword($0, reading: true, tool: CommandLine.arguments[0]) })
 
 private func attempt(_ i: Image, _ p: Purpose, _ name: String = "KINO", _ tools: Tools = ownTools, _ said: (String) -> Void = { _ in })
     -> Trouble?

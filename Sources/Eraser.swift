@@ -4,7 +4,7 @@ import Foundation
 enum Trouble: Error, Equatable {
     case gone, changed, locked, image, notWhole, readOnly, unsuitable  // refused, nothing has been touched
     case busy([pid_t])  // the disk has stayed as it was
-    case noAccess, unchanged(Int?)  // the same, only it went a little further
+    case noAccess, odd, unchanged(Int?)  // the same, only it went a little further
     case lost, password
     case ntfs(String)
     case failed(Int?)
@@ -20,6 +20,10 @@ enum Trouble: Error, Equatable {
         case .unsuitable: L("This format, size or name does not suit the disk. Nothing has been changed.")
         case .busy: L("The disk is in use. Nothing has been changed.")
         case .noAccess: L("The app has not got access to the disk: macOS gives it only for the password. Nothing has been changed.")
+        case .odd:
+            L(
+                "There is something on the disk that macOS does not show: a hidden or damaged partition. The app does not touch single partitions of such a disk, only the whole disk can be formatted. Nothing has been changed."
+            )
         case .unchanged(let code): L("macOS could not do it, error \(code.map(String.init) ?? "?"). Nothing has been changed.")
         case .lost:
             L("The disk has stopped responding. Take it out, connect it again and try once more. The files that were on it may be gone.")
@@ -35,7 +39,12 @@ enum Trouble: Error, Equatable {
                     "The app has not got access to the disk: NTFS needs the password. The old files are erased already, the disk has the exFAT format now."
                 )
             }
-        case .ntfs: L("NTFS could not be created. Take the disk out, connect it again and try once more. The old files are erased already.")
+        case .ntfs:
+            if job.isNew {
+                L("The partition is there, but NTFS could not be created on it. Format this partition once more. The other partitions have not been touched.")
+            } else {
+                L("NTFS could not be created. Take the disk out, connect it again and try once more. The old files are erased already.")
+            }
         case .failed(let code):
             if job.lost != nil {
                 L(
@@ -59,9 +68,13 @@ struct Tools {
     var disks: () -> [Disk] = readDisks
     var diskutil: ([String], (String) -> Void) throws -> Void = runDiskutil
     var open: (String) throws -> Int32 = { try openWithPassword($0) }
+    var openToRead: (String) throws -> Int32 = { try openWithPassword($0, reading: true) }
     var ntfs: (Int32, Int64, Int64, Int, String) throws -> Void = formatNTFS
     var label: (Int32, Int64, Int, String) throws -> Void = renameNTFS
     var table: (Int32, Disk, Int64, Int64, () throws -> Void) throws -> Void = addToTable
+    var read: (Int32, Disk) throws -> Void = { try readTable($0, $1) }
+    var known = Known.shared
+    var wait: () -> Void = { usleep(100_000) }
 }
 
 /// The whole disk. Called only from `perform`.
