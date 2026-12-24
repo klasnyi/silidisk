@@ -247,7 +247,7 @@ private func checkTables() {
     check("no free line", added(sector([a, b, line(7, 9 << 20, 9), line(7, 10 << 20, 9)])) == nil)
     check("over a partition", added(sector([a, b]), 5 << 29, 1 << 30) == nil && added(sector([a]), 0, 4 << 30) == nil)
     check("an extended partition", [5, 0x0F, 0x85].allSatisfy { added(sector([a, line($0, 5 << 20, 9)])) == nil })
-    check("the table that guards a GPT", added(sector([line(0xEE, 1, .max)])) == nil)
+    check("the table that guards a GPT", added(sector([line(0xEE, 1, 9)])) == nil)
     check("not a table", MBR([UInt8](repeating: 0, count: 512)) == nil)
 
     // The disk the person has seen against the table read from the disk at the last moment.

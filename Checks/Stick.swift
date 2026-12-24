@@ -104,3 +104,76 @@ func checkStick(_ serial: String) {
         "\(String(describing: trouble)) \(asked)")
     check("the other disks are the same", others() == before)
 }
+
+/// Partitions of the same real flash drive, by the function the window calls. Nothing here needs a password.
+func checkStickPartitions(_ serial: String) {
+    func stick() -> Disk? {
+        let d = realDisks().filter { !serial.isEmpty && $0.serial == serial && !$0.locked }
+        return d.count == 1 ? d[0] : nil
+    }
+    guard (CGSessionCopyCurrentDictionary() as? [String: Any])?["CGSSessionScreenIsLocked"] == nil else {
+        return check("the screen is not locked", false)
+    }
+    guard let first = stick() else { return check("one external disk with this serial number", false) }
+    let others = { realDisks().filter { $0.id != first.id }.map(\.contents) }
+    let before = others()
+    var files: [String: String] = [:]
+    func part(_ label: String) -> Partition? { stick()?.partitions.first { $0.label.precomposedStringWithCanonicalMapping == label } }
+    func path(_ label: String) -> String { (part(label)?.mounts.first ?? "/nowhere") + "/Файл Ёж.txt" }
+    func put(_ label: String) {
+        files[label] = "\(label) \(UUID())" + String(repeating: "й", count: 3_000_000)
+        try? files[label]!.write(toFile: path(label), atomically: false, encoding: .utf8)
+    }
+    func act(_ what: String, _ job: Job?) {
+        guard let job, let was = stick() else { return check(what, false, "no such place: \(String(describing: stick()))") }
+        let start = Date()
+        var trouble: Trouble?
+        // For a moment macOS itself looks at a new partition and holds it; the person is told to wait and to try again.
+        for n in 1...5 {
+            trouble = nil
+            do { try perform(job, was) { _ in } } catch { trouble = error as? Trouble }
+            guard case .busy = trouble, n < 5 else { break }
+            print("        in use: \(holders(was, []).map(\.name)), once more")
+            sleep(2)
+        }
+        let took = Date().timeIntervalSince(start)
+        if trouble == nil {
+            if let p = job.lost { files[p.label.precomposedStringWithCanonicalMapping] = nil }
+            if case .rename(let p, _) = job { files[job.name] = files.removeValue(forKey: p.label.precomposedStringWithCanonicalMapping) }
+            if case .erase = job { files = [:] }
+        }
+        let now = stick()
+        let spoiled = files.filter { (try? String(contentsOfFile: path($0.key), encoding: .utf8)) != $0.value }.map(\.key)
+        check(
+            "\(what), \(String(format: "%.1f", took)) s",
+            trouble == nil && spoiled.isEmpty && now?.id == first.id && now?.partitions.count == job.result(was).partitions.count
+                && now?.partitions.allSatisfy { !$0.mounts.isEmpty } == true && others() == before,
+            "\(String(describing: trouble)) \(spoiled) \(String(describing: now?.partitions))")
+    }
+    let half: Int64 = 20_000 << 20
+    act("GPT: the whole disk for a Mac", .erase(.mac, "Мак"))
+    act("APFS is deleted", part("Мак").map { .delete($0) })
+    act("exFAT is created", stick()?.gaps.first.map { .create($0, half, .both, "Один") })
+    put("Один")
+    act("FAT32 is created after it", stick()?.gaps.first.map { .create($0, half, .tv, "TWO") })
+    put("TWO")
+    act("APFS is created in the rest", stick()?.gaps.first.map { .create($0, $0.size, .mac, "Три") })
+    put("Три")
+    act("renamed", part("Один").map { .rename($0, "Йод и Ёж") })
+    act("FAT32 becomes exFAT", part("TWO").map { .format($0, .both, "Два") })
+    put("Два")
+    act("APFS is deleted, two others stay", part("Три").map { .delete($0) })
+    for n in 1... {
+        do { try runDiskutil(["unmountDisk", first.bsd]) { _ in } } catch { if n < 5 { sleep(1); continue } }
+        break
+    }
+    try? runDiskutil(["mountDisk", first.bsd]) { _ in }
+    check("the files are there after the disk was closed and opened", files.count == 2 && files.allSatisfy { (try? String(contentsOfFile: path($0.key), encoding: .utf8)) == $0.value })
+    act("MBR: the whole disk for Windows and Mac", .erase(.both, "Весь"))
+    act("the only partition is deleted", part("Весь").map { .delete($0) })
+    act("the first half is created in the empty table", stick()?.gaps.first.map { .create($0, half, .both, "Половина") })
+    put("Половина")
+    let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
+    let asking = windows.compactMap { $0[kCGWindowOwnerName as String] as? String }.filter { ["UserNotificationCenter", "CoreServicesUIAgent", "Disk Utility"].contains($0) }
+    check("macOS did not offer to initialise the disk", asking.isEmpty, "\(asking)")
+}

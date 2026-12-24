@@ -84,6 +84,6 @@ case "$1" in
     names) "$t/checks" names "$t" $ru ;;
     disks) mkdir -p "${2:?a folder for the disks}"; "$t/checks" disks "$2" $ru ;;
     real) "$t/checks" real "${2:-}" $ru ;;
-    stick) "$t/checks" stick "${2:?the serial number of the disk to erase}" $ru ;;
+    stick) "$t/checks" stick "${2:?the serial number of the disk to erase}" $ru; "$t/checks" stick-partitions "$2" $ru ;;
     idle) "$t/checks" idle 60 $ru ;;
 esac

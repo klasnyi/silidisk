@@ -27,10 +27,11 @@ case "names": checkNames(in: folder)
 case "disks": makeDisks(in: folder)
 case "real": checkReal(folder)
 case "stick": checkStick(folder)
+case "stick-partitions": checkStickPartitions(folder)
 case "idle": stayIdle(Double(folder) ?? 60)
 default:
     print(
-        "snapshots <folder> | guards | images <folder> formats|trouble|window|partitions | names <folder> | disks <folder> | real <folder> | stick <serial number> | idle <seconds>"
+        "snapshots <folder> | guards | images <folder> formats|trouble|window|partitions | names <folder> | disks <folder> | real <folder> | stick <serial number> | stick-partitions <serial number> | idle <seconds>"
     )
     exit(64)
 }
