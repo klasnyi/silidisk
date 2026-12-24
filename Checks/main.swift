@@ -1,0 +1,35 @@
+import AppKit
+
+// The checks play the part of authopen themselves: the image belongs to the person, so no password is needed.
+if CommandLine.arguments.contains("-stdoutpipe") { exit(pretendToBeAuthopen()) }
+
+// It keeps a file in memory and has it closed, as Preview does with a picture.
+if CommandLine.arguments.dropFirst().first == "map" {
+    let fd = open(CommandLine.arguments[2], O_RDONLY)
+    let map = mmap(nil, 1, PROT_READ, MAP_PRIVATE, fd, 0)
+    close(fd)
+    print(map == MAP_FAILED ? "failed" : "mapped")
+    fflush(stdout)
+    sleep(600)
+}
+
+setlinebuf(stdout)  // what was checked before a crash stays in the file
+let command = CommandLine.arguments.dropFirst().first ?? ""
+let folder = CommandLine.arguments.dropFirst(2).first ?? ""
+NSApplication.shared.setActivationPolicy(.prohibited)  // no icon in the Dock, the focus stays where it is
+switch command {
+case "snapshots": takeSnapshots(to: folder)
+case "guards": checkGuards()
+case "images": checkImages(in: folder, CommandLine.arguments[3])
+case "names": checkNames(in: folder)
+case "real": checkReal(folder)
+case "stick": checkStick(folder)
+case "idle": stayIdle(Double(folder) ?? 60)
+default:
+    print(
+        "snapshots <folder> | guards | images <folder> formats|trouble|window | names <folder> | real <folder> | stick <serial number> | idle <seconds>"
+    )
+    exit(64)
+}
+print(red == 0 ? "all passed" : "failed: \(red)")
+exit(red == 0 ? 0 : 1)

@@ -1,0 +1,197 @@
+import AppKit
+
+/// Foundation's Process takes arguments apart: «й» becomes two characters, and a name of the allowed length is suddenly too long.
+private func launch(_ tool: String, _ arguments: [String], output: Int32, errors: Int32) -> pid_t? {
+    var pid: pid_t = 0
+    var files: posix_spawn_file_actions_t?
+    var attributes: posix_spawnattr_t?
+    posix_spawn_file_actions_init(&files)
+    posix_spawnattr_init(&attributes)
+    defer {
+        posix_spawn_file_actions_destroy(&files)
+        posix_spawnattr_destroy(&attributes)
+    }
+    posix_spawnattr_setflags(&attributes, Int16(POSIX_SPAWN_CLOEXEC_DEFAULT))
+    posix_spawn_file_actions_addopen(&files, 0, "/dev/null", O_RDONLY, 0)
+    for (from, to) in [(output, Int32(1)), (errors, 2)] { posix_spawn_file_actions_adddup2(&files, from, to) }
+    var words = ([tool] + arguments).map { strdup($0) } + [nil]
+    defer { words.forEach { free($0) } }
+    return posix_spawn(&pid, tool, &files, &attributes, &words, environ) == 0 ? pid : nil
+}
+
+private func succeeded(_ pid: pid_t) -> Bool {
+    var status: Int32 = 0
+    while waitpid(pid, &status, 0) < 0 && errno == EINTR {}
+    return status == 0
+}
+
+/// Runs diskutil and hands over its lines as they come.
+func runDiskutil(_ arguments: [String], _ line: (String) -> Void) throws {
+    let pipe = Pipe()
+    let pid = launch(
+        "/usr/sbin/diskutil", arguments, output: pipe.fileHandleForWriting.fileDescriptor, errors: pipe.fileHandleForWriting.fileDescriptor)
+    try pipe.fileHandleForWriting.close()
+    guard let pid else { throw Trouble.failed(nil) }
+    var all = Data()
+    var read = 0
+    var missing = 0
+    let out = pipe.fileHandleForReading
+    let disk = "/dev/" + (arguments.last?.firstMatch(of: #/^disk[0-9]+/#)?.output ?? "")
+    while true {
+        var ready = pollfd(fd: out.fileDescriptor, events: Int16(POLLIN), revents: 0)
+        if poll(&ready, 1, 1000) == 0 {
+            // Taken out in the middle, a disk may leave diskutil waiting for ever.
+            missing = access(disk, F_OK) == 0 ? 0 : missing + 1
+            if missing == 5 { kill(pid, SIGKILL) }
+            continue
+        }
+        let d = out.availableData
+        if d.isEmpty { break }
+        all += d
+        while let end = all[read...].firstIndex(of: 10) {
+            line(String(decoding: all[read..<end], as: UTF8.self))
+            read = end + 1
+        }
+    }
+    if !succeeded(pid) { throw trouble(String(decoding: all, as: UTF8.self)) }
+}
+
+private func trouble(_ said: String) -> Trouble {
+    let code = said.firstMatch(of: #/-69[0-9]{3}/#).flatMap { Int($0.output) }
+    let holder = said.firstMatch(of: #/(?:process|PID) ([0-9]+)/#).flatMap { pid_t($0.output.1) }.flatMap { $0 > 0 ? $0 : nil }  // 0 is the kernel, which knows more than it says
+    if code == -69888 || holder != nil || said.contains("could not be unmounted") { return .busy(holder.map { [$0] } ?? []) }
+    return code == -69772 ? .readOnly : .failed(code)
+}
+
+func eject(_ d: Disk) throws {
+    guard let now = readDisks().first(where: { $0.id == d.id }), !now.locked else { throw Trouble.gone }
+    do { try runDiskutil(["eject", now.bsd]) { _ in } } catch {
+        let named = withHolders(error, now)
+        try? runDiskutil(["mountDisk", now.bsd]) { _ in }  // the partitions nobody holds have been closed
+        throw named
+    }
+}
+
+/// A program that only has a file of the disk in memory, as Preview does with a picture, is named neither by diskutil nor by
+/// proc_listpidspath. To find it takes half a second, so it is looked for only when nobody has been named.
+func withHolders(_ error: Error, _ d: Disk) -> Error {
+    guard case Trouble.busy(let named) = error, named.isEmpty else { return error }
+    let devices = Set(
+        d.partitions.flatMap(\.mounts).compactMap { path -> UInt32? in
+            var s = stat()
+            return lstat(path, &s) == 0 ? UInt32(bitPattern: s.st_dev) : nil
+        })
+    var pids = [pid_t](repeating: 0, count: 16384)
+    let n = devices.isEmpty ? 0 : proc_listallpids(&pids, Int32(pids.count * MemoryLayout<pid_t>.size))
+    return Trouble.busy(pids.prefix(Int(max(0, n))).filter { $0 > 0 && $0 != getpid() && maps($0, devices) })
+}
+
+private func maps(_ pid: pid_t, _ devices: Set<UInt32>) -> Bool {
+    var region = proc_regionwithpathinfo()
+    var at: UInt64 = 0
+    while proc_pidinfo(pid, PROC_PIDREGIONPATHINFO, at, &region, Int32(MemoryLayout.size(ofValue: region))) > 0 {
+        if devices.contains(region.prp_vip.vip_vi.vi_stat.vst_dev) { return true }
+        at = region.prp_prinfo.pri_address + region.prp_prinfo.pri_size
+    }
+    return false
+}
+
+/// The partition opened by macOS after the person has typed the password. Only macOS sees the password.
+/// O_EXLOCK: not while it is connected, and nobody connects it while it is open.
+func openWithPassword(_ path: String, tool: String = "/usr/libexec/authopen") throws -> Int32 {
+    var ends: [Int32] = [0, 0]
+    guard socketpair(AF_UNIX, SOCK_STREAM, 0, &ends) == 0 else { throw Trouble.password }
+    defer { close(ends[0]) }
+    let pid = launch(tool, ["-stdoutpipe", "-o", "\(O_RDWR | O_EXLOCK | O_NONBLOCK)", path], output: ends[1], errors: STDERR_FILENO)
+    close(ends[1])
+    guard let pid else { throw Trouble.password }
+    let fd = receiveDescriptor(ends[0])
+    _ = succeeded(pid)
+    guard let fd else { throw Trouble.password }
+    guard fcntl(fd, F_GETFL) & O_ACCMODE == O_RDWR else {
+        close(fd)
+        throw Trouble.password
+    }
+    return fd
+}
+
+private func receiveDescriptor(_ socket: Int32) -> Int32? {
+    var byte: UInt8 = 0
+    var control = [UInt32](repeating: 0, count: 4)  // cmsghdr is three numbers, the descriptor follows
+    let got = withUnsafeMutablePointer(to: &byte) { b in
+        control.withUnsafeMutableBytes { c in
+            var io = iovec(iov_base: b, iov_len: 1)
+            var n = 0
+            return withUnsafeMutablePointer(to: &io) { io in
+                var m = msghdr(
+                    msg_name: nil, msg_namelen: 0, msg_iov: io, msg_iovlen: 1, msg_control: c.baseAddress, msg_controllen: 16, msg_flags: 0)
+                repeat { n = recvmsg(socket, &m, 0) } while n < 0 && errno == EINTR
+                return n > 0 && m.msg_controllen == 16
+            }
+        }
+    }
+    return got && control[1] == UInt32(SOL_SOCKET) && control[2] == UInt32(SCM_RIGHTS) ? Int32(bitPattern: control[3]) : nil
+}
+
+/// The engine in Rust. The partition is open already and must not be opened again by its path.
+func formatNTFS(_ fd: Int32, _ p: Partition, _ sector: Int, _ name: String) throws {
+    var why = [CChar](repeating: 0, count: 256)
+    guard disks_format_ntfs(fd, UInt64(p.size), UInt32(sector), name, &why, why.count) == 0 else {
+        throw Trouble.ntfs(String(cString: why))
+    }
+}
+
+struct Holder {
+    var name: String, icon: NSImage? = nil, brief = false  // no icon: a background process; brief: a part of macOS that goes away by itself
+}
+
+/// Who keeps files of the disk open. Without administrator rights only the person's own processes are seen; `named` are those diskutil has complained about.
+func holders(_ d: Disk, _ named: [pid_t]) -> [Holder] {
+    var found = named
+    for path in d.partitions.flatMap(\.mounts) {
+        var pids = [pid_t](repeating: 0, count: 4096)
+        let n = proc_listpidspath(
+            UInt32(PROC_ALL_PIDS), 0, path, UInt32(PROC_LISTPIDSPATH_PATH_IS_VOLUME | PROC_LISTPIDSPATH_EXCLUDE_EVTONLY), &pids,
+            Int32(pids.count * 4))
+        if n > 0 { found += pids.prefix(Int(n) / 4) }
+    }
+    var all: [Holder] = []
+    for h in found.compactMap(holder) where !all.contains(where: { $0.name == h.name }) { all.append(h) }
+    let apps = all.filter { $0.icon != nil }
+    return apps.isEmpty ? all : apps
+}
+
+private func holder(_ pid: pid_t) -> Holder? {
+    guard let path = executable(pid) else { return nil }
+    if path.hasSuffix("/loginwindow") { return Holder(name: L("while the screen is locked, macOS keeps disks connected"), brief: true) }
+    // A helper lives inside its app, a command belongs to the app it was started from.
+    var p = pid
+    while p > 1 {
+        if let app = Holder(app: p) { return app }
+        var info = kinfo_proc()
+        var size = MemoryLayout<kinfo_proc>.size
+        var key = [CTL_KERN, KERN_PROC, KERN_PROC_PID, p]
+        guard sysctl(&key, 4, &info, &size, nil, 0) == 0, size > 0 else { break }
+        p = info.kp_eproc.e_ppid
+    }
+    let name = (path as NSString).lastPathComponent
+    if name.hasPrefix("md") { return Holder(name: L("Spotlight, the search on this Mac"), brief: true) }
+    if name.hasPrefix("backupd") { return Holder(name: "Time Machine", brief: true) }
+    if name.hasPrefix("fsck") { return Holder(name: L("the check of the disk after connecting"), brief: true) }
+    if path.lowercased().contains("quicklook") { return Holder(name: L("Quick Look, the file previews"), brief: true) }
+    if name.hasPrefix("diskimage") { return Holder(name: L("an image of a disk opened from here, eject it first")) }
+    return Holder(name: L("a background process, \(name)"))
+}
+
+private func executable(_ pid: pid_t) -> String? {
+    var b = [CChar](repeating: 0, count: Int(MAXPATHLEN) * 4)
+    return proc_pidpath(pid, &b, UInt32(b.count)) > 0 ? String(cString: b) : nil
+}
+
+extension Holder {
+    fileprivate init?(app pid: pid_t) {
+        guard let path = executable(pid), let end = path.range(of: ".app/") else { return nil }
+        let bundle = String(path[..<end.lowerBound]) + ".app"
+        self.init(name: FileManager.default.displayName(atPath: bundle), icon: NSWorkspace.shared.icon(forFile: bundle))
+    }
+}

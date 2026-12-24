@@ -1,0 +1,87 @@
+#!/bin/zsh
+# Builds Silidisk. Xcode is not needed, only the Command Line Tools and Rust. No command shows a window on the screen.
+#   ./build.sh             build/Silidisk.app
+#   ./build.sh dmg         the same, and build/Silidisk-<version>.dmg
+#   ./build.sh check       every condition of erasing on invented disks, both languages, the disks of this Mac by reading, real erasing on own images
+#   ./build.sh guards      proves that the checks notice when a protection is taken out of the code
+#   ./build.sh names       the rules for names of disks against diskutil, on an own image
+#   ./build.sh pictures    every page with invented disks, build/pictures/ru and build/pictures/en
+#   ./build.sh real [dir]  the disks of this Mac against diskutil, only by reading; with a folder also pictures: they show real names
+#   ./build.sh stick <serial number>   ERASES this external disk several times, by the buttons of the window
+#   ./build.sh idle        memory and processor while nobody touches the window
+# SILIDISK_ENGINE is a copy of the NTFS engine to use instead of the one named here.
+set -euo pipefail
+cd "${0:A:h}"
+[[ "${1:-}" == (|dmg|check|guards|names|pictures|real|stick|idle) ]] || { echo "Unknown: $1"; exit 64; }
+version="0.1"; id="io.github.klasnyi.silidisk"; app="build/Silidisk.app"
+engine_page="https://github.com/klasnyi/rust-fs-ntfs"; engine_commit="59171dd5de011456939101dad9e736d93e198858"
+mkdir -p build
+
+engine="${SILIDISK_ENGINE:-}"
+if [[ -z "$engine" ]]; then
+    engine="$PWD/build/engine"
+    git init -q "$engine"
+    # Only this version, without the history.
+    [[ "$(git -C "$engine" rev-parse -q --verify HEAD)" == "$engine_commit" ]] || {
+        git -C "$engine" fetch -q --depth 1 "$engine_page" "$engine_commit"
+        git -C "$engine" checkout -q --detach FETCH_HEAD
+    }
+fi
+export SILIDISK_LIBRARY="$PWD/build/libntfs_layer.a" SILIDISK_HEADER="$engine/layer/include/disks.h"
+# Without this the messages of the engine have the folders of whoever has built it.
+cargo_home="${CARGO_HOME:-$HOME/.cargo}"; target="${CARGO_TARGET_DIR:-$PWD/build/target}"
+(cd "$engine/layer" && CARGO_TARGET_DIR="$target" RUSTFLAGS="--remap-path-prefix=${engine:A}=engine --remap-path-prefix=${cargo_home:A}=cargo" cargo build -q --release --locked --lib)
+cp "$target/release/libntfs_layer.a" "$SILIDISK_LIBRARY"
+compile() { swiftc -O -swift-version 5 -module-name Silidisk -target arm64-apple-macos26.0 -file-prefix-map "$PWD=." -import-objc-header "$SILIDISK_HEADER" "$@" "$SILIDISK_LIBRARY"; }
+
+if [[ "${1:-}" == (|dmg) ]]; then
+    rm -rf "$app"; mkdir -p "$app/Contents/MacOS"; cp -R Resources "$app/Contents/Resources"; cp LICENSE THIRD-PARTY.md "$app/Contents/Resources/"
+    compile Sources/*.swift -o "$app/Contents/MacOS/Silidisk"
+    strip -x "$app/Contents/MacOS/Silidisk"
+    cat > "$app/Contents/Info.plist" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleIdentifier</key><string>$id</string>
+<key>CFBundleName</key><string>Silidisk</string>
+<key>CFBundleExecutable</key><string>Silidisk</string>
+<key>CFBundleIconFile</key><string>Silidisk</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleDevelopmentRegion</key><string>en</string>
+<key>CFBundleShortVersionString</key><string>$version</string>
+<key>CFBundleVersion</key><string>$version</string>
+<key>LSMinimumSystemVersion</key><string>26.0</string>
+<key>LSApplicationCategoryType</key><string>public.app-category.utilities</string>
+<key>NSHumanReadableCopyright</key><string>MIT License</string>
+</dict></plist>
+PLIST
+    plutil -lint -s "$app/Contents/Info.plist"; codesign --force --sign - "$app"
+    if [[ "${1:-}" == dmg ]]; then
+        rm -rf build/dmg; mkdir build/dmg; cp -R "$app" build/dmg/; ln -s /Applications build/dmg/Applications
+        hdiutil create -quiet -volname Silidisk -srcfolder build/dmg -format UDZO -ov "build/Silidisk-$version.dmg"; rm -rf build/dmg
+        echo "build/Silidisk-$version.dmg"
+    fi
+    exit
+fi
+
+[[ "$1" == guards ]] && exec python3 -B Checks/mutations.py
+t=$(mktemp -d)
+# A check that has crashed leaves its images connected. Only those from its own folder are taken away.
+clean() { hdiutil info 2>/dev/null | awk -v t="$t" '/^image-path/ { mine = index($0, t) } mine && /^\/dev\/disk[0-9]+[ \t]/ { print $1 }' | while read d; do hdiutil detach "$d" -force >/dev/null 2>&1 || true; done; rm -rf "$t"; }
+trap clean EXIT
+cp -R Resources/. "$t"; compile -D CHECKS -emit-localized-strings -emit-localized-strings-path "$t" ${${(f)"$(ls Sources/*.swift)"}:#*/main.swift} Checks/*.swift -o "$t/checks"
+ru=(-AppleLanguages "(ru)" -AppleLocale ru_RU); en=(-AppleLanguages "(en)" -AppleLocale en_US)
+case "$1" in
+    pictures) rm -rf build/pictures; for l in ru en; do mkdir -p "build/pictures/$l"; "$t/checks" snapshots "build/pictures/$l" ${(P)l}; done ;;
+    check)
+        python3 -B Checks/texts.py "$t"; bad=0; pids=()
+        part() { local out="$t/$1.txt"; shift; "$t/checks" "$@" > "$out" 2>&1 & pids+=($!); }
+        part 1 guards "" $ru; part 2 guards "" $en; part 3 real "" $ru
+        for n in formats trouble window; do mkdir "$t/$n"; part $n images "$t/$n" $n $ru; done
+        for p in $pids; do wait $p || bad=1; done
+        cat "$t"/[123].txt "$t"/{formats,trouble,window}.txt; exit $bad ;;
+    names) "$t/checks" names "$t" $ru ;;
+    real) "$t/checks" real "${2:-}" $ru ;;
+    stick) "$t/checks" stick "${2:?the serial number of the disk to erase}" $ru ;;
+    idle) "$t/checks" idle 60 $ru ;;
+esac

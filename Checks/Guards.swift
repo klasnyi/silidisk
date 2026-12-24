@@ -1,0 +1,263 @@
+import AppKit
+
+var red = 0
+func check(_ what: String, _ good: Bool, _ got: String = "") {
+    print(good ? "  ok    " : "  ERROR ", what, good ? "" : got)
+    if !good { red += 1 }
+}
+
+/// Every condition of erasing, on invented disks. Nothing real can be touched: all four tools are replaced here.
+func checkGuards() {
+    let stick = Disk(
+        id: 7, bsd: "disk77", kind: .stick, model: "Vela", serial: "A1", size: 64_000_000_000,
+        partitions: [Partition(label: "OLD", size: 63_999_000_000, used: 5, format: .fat32, bsd: "disk77s1")])
+    func with(_ change: (inout Disk) -> Void) -> Disk {
+        var d = stick
+        change(&d)
+        return d
+    }
+    var done: [String] = []
+    /// `found` is what the system answers: one list for each question, the last one stays.
+    func attempt(
+        _ found: [[Disk]], _ p: Purpose = .both, _ name: String = "KINO", _ d: Disk? = nil, password: Bool = true, diskutil: Trouble? = nil,
+        late: Trouble? = nil, seen: Bool = true
+    ) -> Trouble? {
+        var answers = found
+        done = []
+        var made = false  // NTFS: the system sees it afterwards
+        let tools = Tools(
+            disks: {
+                var now = answers.count > 1 ? answers.removeFirst() : answers[0]
+                if made, !now.isEmpty { now[0].partitions[0].format = .ntfs }
+                return now
+            },
+            diskutil: { a, line in
+                done.append(a.joined(separator: " "))
+                if let diskutil, a[0] == "eraseDisk" { throw diskutil }
+                if let late, a[0] == "eraseDisk" {
+                    line("Creating the partition map")
+                    throw late
+                }
+                if a[0] == "mount" { throw Trouble.failed(nil) }  // the person can still connect it
+            },
+            open: {
+                done.append("open " + $0)
+                if password { return Foundation.open("/dev/null", O_RDWR) }
+                throw Trouble.password
+            },
+            ntfs: { _, p, _, n in
+                done.append("ntfs \(p.bsd) \(n)")
+                made = seen
+            })
+        do {
+            try eraseInChecks(d ?? stick, for: p, name: name, tools: tools, images: false)
+            return nil
+        } catch { return error as? Trouble }
+    }
+    func refused(_ what: String, _ now: [Disk], _ why: Trouble, _ p: Purpose = .both, _ name: String = "KINO", _ d: Disk = stick) {
+        let got = attempt([now], p, name, d)
+        check(what, got == why && done.isEmpty, "\(String(describing: got)), done: \(done)")
+    }
+
+    print("What is allowed")
+    check("exFAT", attempt([[stick]]) == nil && done == ["eraseDisk ExFAT KINO MBR disk77"], "\(done)")
+    check(
+        "FAT32, the name in capital letters", attempt([[stick]], .tv, "kino") == nil && done == ["eraseDisk MS-DOS FAT32 KINO MBR disk77"],
+        "\(done)")
+    check("APFS", attempt([[stick]], .mac) == nil && done == ["eraseDisk APFS KINO GPT disk77"], "\(done)")
+    check(
+        "NTFS",
+        attempt([[stick]], .windows, "Кино") == nil
+            && done == [
+                "eraseDisk ExFAT Кино MBR disk77", "unmount force disk77s1", "open /dev/rdisk77s1", "ntfs disk77s1 Кино", "mount disk77s1",
+            ], "\(done)")
+    let two = with { $0.size = 512 << 32 }
+    let three = with { $0.size = 3_000_000_000_000 }
+    check("2 TB: MBR", attempt([[two]], .both, "KINO", two) == nil && done[0].contains(" MBR "), "\(done)")
+    check("3 TB: GPT", attempt([[three]], .both, "KINO", three) == nil && done[0].contains(" GPT "), "\(done)")
+    check(
+        "the number of the disk has changed, the disk is the same: the new number is erased",
+        attempt([[with { $0.bsd = "disk5" }]]) == nil && done == ["eraseDisk ExFAT KINO MBR disk5"], "\(done)")
+
+    print("What is refused before anything is touched")
+    refused("no such disk", [], .gone)
+    refused("connected again, another record in IOKit", [with { $0.id = 8 }], .gone)
+    refused("another serial number", [with { $0.serial = "A2" }], .changed)
+    refused("another size", [with { $0.size += 512 }], .changed)
+    refused("the built-in disk", [with { $0.kind = .builtIn }], .locked)
+    refused("the disk macOS has started from", [with { $0.running = true }], .locked)
+    refused("an image of a disk", [with { $0.image = true }], .image)
+    for bsd in ["disk77s1", "/Volumes/OLD", "//server/share", ""] {
+        refused("not a whole disk: «\(bsd)»", [with { $0.bsd = bsd }], .notWhole)
+    }
+    refused("a part of a RAID set", [with { $0.partitions[0].format = .raid }], .locked)
+    refused("write-protected", [with { $0.writable = false }], .readOnly)
+    refused("FAT32 on 3 TB", [three], .unsuitable, .tv, "KINO", three)
+    let big = with { $0.sector = 4096 }
+    refused("NTFS on sectors of 4096 bytes", [big], .unsuitable, .windows, "KINO", big)
+    refused("a name FAT32 does not take", [stick], .unsuitable, .tv, "КИНО")
+
+    print("What goes wrong on the way")
+    check(
+        "in use: the disk is as it was, its partitions are opened again",
+        attempt([[stick]], diskutil: .busy([1])) == .busy([1]) && done.last == "mountDisk disk77", "\(done)")
+    for late in [Trouble.busy([1]), .readOnly, .failed(-69877)] {
+        let got = attempt([[stick]], late: late)
+        check(
+            "a failure after the partition table is written: the person is not told that nothing has been erased (\(late))",
+            got.map { if case .failed = $0 { true } else { false } } == true, "\(String(describing: got))")
+    }
+    check(
+        "NTFS that macOS does not see is not called ready", attempt([[stick]], .windows, seen: false) == .ntfs("macOS does not see it"),
+        "\(done)")
+    check("taken out while diskutil works", attempt([[stick], []], diskutil: .failed(-69877)) == .lost)
+    check(
+        "no password: nothing is written, the disk is opened again",
+        attempt([[stick]], .windows, "Фильмы и сериалы", password: false) == .password && !done.contains { $0.hasPrefix("ntfs") }
+            && done.first == "eraseDisk ExFAT \(L("USB DISK")) MBR disk77" && done.last == "mountDisk disk77", "\(done)")
+    for (what, now) in [
+        ("taken out", []), ("replaced", [with { $0.serial = "A2" }]), ("connected", [with { $0.partitions[0].mounts = ["/Volumes/OLD"] }]),
+    ] {
+        let got = attempt([[stick], [stick], now], .windows)
+        check(
+            "\(what) while the window with the password is open: nothing is written",
+            got != nil && done.contains("open /dev/rdisk77s1") && !done.contains { $0.hasPrefix("ntfs") },
+            "\(String(describing: got)), \(done)")
+        check(
+            "\(what): the person is not told that nothing has been erased", got.map { ![.gone, .changed].contains($0) } == true,
+            "\(String(describing: got))")
+    }
+
+    print("What the person sees")
+    let s = Stage()
+    let unknown = L("The format is not recognised, there may be files on the disk")
+    s.pick(mac)
+    check("the built-in disk: no buttons to erase or eject", s.find(L("Format…")) == nil && s.find(L("Eject")) == nil)
+    s.pick(untitled)
+    check("an unknown format is called so", s.texts.contains(unknown), "\(s.texts)")
+    s.press(L("Format…"))
+    s.press(L("Next"))
+    check("an unknown format before erasing", s.texts.contains(unknown + "."), "\(s.texts)")
+    s.pick(movies)
+    s.press(L("Format…"))
+    s.press("\(Purpose.tv.title), FAT32")
+    check("a wrong name closes the way at once", s.find(L("Next"))?.isEnabled == !russian)
+    s.type("KINO")
+    s.press(L("Next"))
+    let bars = s.all(DiskBar.self).map { $0.accessibilityLabel() ?? "" }
+    check(
+        "now and after",
+        bars.count == 2 && bars[0].contains("exFAT") && bars[0].contains(movies) && bars[1].contains("FAT32") && bars[1].contains("KINO"),
+        "\(bars)")
+    let erase = { s.find(L("Erase Disk"))! }
+    let agree = agreement(movies)
+    check("no tick — no erasing, and never by Return", !erase().isEnabled && erase().keyEquivalent.isEmpty)
+    s.press(agree)
+    check("the tick opens the button", erase().isEnabled)
+    s.press(agree)
+    check("the tick is taken off", !erase().isEnabled)
+    s.press(agree)
+    var changed = sampleDisks
+    changed[0].partitions[0].label = "NEW"
+    s.browser.update(changed)
+    s.wait(0.1)
+    check(
+        "the disk has changed: the page is new, without the tick",
+        !erase().isEnabled && s.all(DiskBar.self)[0].accessibilityLabel()!.contains("NEW"))
+    changed.removeFirst()
+    s.browser.update(changed)
+    s.wait(0.1)
+    check("the disk has gone: the page is closed", s.find(L("Erase Disk")) == nil)
+    var work = sampleWork()
+    work.eject = { _, done in done(.busy([]), []) }
+    let pulled = Stage("", sampleDisks, work)
+    pulled.press(L("Eject"))
+    check(
+        "taken out without waiting: the window does not say that all is well",
+        !pulled.texts.contains(L("The disk “\(movies)” can be disconnected")), "\(pulled.texts)")
+
+    func consent(_ s: Stage, _ update: [Disk], _ name: String) -> [String] {
+        s.browser.update(update)
+        s.wait(0.1)
+        s.press(L("Done"))
+        s.press(L("Format…"))
+        s.press(L("Next"))
+        return s.texts
+    }
+    func formatted(_ work: Work = sampleWork()) -> Stage {
+        let s = Stage("", sampleDisks, work)
+        s.press(L("Format…"))
+        s.type("KINO")
+        s.press(L("Next"))
+        s.press(agreement(movies))
+        s.press(L("Erase Disk"))
+        s.wait(1)
+        return s
+    }
+    var later = sampleDisks
+    later[0].partitions = [
+        Partition(label: "PHOTOS", size: 32_000_000_000, used: 30_000_000_000, format: .exFAT),
+        Partition(label: "WORK", size: 32_000_000_000, used: 20_000_000_000, format: .exFAT),
+    ]
+    let after = formatted()
+    let said = consent(after, later, "PHOTOS")
+    check(
+        "files copied after formatting are seen before the next erasing",
+        said.contains { $0.contains("PHOTOS") } && said.contains { $0.contains("WORK") }, "\(said)")
+    check("a disk with several partitions is not called by the first one", said.contains(L("Erase the disk “\("Vela Mini")”?")), "\(said)")
+    let out = formatted()
+    out.browser.update(Array(sampleDisks.dropFirst()))
+    out.wait(0.1)
+    out.press(L("Done"))
+    check("taken out after formatting: its page is not shown", !out.texts.contains("KINO"), "\(out.texts)")
+    var refusing = sampleWork()
+    refusing.erase = { _, _, _, _, done in done(.password, sampleDisks) }
+    let repeated = formatted(refusing)
+    repeated.browser.update(later)
+    repeated.wait(0.1)
+    repeated.press(L("Repeat"))
+    repeated.press(L("Next"))
+    check(
+        "files copied after a failure are seen when it is repeated",
+        repeated.texts.contains { $0.contains("PHOTOS") } && repeated.texts.contains { $0.contains("WORK") }, "\(repeated.texts)")
+    var raid = sampleDisks
+    raid[0].partitions[0].format = .raid
+    raid[0].partitions[0].used = nil
+    let shared = Stage("", raid)
+    check(
+        "a part of a RAID set: no way to erase it",
+        shared.find(L("Format…"))?.isEnabled == false && shared.find(L("Open in Finder")) == nil, "\(shared.texts)")
+    var vanished = sampleWork()
+    vanished.erase = { _, _, _, _, done in done(nil, []) }
+    check(
+        "the disk is not found after the work: the window does not say it is ready",
+        !formatted(vanished).texts.contains { $0.contains(L("The disk “\(movies)” is ready")) })
+    let fuller = Stage()
+    fuller.press(L("Format…"))
+    fuller.press(L("Next"))
+    fuller.press(agreement(movies))
+    var full = sampleDisks
+    full[0].partitions[0].used = 60_000_000_000
+    fuller.browser.update(full)
+    fuller.wait(0.1)
+    check(
+        "more files on the disk: the page is new, without the tick",
+        fuller.find(L("Erase Disk"))?.isEnabled == false && fuller.texts.contains { $0.contains(bytes(60_000_000_000)) }, "\(fuller.texts)")
+    var stuck = sampleWork()
+    stuck.eject = { d, done in done(.failed(-69877), sampleDisks) }
+    let held = Stage("", sampleDisks, stuck)
+    held.press(L("Eject"))
+    check(
+        "not ejected for an unknown reason: the window does not say the disk is in use",
+        !held.texts.contains(L("The disk is in use, it cannot be ejected yet")), "\(held.texts)")
+
+    print("The strip with partitions")
+    for (sizes, room) in [([700, 300], 590.0), ([1000, 1, 1, 1, 1, 1, 500], 590), ([1, 1, 1, 1, 1, 1, 1, 1, 1, 9], 590)]
+        as [([Double], Double)]
+    {
+        let w = DiskBar.widths(sizes, room)
+        check(
+            "\(sizes.count) partitions", abs(w.reduce(0, +) - room) < 0.01 && w.min()! >= min(84, room / Double(sizes.count)) - 0.01, "\(w)"
+        )
+    }
+}

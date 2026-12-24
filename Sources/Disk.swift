@@ -1,0 +1,170 @@
+import Foundation
+
+/// The English text is the key, the Russian one is in Resources/ru.lproj/Localizable.strings.
+func L(_ key: String.LocalizationValue) -> String { String(localized: key) }
+private let locale = Locale(identifier: Bundle.main.preferredLocalizations.first ?? "en")
+func bytes(_ n: Int64) -> String { n.formatted(.byteCount(style: .file, spellsOutZero: false).locale(locale)) }
+
+enum Format: Equatable {
+    case exFAT, fat32, fat, apfs, hfs, ntfs, raid
+    case other(String)
+    /// The names are those of DiskArbitration.
+    init(kind: String, type: String?) {
+        switch kind {
+        case "exfat": self = .exFAT
+        case "msdos": self = type?.contains("FAT32") == true ? .fat32 : .fat
+        case "apfs": self = .apfs
+        case "hfs": self = .hfs
+        case "ntfs": self = .ntfs
+        default: self = .other(kind.uppercased())
+        }
+    }
+    var name: String {
+        switch self {
+        case .exFAT: "exFAT"
+        case .fat32: "FAT32"
+        case .fat: "FAT"
+        case .apfs: "APFS"
+        case .hfs: "Mac OS Extended"
+        case .ntfs: "NTFS"
+        case .raid: "RAID"
+        case .other(let s): s
+        }
+    }
+    var note: String {
+        switch self {
+        case .exFAT: L("Format: exFAT. Opens both in Windows and on a Mac.")
+        case .fat32: L("Format: FAT32. Opens almost everywhere. One file can be 4 GB at most.")
+        case .apfs: L("Format: APFS. Opens only on a Mac.")
+        case .ntfs: L("Format: NTFS. On a Mac you can only open and copy files for now. Changing them will come in the next version.")
+        case .fat: L("Format: FAT. Opens almost everywhere.")
+        case .hfs: L("Format: Mac OS Extended. Opens only on a Mac.")
+        case .raid: L("One volume lies on several disks at once. Erase it in Disk Utility, or the files on the others will be lost too.")
+        case .other(let s): L("Format: \(s).")
+        }
+    }
+}
+
+struct Partition: Equatable {
+    var label: String, size: Int64, used: Int64?, format: Format?  // nil: not recognised, never «empty»
+    var bsd = "", volumes: [String] = [], mounts: [String] = []
+    var name: String { label.isEmpty ? L("Untitled") : label }
+}
+
+struct Disk: Equatable {
+    enum Kind {
+        case stick, card, external, builtIn
+        var title: String {
+            switch self {
+            case .stick: L("Flash drive")
+            case .card: L("Memory card")
+            case .external: L("External disk")
+            case .builtIn: L("Built-in disk")
+            }
+        }
+        var symbol: String {
+            switch self {
+            case .stick: "mediastick"
+            case .card: "sdcard"
+            case .external: "externaldrive"
+            case .builtIn: "internaldrive"
+            }
+        }
+    }
+    var id: UInt64  // of the record in IOKit: a new one every time the disk is connected
+    var bsd: String, kind: Kind, model: String, serial: String, size: Int64, sector = 512, partitions: [Partition]
+    var running = false, image = false, writable = true  // running: macOS has started from it
+    var locked: Bool { kind == .builtIn || running }
+    var raid: Bool { partitions.contains { $0.format == .raid } }
+    var name: String { partitions[0].name }
+    /// All of the disk is meant, not only the first of its partitions.
+    var whole: String { partitions.count == 1 || model.isEmpty ? name : model }
+    var title: String { (model.isEmpty ? kind.title : "\(kind.title) \(model)") + ", " + bytes(size) }
+}
+
+/// What the disk is for. The person chooses this, the format and the partition table follow from it.
+enum Purpose: CaseIterable {
+    case both, tv, mac, windows
+    /// MBR and FAT32 count sectors of 512 bytes in 32 bits.
+    private static let limit: Int64 = 512 << 32
+    var format: Format {
+        switch self {
+        case .both: .exFAT
+        case .tv: .fat32
+        case .mac: .apfs
+        case .windows: .ntfs
+        }
+    }
+    var symbol: String {
+        switch self {
+        case .both: "arrow.left.arrow.right"
+        case .tv: "tv"
+        case .mac: "laptopcomputer"
+        case .windows: "pc"
+        }
+    }
+    var title: String {
+        switch self {
+        case .both: L("For Windows and Mac")
+        case .tv: L("For a TV or a car stereo")
+        case .mac: L("Only for Mac")
+        case .windows: L("Only for Windows")
+        }
+    }
+    var note: String {
+        switch self {
+        case .both: L("The usual choice. Files can be of any size.")
+        case .tv: L("Opens almost everywhere. One file can be 4 GB at most.")
+        case .mac: L("Windows will not open such a disk.")
+        case .windows: L("On a Mac you can only open and copy files for now.")
+        }
+    }
+    func gpt(_ size: Int64) -> Bool { self == .mac || size > Self.limit }
+    func table(_ size: Int64) -> String {
+        if self == .mac { return L("Partition table: GPT. The app has chosen it: this is the usual one for a Mac.") }
+        return gpt(size)
+            ? L("Partition table: GPT. The app has chosen it: the disk is larger than 2 TB.")
+            : L("Partition table: MBR. The app has chosen it: most devices understand it.")
+    }
+
+    /// Why this disk cannot be like that. macOS would find it out only after erasing.
+    func problem(_ d: Disk) -> String? {
+        if self == .tv, d.size > Self.limit { return L("Not for this disk: FAT32 cannot be larger than 2 TB.") }
+        if self == .windows, d.sector != 512 {
+            return L("Not for this disk: its sectors are \(d.sector) bytes, the app can only do 512 so far.")
+        }
+        return nil
+    }
+
+    /// The name as the disk will keep it.
+    func diskName(_ typed: String) -> String {
+        let n = typed.trimmingCharacters(in: .whitespacesAndNewlines).precomposedStringWithCanonicalMapping
+        return self == .tv ? n.uppercased() : n
+    }
+
+    /// The rules of macOS, found out by trying them: Checks/Images.swift compares them with diskutil.
+    func nameProblem(_ typed: String) -> String? {
+        let n = diskName(typed)
+        let most = self == .windows ? 32 : 11
+        if n.isEmpty { return L("Enter a name for the disk.") }
+        if self == .tv, !n.allSatisfy(\.isASCII) { return L("FAT32 takes only Latin letters and digits, for example MOVIES.") }
+        let forbidden =
+            switch self {
+            case .tv: "\"*+,./:;<=>?[\\]|"
+            case .mac: ""
+            default: "\"*/:<>?\\|"
+            }
+        if let c = n.first(where: { forbidden.contains($0) }) { return L("The name cannot contain the character \(String(c))") }
+        if n.hasPrefix(".") { return L("The name cannot start with a dot.") }
+        // diskutil takes this word for an order not to format.
+        if n.lowercased() == "%noformat%"
+            || self != .mac && n.unicodeScalars.contains(where: { [.control, .format].contains($0.properties.generalCategory) })
+        {
+            return L("This name does not suit, choose another one.")
+        }
+        if self == .mac ? n.utf8.count > 255 : n.utf16.count > most {
+            return self == .mac ? L("The name is too long.") : L("The name can be \(most) characters at most.")
+        }
+        return nil
+    }
+}
