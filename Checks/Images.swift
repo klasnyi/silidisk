@@ -63,14 +63,18 @@ final class Image {
         if connected != nil { run("/usr/bin/hdiutil", "detach", "/dev/" + bsd, force ? "-force" : "-quiet") }
     }
     func layout(_ arguments: String...) { layout(arguments) }
+    /// With six images at work at the same time diskutil itself fails now and then with -69832: 5 times of 76, never with one.
     func layout(_ arguments: [String]) {
-        let p = Process()
-        p.executableURL = URL(fileURLWithPath: "/usr/sbin/diskutil")
-        p.arguments = ["partitionDisk", disk.bsd] + arguments
-        p.standardOutput = FileHandle.nullDevice
-        try! p.run()
-        p.waitUntilExit()
-        precondition(p.terminationStatus == 0, "layout")
+        let done = (1...3).contains { _ in
+            let p = Process()
+            p.executableURL = URL(fileURLWithPath: "/usr/sbin/diskutil")
+            p.arguments = ["partitionDisk", disk.bsd] + arguments
+            p.standardOutput = FileHandle.nullDevice
+            try! p.run()
+            p.waitUntilExit()
+            return p.terminationStatus == 0
+        }
+        precondition(done, "layout")
     }
     deinit {
         detach(force: true)
