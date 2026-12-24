@@ -1,0 +1,157 @@
+import Foundation
+
+/// What the person asks to do with a disk.
+enum Job: Equatable {
+    case erase(Purpose, String)  // the whole disk, one partition on it
+    case format(Partition, Purpose, String)
+    case create(Gap, Int64, Purpose, String)
+    case delete(Partition)
+    case rename(Partition, String)
+
+    /// The files of this partition will be lost; the whole disk is another matter.
+    var lost: Partition? {
+        switch self {
+        case .format(let p, _, _), .delete(let p): p
+        case .erase, .create, .rename: nil
+        }
+    }
+
+    var purpose: Purpose? {
+        switch self {
+        case .erase(let p, _), .format(_, let p, _), .create(_, _, let p, _): p
+        case .delete, .rename: nil
+        }
+    }
+
+    /// The name as the person has typed it.
+    var typed: String {
+        switch self {
+        case .erase(_, let n), .format(_, _, let n), .create(_, _, _, let n), .rename(_, let n): n
+        case .delete: ""
+        }
+    }
+
+    /// Where on the disk the work goes on; nil for the whole disk.
+    var place: Int64? {
+        switch self {
+        case .erase: nil
+        case .format(let p, _, _), .delete(let p), .rename(let p, _): p.start
+        case .create(let g, _, _, _): g.start
+        }
+    }
+    var isNew: Bool { if case .create = self { true } else { false } }
+
+    /// The new name, as it will be on the disk.
+    var name: String {
+        switch self {
+        case .erase(let p, let n), .format(_, let p, let n), .create(_, _, let p, let n): p.diskName(n)
+        case .rename(let x, let n): x.format?.purpose?.diskName(n) ?? n
+        case .delete(let p): p.name
+        }
+    }
+
+    /// Why this cannot be done with the disk, however sure the person is.
+    func suits(_ d: Disk) -> Bool {
+        switch self {
+        case .erase(let p, let n): p.problem(d) == nil && p.nameProblem(n) == nil
+        case .format(let x, let p, let n): d.divisible && p.problem(d, part: x.size) == nil && p.nameProblem(n) == nil
+        case .create(let g, let size, let p, let n):
+            d.divisible && d.problem(g) == nil && size >= Gap.least && size <= g.size && size % Gap.step == 0
+                && p.problem(d, part: size) == nil && p.nameProblem(n) == nil
+        case .delete: d.divisible
+        case .rename(let x, let n): x.canBeRenamed && x.format!.purpose!.nameProblem(n) == nil && d.writable
+        }
+    }
+
+    /// The same work on the disk as it is now; nil if there is no such place on it any more.
+    func on(_ d: Disk) -> Job? {
+        func same(_ p: Partition) -> Partition? { d.partitions.first { $0.start == p.start && $0.size == p.size } }
+        switch self {
+        case .erase: return self
+        case .format(let p, let q, let n): return same(p).map { .format($0, q, n) }
+        case .create(let g, let size, let p, let n):
+            return d.gaps.first { $0.start == g.start && $0.size == g.size }.map { .create($0, size, p, n) }
+        case .delete(let p): return same(p).map { .delete($0) }
+        case .rename(let p, let n): return same(p).map { .rename($0, n) }
+        }
+    }
+
+    /// The disk as it has to be afterwards.
+    func result(_ d: Disk) -> Disk {
+        var new = d
+        func place(_ p: Partition) -> Int { d.partitions.firstIndex { $0.start == p.start }! }
+        switch self {
+        case .erase(let p, _):
+            new.partitions = [Partition(label: name, size: d.size, used: 0, format: p.format)]
+            new.gaps = []
+        case .format(let x, let p, _):
+            var size = x.size
+            // diskutil gives the partition the free place right after it (see `perform`).
+            if x.format == .apfs, let next = d.gaps.first(where: { abs(x.start + x.size - $0.start) <= Gap.step }) {
+                size = next.start + next.size - x.start
+                new.gaps.removeAll { $0 == next }
+            }
+            new.partitions[place(x)] = Partition(label: name, size: size, used: 0, format: p.format, start: x.start)
+        case .create(let g, let size, let p, _):
+            new.partitions.append(Partition(label: name, size: size, used: 0, format: p.format, start: g.start))
+            new.partitions.sort { $0.start < $1.start }
+            new.gaps.removeAll { $0 == g }
+            if g.size - size >= Gap.least { new.gaps.append(Gap(start: g.start + size, size: g.size - size)) }
+        case .delete(let x):
+            new.partitions.remove(at: place(x))
+            // The empty places on both sides become one with it.
+            var free = Gap(start: x.start, size: x.size)
+            for g in d.gaps {
+                if abs(g.start + g.size - x.start) <= Gap.step { free = Gap(start: g.start, size: free.start + free.size - g.start) }
+                if abs(x.start + x.size - g.start) <= Gap.step { free.size = g.start + g.size - free.start }
+            }
+            new.gaps = (d.gaps.filter { $0.start + $0.size <= free.start || $0.start >= free.start + free.size } + [free]).sorted {
+                $0.start < $1.start
+            }
+        case .rename(let x, _): new.partitions[place(x)].label = name
+        }
+        return new
+    }
+}
+
+extension Partition {
+    /// One name, and macOS or the engine knows how to change it.
+    var canBeRenamed: Bool { format?.purpose != nil && volumes.count < 2 }
+}
+
+extension Disk {
+    /// Why a partition cannot be created here.
+    func problem(_ g: Gap) -> String? {
+        if table == .mbr, entries > 3 {
+            return L("The partition table of this disk takes four partitions at most. To create another one, delete one of them first.")
+        }
+        if table == .gpt, g.after.isEmpty, entries > 0 {
+            return L("macOS cannot create a partition before the first one. Delete that one too, or format the whole disk.")
+        }
+        return nil
+    }
+
+    /// The partitions and the free places between them, from the start of the disk to its end.
+    var pieces: [Piece] { pieces(like: self) }
+    /// Every partition keeps the colour it has on the other disk.
+    func pieces(like other: Disk) -> [Piece] {
+        let all = partitions.map { p in Piece.partition(other.partitions.firstIndex { $0.start == p.start } ?? other.partitions.count, p) }
+        return (all + gaps.map(Piece.gap)).sorted { $0.start < $1.start }
+    }
+    enum Piece {
+        case partition(Int, Partition)
+        case gap(Gap)
+        var start: Int64 {
+            switch self {
+            case .partition(_, let p): p.start
+            case .gap(let g): g.start
+            }
+        }
+        var size: Int64 {
+            switch self {
+            case .partition(_, let p): p.size
+            case .gap(let g): g.size
+            }
+        }
+    }
+}

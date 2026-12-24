@@ -5,7 +5,7 @@ import IOKit
 /// One IOMedia: a whole disk, a partition or a volume inside APFS.
 private struct Media {
     let id: UInt64, above: [UInt64]  // the media it lies on, the nearest first
-    let about: [String: Any], serial: String, base: Int64, role: String, snapshot: Bool
+    let about: [String: Any], serial: String, base: Int64, place: Int, role: String, snapshot: Bool
     var content: String { about[kDADiskDescriptionMediaContentKey as String] as? String ?? "" }
     var bsd: String { about[kDADiskDescriptionMediaBSDNameKey as String] as? String ?? "" }
     var size: Int64 { number(kDADiskDescriptionMediaSizeKey) }
@@ -23,6 +23,7 @@ private struct Media {
         id = entryID(service)
         func own(_ key: String) -> Any? { IORegistryEntryCreateCFProperty(service, key as CFString, nil, 0)?.takeRetainedValue() }
         base = (own("Base") as? NSNumber)?.int64Value ?? 0
+        place = (own("Partition ID") as? NSNumber)?.intValue ?? 0
         role = (own("Role") as? [String])?.first ?? ""
         snapshot = IOObjectConformsTo(service, "AppleAPFSSnapshot") != 0
 
@@ -83,13 +84,20 @@ func readDisks() -> [Disk] {
     let root = stat("/").map { withUnsafeBytes(of: $0.f_mntfromname) { String(cString: $0.bindMemory(to: CChar.self).baseAddress!) } }
     return all.filter(\.above.isEmpty).map { whole in
         let inside = all.filter { $0.above.last == whole.id }
-        let parts = inside.filter { $0.above == [whole.id] && $0.yes(kDADiskDescriptionMediaWholeKey) == false && !hidden.contains($0.id) }
-            .sorted { $0.base < $1.base }
-        // No partitions: the format may lie right on the disk. Nothing found there either is «not recognised».
-        let partitions = (parts.isEmpty ? [whole] : parts).map { p -> Partition in
+        let every = inside.filter { $0.above == [whole.id] && $0.yes(kDADiskDescriptionMediaWholeKey) == false }
+        let parts = every.filter { !hidden.contains($0.id) }.sorted { $0.base < $1.base }
+        let table: Disk.Table =
+            switch whole.content {
+            case "GUID_partition_scheme": .gpt
+            case "FDisk_partition_scheme": .mbr
+            default: .none
+            }
+        // No partition table: the format may lie right on the disk. Nothing found there either is «not recognised».
+        let bare = parts.isEmpty && (table == .none || whole.kind != nil)
+        let partitions = (bare ? [whole] : parts).map { p -> Partition in
             // The volume lies on several disks at once, so nothing of it is told about this one.
             if p.content == "Apple_RAID" || p.content.hasPrefix("52414944-") {
-                return Partition(label: "", size: p.size, used: nil, format: .raid, bsd: p.bsd)
+                return Partition(label: "", size: p.size, used: nil, format: .raid, start: p.base, bsd: p.bsd)
             }
             let volumes = all.filter { v in
                 (v.id == p.id || v.above.contains(p.id)) && v.kind != nil && hidden.isDisjoint(with: v.above + [v.id])
@@ -102,6 +110,7 @@ func readDisks() -> [Disk] {
         let vendor = whole.text(kDADiskDescriptionDeviceVendorKey)
         let link = whole.text(kDADiskDescriptionDeviceProtocolKey)
         let removable = whole.yes(kDADiskDescriptionMediaRemovableKey) == true
+        let sector = Int(whole.number(kDADiskDescriptionMediaBlockSizeKey))
         // A card in the slot of the Mac is «internal» too, but it can be taken out. What is not known to be external is taken for built-in.
         let kind: Disk.Kind =
             !removable && whole.yes(kDADiskDescriptionDeviceInternalKey) != false
@@ -111,9 +120,12 @@ func readDisks() -> [Disk] {
         return Disk(
             id: whole.id, bsd: whole.bsd, kind: kind, model: vendor.isEmpty || model.hasPrefix(vendor) ? model : "\(vendor) \(model)",
             serial: whole.serial, size: whole.size,
-            sector: Int(whole.number(kDADiskDescriptionMediaBlockSizeKey)), partitions: partitions,
+            sector: sector, partitions: partitions,
             running: ([whole] + inside).contains { "/dev/" + $0.bsd == root },
-            image: link == "Virtual Interface", writable: whole.yes(kDADiskDescriptionMediaWritableKey) == true)
+            image: link == "Virtual Interface", writable: whole.yes(kDADiskDescriptionMediaWritableKey) == true,
+            table: bare ? .none : table,
+            gaps: bare ? [] : Gap.all(table, whole.size, sector, every.map { ($0.base, $0.size, $0.bsd) }),
+            entries: every.count, logical: table == .mbr && every.contains { $0.place > 4 })
     }.sorted { $0.bsd.localizedStandardCompare($1.bsd) == .orderedAscending }
 }
 
@@ -135,7 +147,7 @@ private func partition(_ p: Media, _ volumes: [Media]) -> Partition {
             let left = p.size - Int64($0.f_bavail) * Int64($0.f_bsize)
             return left < 0 ? nil : left
         },
-        format: volumes.first.map { Format(kind: $0.kind!, type: $0.text(kDADiskDescriptionVolumeTypeKey)) }, bsd: p.bsd,
+        format: volumes.first.map { Format(kind: $0.kind!, type: $0.text(kDADiskDescriptionVolumeTypeKey)) }, start: p.base, bsd: p.bsd,
         volumes: volumes.map(\.bsd), mounts: mounts)
 }
 

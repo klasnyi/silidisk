@@ -118,14 +118,19 @@ func box(_ rows: [NSView], fill: NSColor = .quaternarySystemFill) -> NSBox {
 final class DiskBar: NSView {
     private static let colors: [NSColor] = [.systemBlue, .systemTeal, .systemPurple, .systemGreen, .systemPink]
     static func color(_ i: Int, _ p: Partition) -> NSColor { p.format == nil ? .systemGray : colors[i % colors.count] }
-    private let parts: [Partition]
-    init(_ parts: [Partition]) {
-        self.parts = parts
+    private let pieces: [Disk.Piece]
+    init(_ pieces: [Disk.Piece]) {
+        self.pieces = pieces
         super.init(frame: .zero)
         setAccessibilityElement(true)
         setAccessibilityRole(.image)
         setAccessibilityLabel(
-            parts.map { "\($0.name), \(bytes($0.size)), \($0.format?.name ?? L("format not recognised"))" }.joined(separator: "; "))
+            pieces.map {
+                switch $0 {
+                case .partition(_, let p): "\(p.name), \(bytes(p.size)), \(p.format?.name ?? L("format not recognised"))"
+                case .gap(let g): L("Free space") + ", " + bytes(g.size)
+                }
+            }.joined(separator: "; "))
     }
     required init?(coder: NSCoder) { fatalError() }
     override var isFlipped: Bool { true }
@@ -149,27 +154,38 @@ final class DiskBar: NSView {
 
     override func draw(_ dirtyRect: NSRect) {
         let gap: CGFloat = 4
-        let widths = Self.widths(parts.map { Double($0.size) }, bounds.width - gap * CGFloat(parts.count - 1))
+        let widths = Self.widths(pieces.map { Double($0.size) }, bounds.width - gap * CGFloat(pieces.count - 1))
         let style = NSMutableParagraphStyle()
         style.lineBreakMode = .byTruncatingTail
         var x: CGFloat = 0
-        for (i, p) in parts.enumerated() {
-            let r = NSRect(x: x, y: 0, width: widths[i], height: bounds.height)
+        for (n, piece) in pieces.enumerated() {
+            let r = NSRect(x: x, y: 0, width: widths[n], height: bounds.height)
+            x += widths[n] + gap
+            func line(_ s: String, _ y: CGFloat, _ font: NSFont, _ color: NSColor = .labelColor) {
+                s.draw(
+                    in: NSRect(x: r.minX + 12, y: y, width: r.width - 20, height: 18),
+                    withAttributes: [.font: font, .foregroundColor: color, .paragraphStyle: style])
+            }
+            let bold = NSFont.systemFont(ofSize: 13, weight: .semibold)
+            let small = NSFont.systemFont(ofSize: 12)
+            guard case .partition(let i, let p) = piece else {
+                let edge = NSBezierPath(roundedRect: r.insetBy(dx: 0.75, dy: 0.75), xRadius: 10, yRadius: 10)
+                edge.lineWidth = 1.5
+                edge.setLineDash([5, 4], count: 2, phase: 0)
+                NSColor.tertiaryLabelColor.setStroke()
+                edge.stroke()
+                line(L("Free space"), 19, small, .secondaryLabelColor)
+                line(bytes(piece.size), 37, small, .secondaryLabelColor)
+                continue
+            }
             let c = Self.color(i, p)
-            x += widths[i] + gap
             func fill(_ r: NSRect, _ radius: CGFloat, _ alpha: CGFloat) {
                 c.withAlphaComponent(alpha).setFill()
                 NSBezierPath(roundedRect: r, xRadius: radius, yRadius: radius).fill()
             }
-            func line(_ s: String, _ y: CGFloat, _ font: NSFont) {
-                s.draw(
-                    in: NSRect(x: r.minX + 12, y: y, width: r.width - 20, height: 18),
-                    withAttributes: [.font: font, .foregroundColor: NSColor.labelColor, .paragraphStyle: style])
-            }
             fill(r, 10, 0.16)
             let top: CGFloat = p.used == nil ? 19 : 10  // no strip below: the text goes to the middle
-            line(p.name, top, .systemFont(ofSize: 13, weight: .semibold))
-            let small = NSFont.systemFont(ofSize: 12)
+            line(p.name, top, bold)
             let size = bytes(p.size)
             let full = "\(size), \(p.format?.name ?? L("format not recognised"))"
             line(full.size(withAttributes: [.font: small]).width < r.width - 20 ? full : size, top + 18, small)
@@ -192,6 +208,64 @@ final class NameField: NSTextField, NSTextFieldDelegate {
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         if window == nil { changed = {} }
+    }
+}
+
+/// How much of the free place to take: a slider and a number, whichever is handier.
+final class SizeField: NSView {
+    private let most: Int64, slider = NSSlider(), number = NameField(string: "")
+    private(set) var size: Int64?  // nil: what is typed is not a size that fits
+    var changed: () -> Void = {}
+
+    init(_ most: Int64) {
+        self.most = most
+        size = most
+        super.init(frame: .zero)
+        slider.minValue = Double(Gap.least)
+        slider.maxValue = Double(most)
+        slider.doubleValue = Double(most)
+        slider.isEnabled = most > Gap.least
+        slider.target = self
+        slider.action = #selector(moved)
+        slider.setAccessibilityLabel(L("Size"))
+        number.controlSize = .large
+        number.font = .systemFont(ofSize: 13)
+        number.alignment = .right
+        number.delegate = number
+        number.changed = { [unowned self] in typed() }
+        number.setAccessibilityLabel(L("Size in gigabytes"))
+        number.widthAnchor.constraint(equalToConstant: 90).isActive = true
+        let unit = label(L("GB of \(bytes(most))"), 13)
+        keepSize(unit)
+        pin(row([slider, number, unit]), to: self, NSEdgeInsets())
+        write()
+    }
+    required init?(coder: NSCoder) { fatalError() }
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window == nil { changed = {} }
+    }
+
+    @objc private func moved() {
+        // Whole gigabytes where there are enough of them: nobody needs 119.87.
+        let unit: Double = most > 20_000_000_000 ? 1_000_000_000 : 100_000_000
+        let v = slider.doubleValue
+        size = v >= slider.maxValue ? most : fit(Int64((v / unit).rounded() * unit))
+        write()
+        changed()
+    }
+    private func typed() {
+        let n = Double(number.stringValue.replacingOccurrences(of: ",", with: ".").filter { !$0.isWhitespace })
+        // «All of it» as it was written here is all of it, though the number is rounded.
+        let v = n.map { $0 == Double(shown(most)) ? most : Int64(min($0, 1e6) * 1e9) }
+        size = v.flatMap { $0 >= Gap.least && $0 <= most ? fit($0) : nil }
+        if let size { slider.doubleValue = Double(size) }
+        changed()
+    }
+    private func fit(_ n: Int64) -> Int64 { min(most, max(Gap.least, n) / Gap.step * Gap.step) }
+    private func shown(_ n: Int64) -> String { String(format: most > 20_000_000_000 ? "%.1f" : "%.2f", Double(n) / 1e9) }
+    private func write() {
+        number.stringValue = shown(size ?? most).replacingOccurrences(of: ".", with: locale.decimalSeparator ?? ".")
     }
 }
 

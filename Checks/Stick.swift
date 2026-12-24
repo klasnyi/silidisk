@@ -26,7 +26,7 @@ func checkStick(_ serial: String) {
         let start = Date()
         s.browser.showDisk(was)
         s.wait(0.1)
-        s.press(L("Format…"))
+        s.press(L("Format Disk…"))
         s.press("\(p.title), \(p.format.name)")
         s.type(typed)
         s.press(L("Next"))
@@ -79,7 +79,7 @@ func checkStick(_ serial: String) {
     try! reader.run()
     try! file.close()
     var trouble: Trouble?
-    do { try erase(d, for: .tv, name: "KINO") { _ in } } catch { trouble = error as? Trouble }
+    do { try perform(.erase(.tv, "KINO"), d) { _ in } } catch { trouble = error as? Trouble }
     check(
         "in use: nothing is erased, the holder is named", trouble == .busy([reader.processIdentifier]) && stick()?.contents == d.contents,
         "\(String(describing: trouble))")
@@ -90,8 +90,8 @@ func checkStick(_ serial: String) {
     var asked = ""
     trouble = nil
     do {
-        try eraseInChecks(
-            stick()!, for: .windows, name: "Фильмы и сериалы",
+        try performInChecks(
+            .erase(.windows, "Фильмы и сериалы"), stick()!,
             tools: Tools(open: {
                 asked = $0
                 throw Trouble.password

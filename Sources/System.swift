@@ -36,7 +36,9 @@ func runDiskutil(_ arguments: [String], _ line: (String) -> Void) throws {
     var read = 0
     var missing = 0
     let out = pipe.fileHandleForReading
-    let disk = "/dev/" + (arguments.last?.firstMatch(of: #/^disk[0-9]+/#)?.output ?? "")
+    // Not looked for by its form: the name of a volume may be «disk5» too.
+    let place = ["apfs": 2, "addPartition": 1, "partitionDisk": 1, "rename": 1][arguments[0]] ?? arguments.count - 1
+    let disk = "/dev/" + (arguments[place].firstMatch(of: #/^disk[0-9]+/#)?.output ?? "")
     while true {
         var ready = pollfd(fd: out.fileDescriptor, events: Int16(POLLIN), revents: 0)
         if poll(&ready, 1, 1000) == 0 {
@@ -133,12 +135,18 @@ private func receiveDescriptor(_ socket: Int32) -> Int32? {
     return got && control[1] == UInt32(SOL_SOCKET) && control[2] == UInt32(SCM_RIGHTS) ? Int32(bitPattern: control[3]) : nil
 }
 
-/// The engine in Rust. The partition is open already and must not be opened again by its path.
-func formatNTFS(_ fd: Int32, _ p: Partition, _ sector: Int, _ name: String) throws {
+/// The engine in Rust. What is open must not be opened again by its path. `at`: where the partition starts, when the whole disk is open.
+func formatNTFS(_ fd: Int32, _ at: Int64, _ size: Int64, _ sector: Int, _ name: String) throws {
+    try ntfs { disks_format_ntfs(fd, UInt64(at), UInt64(size), UInt32(sector), name, $0, $1) }
+}
+
+func renameNTFS(_ fd: Int32, _ size: Int64, _ sector: Int, _ name: String) throws {
+    try ntfs { disks_label_ntfs(fd, UInt64(size), UInt32(sector), name, $0, $1) }
+}
+
+private func ntfs(_ work: (UnsafeMutablePointer<CChar>, Int) -> Int32) throws {
     var why = [CChar](repeating: 0, count: 256)
-    guard disks_format_ntfs(fd, UInt64(p.size), UInt32(sector), name, &why, why.count) == 0 else {
-        throw Trouble.ntfs(String(cString: why))
-    }
+    guard work(&why, why.count) == 0 else { throw Trouble.ntfs(String(cString: why)) }
 }
 
 struct Holder {

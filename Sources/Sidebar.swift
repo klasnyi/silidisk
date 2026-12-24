@@ -61,7 +61,9 @@ final class Sidebar: NSViewController, NSTableViewDataSource, NSTableViewDelegat
         case .nothing: content = label(L("Nothing is connected"), 13, .regular, .secondaryLabelColor)
         case .disk(let d):
             let format =
-                d.partitions.count > 1 ? L("\(d.partitions.count) partitions") : d.partitions[0].format?.name ?? L("not recognised")
+                d.partitions.isEmpty
+                ? L("no partitions")
+                : d.partitions.count > 1 ? L("\(d.partitions.count) partitions") : d.partitions[0].format?.name ?? L("not recognised")
             let lines = NSStackView(views: [label(d.name, 13, .medium), label("\(bytes(d.size)), \(format)", 11)])
             lines.orientation = .vertical
             lines.alignment = .leading

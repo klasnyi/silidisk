@@ -45,13 +45,16 @@ struct Stage {
     /// The page on the right, without the list of disks.
     var texts: [String] { all(NSTextField.self, in: browser.splitViewItems[1].viewController.view).map(\.stringValue) }
     func find(_ title: String) -> ActionButton? { all(ActionButton.self).first { $0.title == title || $0.accessibilityLabel() == title } }
-    func press(_ title: String) {
-        guard let b = find(title), b.isEnabled else { fatalError("no button to press: \(title)") }
+    /// `n`: which of the buttons with this title, from the top.
+    func press(_ title: String, _ n: Int = 0) {
+        let all = all(ActionButton.self).filter { $0.title == title || $0.accessibilityLabel() == title }
+        guard all.indices.contains(n), all[n].isEnabled else { fatalError("no button to press: \(title)") }
+        let b = all[n]
         b.performClick(nil)
         wait(0.1)
     }
-    func type(_ name: String) {
-        let f = all(NameField.self)[0]
+    func type(_ name: String, _ n: Int = 0) {
+        let f = all(NameField.self)[n]
         f.stringValue = name
         f.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: f))
         wait(0.1)

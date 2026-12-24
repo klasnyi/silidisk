@@ -1,17 +1,5 @@
 import AppKit
 
-extension Disk {
-    /// Everything except how full the disk is: that changes by itself.
-    var contents: [Partition] {
-        partitions.map {
-            var p = $0
-            p.used = nil
-            p.mounts = []
-            return p
-        }
-    }
-}
-
 @discardableResult
 func run(_ tool: String, _ arguments: String...) -> (code: Int32, out: String) {
     let p = Process()
@@ -74,7 +62,8 @@ final class Image {
     func detach(force: Bool = false) {
         if connected != nil { run("/usr/bin/hdiutil", "detach", "/dev/" + bsd, force ? "-force" : "-quiet") }
     }
-    func layout(_ arguments: String...) {
+    func layout(_ arguments: String...) { layout(arguments) }
+    func layout(_ arguments: [String]) {
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/usr/sbin/diskutil")
         p.arguments = ["partitionDisk", disk.bsd] + arguments
@@ -115,7 +104,7 @@ private func attempt(_ i: Image, _ p: Purpose, _ name: String = "KINO", _ tools:
 {
     autoreleasepool {
         do {
-            try eraseInChecks(i.disk, for: p, name: name, said: said, tools: tools, images: true)
+            try performInChecks(.erase(p, name), i.disk, said: said, tools: tools, images: true)
             return nil
         } catch { return error as? Trouble ?? .failed(0) }
     }
@@ -125,14 +114,16 @@ private final class Results {
     private(set) var all: [(String, Bool)] = []
     func add(_ s: String, _ good: Bool) { lock.withLock { all.append((s, good)) } }
 }
-private func openFiles() -> Int { (0..<256).filter { fcntl($0, F_GETFD) >= 0 }.count }
+func openFiles() -> Int { (0..<256).filter { fcntl($0, F_GETFD) >= 0 }.count }
 
-/// Real erasing on own images; macOS itself is the judge. The three parts can go at the same time.
+/// Real erasing on own images; macOS itself is the judge. The four parts can go at the same time.
 func checkImages(in folder: String, _ part: String) {
     let before = realDisks().map(\.contents)
     switch part {
     case "formats": checkFormats(folder)
     case "trouble": checkTrouble(folder)
+    case "mbr", "gpt": checkPartitions(folder, part.uppercased())
+    case "partitions": checkPartitionTrouble(folder)
     default: checkWindowAndEvents(folder)
     }
     check("the disks of this Mac are the same as before", realDisks().map(\.contents) == before)
@@ -143,7 +134,7 @@ private func checkFormats(_ folder: String) {
     print("What is on the disk now")
     check("an empty disk is «not recognised»", small.disk.partitions.count == 1 && small.disk.partitions[0].format == nil)
     var refusal: Trouble?
-    do { try erase(small.disk, for: .both, name: "KINO") { _ in } } catch { refusal = error as? Trouble }
+    do { try perform(.erase(.both, "KINO"), small.disk) { _ in } } catch { refusal = error as? Trouble }
     check(
         "the function of the app does not erase an image",
         refusal == .image && plist("list", "-plist", small.bsd)["AllDisksAndPartitions"].map { "\($0)" }?.contains("Partitions = ") != true,
@@ -321,7 +312,7 @@ private func checkTrouble(_ folder: String) {
     locked.attach(["-readonly"])
     let d = locked.disk
     trouble = nil
-    do { try eraseInChecks(d, for: .tv, name: "KINO", tools: ownTools, images: true) } catch { trouble = error as? Trouble }
+    do { try performInChecks(.erase(.tv, "KINO"), d, tools: ownTools, images: true) } catch { trouble = error as? Trouble }
     check("write-protected", !d.writable && trouble == .readOnly, "\(String(describing: trouble))")
 
     // At every step; the last ones may be over before the image is gone, and the window looks for the disk again itself.
@@ -370,12 +361,11 @@ private func checkWindowAndEvents(_ folder: String) {
             do { try eject(d) } catch { trouble = error as? Trouble }
             done(trouble, mine())
         },
-        erase: { d, p, name, said, done in
+        change: { d, job, said, done in
             DispatchQueue.global().async {
                 var trouble: Trouble?
                 do {
-                    try eraseInChecks(
-                        d, for: p, name: name, said: { s in DispatchQueue.main.async { said(s) } }, tools: ownTools, images: true)
+                    try performInChecks(job, d, said: { s in DispatchQueue.main.async { said(s) } }, tools: ownTools, images: true)
                 } catch { trouble = error as? Trouble }
                 let now = mine()
                 DispatchQueue.main.async { done(trouble, now) }
@@ -401,7 +391,7 @@ private func checkWindowAndEvents(_ folder: String) {
         "connected: the window shows it", until { s.texts.contains(L("The format is not recognised, there may be files on the disk")) },
         "\(s.texts)")
     check("the app itself does not show images", !realDisks().contains { $0.id == i.id } && i.connected != nil)
-    s.press(L("Format…"))
+    s.press(L("Format Disk…"))
     s.press("\(Purpose.windows.title), NTFS")
     s.type("Кино")
     s.press(L("Next"))
@@ -411,7 +401,7 @@ private func checkWindowAndEvents(_ folder: String) {
         "erased by the buttons of the window", s.wait(for: L("The disk “\("Кино")” is ready")) && i.disk.partitions[0].format == .ntfs,
         "\(s.texts)")
     s.press(L("Done"))
-    s.press(L("Format…"))
+    s.press(L("Format Disk…"))
     s.press(L("Next"))
     s.press(agreement("Кино"))
     s.press(L("Erase Disk"))

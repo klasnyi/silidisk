@@ -1,0 +1,43 @@
+# The app divides disks on a clean Mac, then Windows opens them: chkdsk, formats, files.
+name: check
+on:
+  push:
+    branches: [main, partitions]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  mac:
+    runs-on: macos-26
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - run: ./build.sh
+      - run: ./build.sh disks disks
+      - uses: actions/upload-artifact@v4
+        with:
+          name: disks
+          path: |
+            disks/*.cdr
+            disks/disks.json
+          retention-days: 3
+      - run: ./build.sh check
+  windows:
+    needs: mac
+    if: always()
+    runs-on: windows-latest
+    timeout-minutes: 20
+    env:
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: Checks
+      - uses: actions/download-artifact@v4
+        with:
+          name: disks
+          path: disks
+      - run: python Checks/windows.py disks

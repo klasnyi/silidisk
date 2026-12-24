@@ -5,6 +5,7 @@
 #   ./build.sh check       every condition of erasing on invented disks, both languages, the disks of this Mac by reading, real erasing on own images
 #   ./build.sh guards      proves that the checks notice when a protection is taken out of the code
 #   ./build.sh names       the rules for names of disks against diskutil, on an own image
+#   ./build.sh disks <dir> disks divided by the app, for Checks/windows.py
 #   ./build.sh pictures    every page with invented disks, build/pictures/ru and build/pictures/en
 #   ./build.sh real [dir]  the disks of this Mac against diskutil, only by reading; with a folder also pictures: they show real names
 #   ./build.sh stick <serial number>   ERASES this external disk several times, by the buttons of the window
@@ -12,9 +13,9 @@
 # SILIDISK_ENGINE is a copy of the NTFS engine to use instead of the one named here.
 set -euo pipefail
 cd "${0:A:h}"
-[[ "${1:-}" == (|dmg|check|guards|names|pictures|real|stick|idle) ]] || { echo "Unknown: $1"; exit 64; }
+[[ "${1:-}" == (|dmg|check|guards|names|disks|pictures|real|stick|idle) ]] || { echo "Unknown: $1"; exit 64; }
 version="0.1"; id="io.github.klasnyi.silidisk"; app="build/Silidisk.app"
-engine_page="https://github.com/klasnyi/rust-fs-ntfs"; engine_commit="59171dd5de011456939101dad9e736d93e198858"
+engine_page="https://github.com/klasnyi/rust-fs-ntfs"; engine_commit="681393a2193f8a3ad7a2d46e10bcec37b0941e73"
 mkdir -p build
 
 engine="${SILIDISK_ENGINE:-}"
@@ -77,10 +78,11 @@ case "$1" in
         python3 -B Checks/texts.py "$t"; bad=0; pids=()
         part() { local out="$t/$1.txt"; shift; "$t/checks" "$@" > "$out" 2>&1 & pids+=($!); }
         part 1 guards "" $ru; part 2 guards "" $en; part 3 real "" $ru
-        for n in formats trouble window; do mkdir "$t/$n"; part $n images "$t/$n" $n $ru; done
+        for n in formats trouble window mbr gpt partitions; do mkdir "$t/$n"; part $n images "$t/$n" $n $ru; done
         for p in $pids; do wait $p || bad=1; done
-        cat "$t"/[123].txt "$t"/{formats,trouble,window}.txt; exit $bad ;;
+        cat "$t"/[123].txt "$t"/{formats,trouble,window,mbr,gpt,partitions}.txt; exit $bad ;;
     names) "$t/checks" names "$t" $ru ;;
+    disks) mkdir -p "${2:?a folder for the disks}"; "$t/checks" disks "$2" $ru ;;
     real) "$t/checks" real "${2:-}" $ru ;;
     stick) "$t/checks" stick "${2:?the serial number of the disk to erase}" $ru ;;
     idle) "$t/checks" idle 60 $ru ;;

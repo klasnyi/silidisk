@@ -45,12 +45,12 @@ func checkGuards() {
                 if password { return Foundation.open("/dev/null", O_RDWR) }
                 throw Trouble.password
             },
-            ntfs: { _, p, _, n in
-                done.append("ntfs \(p.bsd) \(n)")
+            ntfs: { _, at, size, _, n in
+                done.append("ntfs \(at) \(size) \(n)")
                 made = seen
             })
         do {
-            try eraseInChecks(d ?? stick, for: p, name: name, tools: tools, images: false)
+            try performInChecks(.erase(p, name), d ?? stick, tools: tools, images: false)
             return nil
         } catch { return error as? Trouble }
     }
@@ -69,7 +69,7 @@ func checkGuards() {
         "NTFS",
         attempt([[stick]], .windows, "Кино") == nil
             && done == [
-                "eraseDisk ExFAT Кино MBR disk77", "unmount force disk77s1", "open /dev/rdisk77s1", "ntfs disk77s1 Кино", "mount disk77s1",
+                "eraseDisk ExFAT Кино MBR disk77", "unmount force disk77s1", "open /dev/rdisk77s1", "ntfs 0 63999000000 Кино", "mount disk77s1",
             ], "\(done)")
     let two = with { $0.size = 512 << 32 }
     let three = with { $0.size = 3_000_000_000_000 }
@@ -132,14 +132,14 @@ func checkGuards() {
     let s = Stage()
     let unknown = L("The format is not recognised, there may be files on the disk")
     s.pick(mac)
-    check("the built-in disk: no buttons to erase or eject", s.find(L("Format…")) == nil && s.find(L("Eject")) == nil)
+    check("the built-in disk: no buttons to erase or eject", s.find(L("Format Disk…")) == nil && s.find(L("Eject")) == nil)
     s.pick(untitled)
     check("an unknown format is called so", s.texts.contains(unknown), "\(s.texts)")
-    s.press(L("Format…"))
+    s.press(L("Format Disk…"))
     s.press(L("Next"))
     check("an unknown format before erasing", s.texts.contains(unknown + "."), "\(s.texts)")
     s.pick(movies)
-    s.press(L("Format…"))
+    s.press(L("Format Disk…"))
     s.press("\(Purpose.tv.title), FAT32")
     check("a wrong name closes the way at once", s.find(L("Next"))?.isEnabled == !russian)
     s.type("KINO")
@@ -180,13 +180,13 @@ func checkGuards() {
         s.browser.update(update)
         s.wait(0.1)
         s.press(L("Done"))
-        s.press(L("Format…"))
+        s.press(L("Format Disk…"))
         s.press(L("Next"))
         return s.texts
     }
     func formatted(_ work: Work = sampleWork()) -> Stage {
         let s = Stage("", sampleDisks, work)
-        s.press(L("Format…"))
+        s.press(L("Format Disk…"))
         s.type("KINO")
         s.press(L("Next"))
         s.press(agreement(movies))
@@ -196,8 +196,8 @@ func checkGuards() {
     }
     var later = sampleDisks
     later[0].partitions = [
-        Partition(label: "PHOTOS", size: 32_000_000_000, used: 30_000_000_000, format: .exFAT),
-        Partition(label: "WORK", size: 32_000_000_000, used: 20_000_000_000, format: .exFAT),
+        Partition(label: "PHOTOS", size: 32_000_000_000, used: 30_000_000_000, format: .exFAT, start: Gap.step),
+        Partition(label: "WORK", size: 31_900_000_000, used: 20_000_000_000, format: .exFAT, start: 32_001_048_576),
     ]
     let after = formatted()
     let said = consent(after, later, "PHOTOS")
@@ -211,7 +211,7 @@ func checkGuards() {
     out.press(L("Done"))
     check("taken out after formatting: its page is not shown", !out.texts.contains("KINO"), "\(out.texts)")
     var refusing = sampleWork()
-    refusing.erase = { _, _, _, _, done in done(.password, sampleDisks) }
+    refusing.change = { _, _, _, done in done(.password, sampleDisks) }
     let repeated = formatted(refusing)
     repeated.browser.update(later)
     repeated.wait(0.1)
@@ -226,14 +226,14 @@ func checkGuards() {
     let shared = Stage("", raid)
     check(
         "a part of a RAID set: no way to erase it",
-        shared.find(L("Format…"))?.isEnabled == false && shared.find(L("Open in Finder")) == nil, "\(shared.texts)")
+        shared.find(L("Format Disk…"))?.isEnabled == false && shared.find(L("Open")) == nil, "\(shared.texts)")
     var vanished = sampleWork()
-    vanished.erase = { _, _, _, _, done in done(nil, []) }
+    vanished.change = { _, _, _, done in done(nil, []) }
     check(
         "the disk is not found after the work: the window does not say it is ready",
         !formatted(vanished).texts.contains { $0.contains(L("The disk “\(movies)” is ready")) })
     let fuller = Stage()
-    fuller.press(L("Format…"))
+    fuller.press(L("Format Disk…"))
     fuller.press(L("Next"))
     fuller.press(agreement(movies))
     var full = sampleDisks

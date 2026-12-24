@@ -19,15 +19,18 @@ let folder = CommandLine.arguments.dropFirst(2).first ?? ""
 NSApplication.shared.setActivationPolicy(.prohibited)  // no icon in the Dock, the focus stays where it is
 switch command {
 case "snapshots": takeSnapshots(to: folder)
-case "guards": checkGuards()
+case "guards":
+    checkGuards()
+    checkPartitionGuards()
 case "images": checkImages(in: folder, CommandLine.arguments[3])
 case "names": checkNames(in: folder)
+case "disks": makeDisks(in: folder)
 case "real": checkReal(folder)
 case "stick": checkStick(folder)
 case "idle": stayIdle(Double(folder) ?? 60)
 default:
     print(
-        "snapshots <folder> | guards | images <folder> formats|trouble|window | names <folder> | real <folder> | stick <serial number> | idle <seconds>"
+        "snapshots <folder> | guards | images <folder> formats|trouble|window|partitions | names <folder> | disks <folder> | real <folder> | stick <serial number> | idle <seconds>"
     )
     exit(64)
 }
