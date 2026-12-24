@@ -1,7 +1,7 @@
 # Silidisk
 
 All your flash drives and external disks in one window, on a Mac with Apple Silicon: what is on them, which app keeps them busy, partitions, and formatting for Windows, a Mac or a TV, NTFS included.
-Free and open source under the [MIT license](LICENSE), a 2.9 MB download.
+Free and open source under the [MIT license](LICENSE), a 3 MB download.
 
 ![Silidisk: a disk with two partitions and free space, and the page before a new partition is created](docs/silidisk.jpg)
 
@@ -19,7 +19,7 @@ A partition is closed first, and if an app has files open on it, nothing happens
 
 ## What it cannot do yet
 
-- **Write files to NTFS.** For now files on such a disk can be opened and copied, as macOS allows without the app. Writing from Finder is the goal of the next version.
+- **Write files to NTFS.** For now files on such a disk can be opened and copied, as macOS allows without the app. Writing from Finder is planned.
 - Change the size of a partition with files on it, or keep the files while the format changes.
 - Format one partition for a Mac on a disk with the old partition table, MBR: macOS loses such a partition. The whole disk can be formatted for a Mac.
 - Create a partition before the first one on a disk with GPT, or change single partitions where Windows has made logical ones.
@@ -40,12 +40,12 @@ To remove Silidisk, move it to the Trash. It keeps no settings.
 
 **Copy the files you need to another place first.** Erased files cannot be recovered, and this is a new program.
 
-It needs an Apple Silicon Mac with macOS 26 or later. So far it has been run only on a 14-inch MacBook Pro with M5 Max and macOS 27.3, with one USB flash drive and with disk images. Memory cards, Thunderbolt disks and macOS 26 have not been tried.
+It needs an Apple Silicon Mac with macOS 26 or later. So far it has been run only on a 14-inch MacBook Pro with M5 Max and macOS 27.3, with one USB flash drive and with disk images, and on a virtual Mac with macOS 26, only with disk images. Memory cards and Thunderbolt disks have not been tried.
 If something is wrong on your Mac, please open an issue with the version of macOS and the model of the disk.
 
 ## Privacy and cost
 
-Silidisk collects nothing and never uses the network. While nothing happens to the disks it does nothing either: 28 MB of memory and about 2 ms of processor time a minute.
+Silidisk collects nothing and never uses the network. While nothing happens to the disks it does nothing either: 29 MB of memory and less than 10 ms of processor time a minute.
 
 ## Languages
 

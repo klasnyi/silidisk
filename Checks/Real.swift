@@ -10,8 +10,10 @@ func checkReal(_ folder: String) {
     for d in disks {
         let i = plist("info", "-plist", d.bsd)
         let media = i["MediaName"] as? String ?? ""
+        // The disk of a virtual Mac does not say its model, and diskutil shows the name of the record in IOKit instead.
+        let noModel = media == i["IORegistryEntryName"] as? String
         let other = [
-            ("size", i["TotalSize"] as? Int64 == d.size), ("model", d.model.contains(media)), ("sector", i["DeviceBlockSize"] as? Int == d.sector),
+            ("size", i["TotalSize"] as? Int64 == d.size), ("model", d.model.contains(media) || d.model.isEmpty && noModel), ("sector", i["DeviceBlockSize"] as? Int == d.sector),
             ("built-in", (i["Internal"] as? Bool == true) == (d.kind == .builtIn)), ("writable", i["WritableMedia"] as? Bool == d.writable),
         ].filter { !$0.1 }.map(\.0)
         check("\(d.bsd): size, model, sector, built-in or not", other.isEmpty, "\(other)")
