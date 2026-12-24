@@ -10,10 +10,11 @@ func checkReal(_ folder: String) {
     for d in disks {
         let i = plist("info", "-plist", d.bsd)
         let media = i["MediaName"] as? String ?? ""
-        check(
-            "\(d.bsd): size, model, sector, built-in or not",
-            i["TotalSize"] as? Int64 == d.size && d.model.contains(media) && i["DeviceBlockSize"] as? Int == d.sector
-                && (i["Internal"] as? Bool == true) == (d.kind == .builtIn) && i["WritableMedia"] as? Bool == d.writable)
+        let other = [
+            ("size", i["TotalSize"] as? Int64 == d.size), ("model", d.model.contains(media)), ("sector", i["DeviceBlockSize"] as? Int == d.sector),
+            ("built-in", (i["Internal"] as? Bool == true) == (d.kind == .builtIn)), ("writable", i["WritableMedia"] as? Bool == d.writable),
+        ].filter { !$0.1 }.map(\.0)
+        check("\(d.bsd): size, model, sector, built-in or not", other.isEmpty, "\(other)")
         check("\(d.bsd): the disk macOS works from is locked, others are not", d.running == (d.kind == .builtIn) && d.locked == d.running)
         print("        serial number: \(d.serial.isEmpty ? "no" : "yes"), kind: \(d.kind), partitions: \(d.partitions.count)")
         for p in d.partitions {

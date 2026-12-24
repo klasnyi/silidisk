@@ -24,7 +24,7 @@ jobs:
             disks/*.cdr
             disks/disks.json
           retention-days: 3
-      - run: ./build.sh check
+      - run: ./build.sh check 1
   windows:
     needs: mac
     if: always()
