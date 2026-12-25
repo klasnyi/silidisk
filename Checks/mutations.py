@@ -108,6 +108,10 @@ CASES = [ # file, what is there, what instead, the check that must notice
     (A, 'covers($0.start, $0.size) } }', '$0.start == start } }', 'made anew from'),
 ]
 KEEP = [  # the same with the files kept; the last word is the part of `images` that must notice, a few at a time: they work with disks
+    (K, 'untouched && t.disks().contains { $0.id == d.id } ? error', 'untouched ? error', 'taken out while macOS is asked again', 'broken'),
+    (K, 'catch { throw ending(error, true) }', 'catch { throw error }', 'taken out while it is waited for the disk to be let go', 'broken'),
+    (K, 'late.contents == now.contents, ', '', 'a volume made while the files were copied', 'broken'),
+    (K, 'late.entries == now.entries, ', '', 'a hidden partition made while the files were copied', 'broken'),
     (F, 'count[sameName(n), default: 0] > 1 ? .sameName : nil', 'nil', 'two names that become one', 'refused'),
     (F, 'precomposedStringWithCanonicalMapping.uppercased().lowercased()', 'precomposedStringWithCanonicalMapping', 'two names that become one', 'refused'),
     (F, 'guard i.mode & special == 0 else { return .special }', '', 'did not come to the end', 'refused'),

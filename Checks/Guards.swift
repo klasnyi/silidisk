@@ -140,7 +140,7 @@ func checkGuards() {
     for early in [-69760, nil] {
         check(
             "another failure, though the partition table has not been reached: nothing is promised (\(early.map(String.init) ?? "no number"))",
-            attempt([[stick]], diskutil: .failed(early)) == .failed(early))
+            attempt([[stick]], diskutil: .failed(early)) == .failed(early) && asked() == 1, "\(done)")
     }
     for late in [Trouble.busy([1]), .readOnly, .failed(-69877)] {
         let got = attempt([[stick]], late: late)

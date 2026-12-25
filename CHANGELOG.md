@@ -1,5 +1,10 @@
 # Changes
 
+## 0.3.2
+
+- When the copy of the files is whole and the disk is taken out before it is formatted, the copy stays on this Mac, as the window says. In 0.3.1 it was deleted if that happened while the app waited for macOS to let the disk go, and in 0.3 while it waited for the screen to be unlocked. Nothing had been written to the disk by then
+- If a partition or a volume is made on the disk while its files are copied, the disk is not formatted. Before, what was in it was erased without a word
+
 ## 0.3.1
 
 - Before a whole disk gets another format with its files kept, the app says that a computer will not start from it any more and that a hidden partition is not carried over. In 0.3 it said so only for disks with the partition table MBR and a hidden partition, and a loader on a disk with GPT was gone without a word. The files that you see on the disk are not affected
@@ -14,7 +19,7 @@ Another format, and the files stay.
 - A disk or one partition with NTFS, exFAT, FAT32, APFS or Mac OS Extended can become exFAT, FAT32 or APFS without losing its files. They are copied to this Mac, the copy is checked, the disk is formatted, the files are returned, and every one of them is read from the disk and compared
 - If even one file cannot be carried over, the disk is not touched, and the file is named together with the reason
 - Tags, colours, icons, dates and rights are kept as far as the new format can keep them
-- If the work is interrupted, the files wait on this Mac, and the app returns them later, only to the disk they are from
+- If the work is interrupted, the files wait on this Mac, and the app returns them later
 - The name of a disk can be left empty, the app gives it one
 - On NTFS the app reads the list of files itself: macOS shows some of them wrong and says nothing
 

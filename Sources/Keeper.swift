@@ -97,18 +97,20 @@ private func performKeeping(
         // On a disk over 2 GB with GPT diskutil puts a hidden partition of 210 MB beside this one (measured 25.12.2026).
         if job.place == nil, purpose.gpt(d.size), d.size > 2 << 30 { size -= 220 << 20 }
         try copy(&kept, p, root, purpose, size, now, said, moved, stop, t)
-        // Connected anew by somebody meanwhile, it may have other files by now.
-        guard let job = job.on(now), (try? isReadOnly(root)) == true else { throw Trouble.changed }
+        // Connected anew by somebody meanwhile, it may have other files by now; and so may a partition or a volume that was not there.
+        let late = try verified(before, t, images)
+        guard late.contents == now.contents, late.entries == now.entries, let job = job.on(now), (try? isReadOnly(root)) == true else { throw Trouble.changed }
         moved(.format, 0)
         try stop.check()
-        try release(p, before, t)
+        /// The copy is whole. It goes only if nothing has been written and the disk with the files is still here: it may never be read again.
+        func ending(_ error: Error, _ untouched: Bool) -> Error {
+            untouched && t.disks().contains { $0.id == d.id } ? error : KeepTrouble.waiting(kept, .other)
+        }
+        do { try release(p, before, t) } catch { throw ending(error, true) }
         do {
             try perform(job, now, said, t, images: images)
             said(" ")
-        } catch {
-            // Only what is known to have happened before anything was written lets the copy go.
-            throw (error as? Trouble)?.touched == false ? error : KeepTrouble.waiting(kept, .other) as Error
-        }
+        } catch { throw ending(error, (error as? Trouble)?.touched == false) }
     } catch {
         lock?.free()
         if case KeepTrouble.waiting = error { throw error }

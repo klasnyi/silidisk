@@ -54,6 +54,42 @@ func checkBreaks(_ folder: String, _ desk: Desk) {
     check("nobody knows how formatting has ended: the copy stays", problem(trouble) == .other && desk.kept.count == 1, "\(String(describing: trouble))")
     why = desk.back(i)
     check("all files are still on the disk: nothing more is needed", why == nil && told(rootOf(i)) == was && desk.isEmpty, "\(String(describing: why)) \(difference(was, told(rootOf(i))))")
+
+    // The copy is whole, and the window says that it stays; the disk may never be read again.
+    for (what, stopsAt) in [("while macOS is asked again", "eraseDisk"), ("while it is waited for the disk to be let go", "unmount")] {
+        var formatting = false
+        var pulled = false
+        var unplugged = ownTools
+        unplugged.diskutil = { arguments, line in
+            guard formatting, !pulled, arguments[0] == stopsAt else { return try runDiskutil(arguments, line) }
+            if stopsAt == "unmount" { (pulled, _) = (true, i.detach(force: true)) }
+            throw stopsAt == "unmount" ? Trouble.busy([]) : .failed(-69877)
+        }
+        unplugged.wait = {
+            if formatting, !pulled { (pulled, _) = (true, i.detach(force: true)) }
+            usleep(100_000)
+        }
+        trouble = desk.attempt(i, .tv, tools: unplugged, moved: at(.format) { formatting = true })
+        check("taken out \(what): the files are on this Mac", pulled && problem(trouble) == .other && desk.kept.count == 1, "\(pulled) \(String(describing: trouble)) \(desk.left)")
+        i.attach([])
+        run("/usr/sbin/diskutil", "mountDisk", i.bsd)
+        why = desk.kept.isEmpty ? .other : desk.back(i)
+        check("connected again: every file is there", why == nil && told(rootOf(i)) == was && desk.isEmpty, "\(String(describing: why)) \(difference(was, told(rootOf(i))))")
+        desk.clear()
+    }
+
+    for (what, arguments) in [("a partition", ["ExFAT", "NEW"]), ("a hidden partition", ["%C12A7328-F81F-11D2-BA4B-00A0C93EC93B%", "%noformat%"])] {
+        let half = Image(folder, "1g")
+        half.layout("GPT", "ExFAT", "OLD", "400m", "free", "none", "R")
+        fill(rootOf(half))
+        trouble = desk.attempt(half, .mac, moved: at(.check) { try? runDiskutil(["addPartition", half.bsd] + arguments + ["300m"]) { _ in } })
+        check("\(what) made while the files were copied: it is not erased", trouble as? Trouble == .changed && half.disk.entries == 2 && desk.isEmpty, "\(String(describing: trouble)) \(half.disk.entries)")
+    }
+    let apple = Image(folder, "1g")
+    apple.layout("GPT", "APFS", "OLD", "R")
+    fill(rootOf(apple))
+    trouble = desk.attempt(apple, .both, moved: at(.check) { try? runDiskutil(["apfs", "addVolume", apple.disk.partitions[0].container, "APFS", "NEW"]) { _ in } })
+    check("a volume made while the files were copied: it is not erased", trouble as? Trouble == .changed && apple.disk.partitions[0].everything == 2 && desk.isEmpty, "\(String(describing: trouble)) \(apple.disk.partitions)")
 }
 
 func checkReturns(_ folder: String, _ desk: Desk) {

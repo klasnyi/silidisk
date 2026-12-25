@@ -22,7 +22,7 @@ A partition is closed first, and if an app has files open on it, nothing happens
 
 - **Write files to NTFS.** For now files on such a disk can be opened and copied, as macOS allows without the app. Writing from Finder is planned.
 - Change the size of a partition with files on it.
-- Keep the files when the new format is NTFS, when a whole disk has several partitions, seen or hidden, or when an APFS partition has several volumes. There is no “Keep the files” on the page then, and formatting erases them.
+- Keep the files when the new format is NTFS, when a whole disk has several partitions or more than one hidden, or when an APFS partition has several volumes. There is no “Keep the files” on the page then, and formatting erases them.
 - Format one partition for a Mac on a disk with the old partition table, MBR: macOS loses such a partition. The whole disk can be formatted for a Mac.
 - Create a partition before the first one on a disk with GPT, or change single partitions where Windows has made logical ones.
 - NTFS on disks with 4096-byte sectors, FAT32 larger than 2 TB, names other than Latin in FAT32.
@@ -91,7 +91,7 @@ It downloads the NTFS engine, builds it and puts the app into `build/Silidisk.ap
 `./build.sh check` tries every condition of erasing on invented disks, then really erases disk images of its own, pulling some of them out in the middle; macOS is the judge.
 Partitions are checked the same way, and Windows opens the disks they are on: formats, files, `chkdsk`.
 Keeping the files is checked on disks made by macOS and by Windows: the app is killed at every step, the disk is pulled out, formatting fails, bytes of the copy are changed, and all files have to be there in the end or be named.
-`./build.sh guards` takes 161 protections out of a copy of the code, one at a time, and makes sure the checks notice each.
+`./build.sh guards` takes 165 protections out of a copy of the code, one at a time, and makes sure the checks notice each.
 
 ## Thanks
 
