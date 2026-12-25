@@ -34,7 +34,7 @@ CASES = [ # file, what is there, what instead, the check that must notice
     (R, '"/dev/" + $0.bsd == root', '"/dev/" + $0.bsd == "/"', 'the disk macOS works from is locked'),
     (R, 'whole.yes(kDADiskDescriptionDeviceInternalKey) != false', 'whole.yes(kDADiskDescriptionDeviceInternalKey) == nil', 'the disk macOS works from is locked'),
     (B, 'page == .consent, now.partitions != shown?.partitions || now.gaps != shown?.gaps', 'page == .consent, false', 'the disk has changed: the page is new, without the tick'),
-    (P, '.isEmpty ? chosen.anyName : field.stringValue', '.isEmpty ? field.stringValue : field.stringValue', 'no name is typed, FAT32: the way is open'),
+    (P, '.isEmpty ? chosen.anyName : field.stringValue', '.isEmpty ? field.stringValue : field.stringValue', 'did not come to the end'),
     (D, 'self == .tv ? "NEW VOLUME" : L("New Volume")', 'L("New Volume")', 'no name is typed, FAT32: the way is open'),
     # Partitions
     (C, 'now.places == d.places, now.table', 'now.table', 'one more partition'),
