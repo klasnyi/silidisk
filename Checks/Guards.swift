@@ -124,7 +124,7 @@ func checkGuards() {
     check(
         "no password: nothing is written, the disk is opened again",
         attempt([[stick]], .windows, "Фильмы и сериалы", password: false) == .password && !done.contains { $0.hasPrefix("ntfs") }
-            && done.first == "eraseDisk ExFAT \(L("USB DISK")) MBR disk77" && done.last == "mountDisk disk77", "\(done)")
+            && done.first == "eraseDisk ExFAT \(L("New Volume")) MBR disk77" && done.last == "mountDisk disk77", "\(done)")
     for (what, now) in [
         ("taken out", []), ("replaced", [with { $0.serial = "A2" }]), ("connected", [with { $0.partitions[0].mounts = ["/Volumes/OLD"] }]),
     ] {
@@ -159,6 +159,17 @@ func checkGuards() {
         "now and after",
         bars.count == 2 && bars[0].contains("exFAT") && bars[0].contains(movies) && bars[1].contains("FAT32") && bars[1].contains("KINO"),
         "\(bars)")
+    for (p, typed) in [(Purpose.both, ""), (.tv, "  "), (.windows, "")] {
+        let empty = Stage()
+        empty.press(L("Format Disk…"))
+        empty.press("\(p.title), \(p.format.name)")
+        empty.type(typed)
+        check("no name is typed, \(p.format.name): the way is open", empty.find(L("Next"))?.isEnabled == true && !empty.texts.contains(L("Enter a name.")), "\(empty.texts)")
+        guard empty.find(L("Next"))?.isEnabled == true else { continue }
+        empty.press(L("Next"))
+        let after = empty.all(DiskBar.self).last?.accessibilityLabel() ?? ""
+        check("no name is typed, \(p.format.name): it is said before erasing how the disk will be called", after.contains(p.anyName), after)
+    }
     let erase = { s.find(L("Erase Disk"))! }
     let agree = agreement(movies)
     check("no tick — no erasing, and never by Return", !erase().isEnabled && erase().keyEquivalent.isEmpty)

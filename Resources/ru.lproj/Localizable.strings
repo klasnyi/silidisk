@@ -95,7 +95,7 @@
 "This is the disk of the Mac itself. Here you can only look at it: it cannot be ejected or erased." = "Это диск самого Mac. Здесь его можно только посмотреть: извлечь или стереть нельзя.";
 "This name does not suit, choose another one." = "Такое имя не подходит, выберите другое.";
 "Try Again" = "Попробовать снова";
-"USB DISK" = "ФЛЕШКА";
+"New Volume" = "Новый том";
 "Untitled" = "Без имени";
 "Waiting for the new partition" = "Ждём новый раздел";
 "Waiting for the password in the macOS window" = "Ждём пароль в окне macOS";

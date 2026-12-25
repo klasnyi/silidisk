@@ -27,6 +27,8 @@ func takeSnapshots(to folder: String) {
     second.type(movies.lowercased())
     second.press(L("Details"))
     second.shot("09_details")
+    second.type("")
+    second.shot("09_no-name")
     second.type("KINO")
     second.press(L("Next"))
     second.shot("10_now-after")

@@ -129,7 +129,7 @@ extension Purpose {
         case .tv: ("MS-DOS FAT32", name)
         case .mac: ("APFS", name)
         case .both: ("ExFAT", name)
-        case .windows: ("ExFAT", Purpose.both.nameProblem(name) == nil ? name : L("USB DISK"))
+        case .windows: ("ExFAT", Purpose.both.nameProblem(name) == nil ? name : Purpose.both.anyName)
         }
     }
 }

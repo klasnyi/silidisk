@@ -8,6 +8,7 @@ Another format, and the files stay.
 - If even one file cannot be carried over, the disk is not touched, and the file is named together with the reason
 - Tags, colours, icons, dates and rights are kept as far as the new format can keep them
 - If the work is interrupted, the files wait on this Mac, and the app returns them later, only to the disk they are from
+- The name of a disk can be left empty, the app gives it one
 - On NTFS the app reads the list of files itself: macOS shows some of them wrong and says nothing
 
 Not yet: the same with NTFS as the new format, changing the size of a partition with files on it.

@@ -407,6 +407,10 @@ private func checkPartitionPages() {
     check("the only partition: only the whole disk is formatted", s.find(L("Format…")) == nil && s.find(L("Delete…")) != nil)
     s.pick(archive)
     check("free space is shown", s.texts.contains(L("Free space, \(bytes(200_000_143_360))")), "\(s.texts)")
+    s.press(L("Rename…"), 0)
+    s.type("")
+    check("another name: an empty one is no name", s.find(L("Rename"))?.isEnabled == false && s.texts.contains(L("Enter a name.")), "\(s.texts)")
+    s.pick(archive)
     s.press(L("Delete…"), 1)
     let bars = s.all(DiskBar.self).map { $0.accessibilityLabel() ?? "" }
     check(

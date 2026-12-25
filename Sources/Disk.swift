@@ -195,6 +195,9 @@ enum Purpose: CaseIterable {
         return self == .tv ? n.uppercased() : n
     }
 
+    /// For those who do not want to think of a name: macOS makes no disk without one, and Windows gives a new one this name.
+    var anyName: String { self == .tv ? "NEW VOLUME" : L("New Volume") }
+
     /// The rules of macOS, found out by trying them: Checks/Images.swift compares them with diskutil.
     func nameProblem(_ typed: String) -> String? {
         let n = diskName(typed)

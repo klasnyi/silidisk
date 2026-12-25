@@ -47,23 +47,24 @@ extension Browser {
             size = SizeField(g.size)
             about = L("A new partition on the disk “\(d.whole)”. The choice decides which devices will open it.")
         }
-        let field = nameField(oldName ?? (old.isEmpty ? L("USB DISK") : old), title)
+        let field = nameField(oldName ?? old, title)
+        func typed() -> String { field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? chosen.anyName : field.stringValue }
         func job() -> Job {
             switch asks {
-            case .disk: .erase(chosen, field.stringValue)
-            case .partition(let p): .format(p, chosen, field.stringValue)
-            case .gap(let g): .create(g, size?.size ?? 0, chosen, field.stringValue)
+            case .disk: .erase(chosen, typed())
+            case .partition(let p): .format(p, chosen, typed())
+            case .gap(let g): .create(g, size?.size ?? 0, chosen, typed())
             }
         }
         func check() {
             let wrongSize = size != nil && size!.size == nil
             let problem =
-                wrongSize ? L("The size is from \(bytes(Gap.least)) to \(bytes(part ?? 0)).") : chosen.nameProblem(field.stringValue)
-            let name = chosen.diskName(field.stringValue)
+                wrongSize ? L("The size is from \(bytes(Gap.least)) to \(bytes(part ?? 0)).") : chosen.nameProblem(typed())
+            let name = chosen.diskName(typed())
             next.isEnabled = problem == nil && job().suits(d)
             hint.stringValue =
                 problem
-                ?? (chosen == .tv && field.stringValue != field.stringValue.uppercased()
+                ?? (chosen == .tv && typed() != typed().uppercased()
                     ? L("FAT32 keeps names in capital letters: \(name)") : "")
             hint.textColor = problem == nil ? .secondaryLabelColor : .systemRed
             hint.isHidden = hint.stringValue.isEmpty
@@ -71,6 +72,7 @@ extension Browser {
         func choose(_ p: Purpose) {
             guard p.problem(d, part: part) == nil else { return }
             chosen = p
+            field.placeholderString = p.anyName
             table.stringValue = p.table(d.size)
             check()
             for (r, q) in zip(radios, Purpose.allCases) { r.state = q == p ? .on : .off }
