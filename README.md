@@ -35,7 +35,7 @@ A partition is closed first, and if an app has files open on it, nothing happens
 3. Only then the disk is formatted. Until this moment you can stop, and nothing on the disk will have changed.
 4. The files are returned, the disk is connected anew, and every file is read from it and compared once more. The copy on the Mac is deleted after that and not before.
 
-If the disk is taken out, the app is closed or formatting fails, the files wait on the Mac, in `~/Library/Application Support/Silidisk`. Open the app, connect the disk, and it will offer to return them. A disk with other files on it, even if it looks the same, is left alone; an empty one of the same size and with the same serial number cannot be told apart, and before anything is written you see which disk it is.
+If the disk is taken out, the app is closed or formatting fails after the copy has been checked, the files wait on the Mac, in `~/Library/Application Support/Silidisk`. Open the app, connect the disk, and it will offer to return them. A disk with other files on it, even if it looks the same, is left alone; an empty one of the same size and with the same serial number cannot be told apart, and before anything is written you see which disk it is.
 
 macOS shows some files on NTFS wrong and says nothing: programs packed by Windows come out as zeros, links as empty files. So the app reads the list of files on such a disk by itself, and for that macOS asks for a password.
 The trash of the disk, earlier versions of documents, the owner of a file and permissions of single users (ACL), the time when a file was last opened and the mark of Windows “from the internet” are not carried over. A file that lies in several folders at once (hard links) becomes several files.
@@ -91,7 +91,7 @@ It downloads the NTFS engine, builds it and puts the app into `build/Silidisk.ap
 `./build.sh check` tries every condition of erasing on invented disks, then really erases disk images of its own, pulling some of them out in the middle; macOS is the judge.
 Partitions are checked the same way, and Windows opens the disks they are on: formats, files, `chkdsk`.
 Keeping the files is checked on disks made by macOS and by Windows: the app is killed at every step, the disk is pulled out, formatting fails, bytes of the copy are changed, and all files have to be there in the end or be named.
-`./build.sh guards` takes 165 protections out of a copy of the code, one at a time, and makes sure the checks notice each.
+`./build.sh guards` takes 167 protections out of a copy of the code, one at a time, and makes sure the checks notice each.
 
 ## Thanks
 

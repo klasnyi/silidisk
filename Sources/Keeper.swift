@@ -117,8 +117,9 @@ private func performKeeping(
         if case KeepTrouble.waiting = error { throw error }
         try? t.diskutil(["unmount", p.volume]) { _ in }
         try? t.diskutil(["mount", p.volume]) { _ in }
-        // The files are where they were. But a whole copy goes only when macOS has connected them again: the disk may be failing.
-        if whole, !isConnected(p, d, t) { throw KeepTrouble.waiting(kept, .other) }
+        // The files are where they were. But a whole copy goes only when they have been seen there: the disk may be failing, or somebody
+        // else has formatted it meanwhile.
+        if whole, !areThere(kept, p, d, t) { throw KeepTrouble.waiting(kept, .other) }
         kept.remove()
         throw untouched(error)
     }
@@ -126,10 +127,17 @@ private func performKeeping(
     try putBack(kept, before, t, images, moved)
 }
 
-private func isConnected(_ p: Partition, _ d: Disk, _ t: Tools) -> Bool {
+/// macOS has connected the partition, and every file of the copy is on it as it was. The content is not read once more.
+private func areThere(_ kept: Kept, _ p: Partition, _ d: Disk, _ t: Tools) -> Bool {
     for _ in 0..<50 {
         guard let now = t.disks().first(where: { $0.id == d.id }) else { return false }
-        if now.partitions.contains(where: { $0.start == p.start && !$0.mounts.isEmpty }) { return true }
+        if let root = now.partitions.first(where: { $0.start == p.start })?.mounts.first {
+            return (try? List.each(kept.list) { i in
+                var s = stat()
+                guard isLoose(i) || lstat(root + "/" + i.path, &s) == 0 && (i.kind != .file || s.st_size == i.size && nanoseconds(s.st_mtimespec) == i.changed)
+                else { throw Trouble.changed }
+            }) != nil
+        }
         t.wait()
     }
     return false

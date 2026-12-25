@@ -180,7 +180,7 @@ extension Item {
 }
 
 /// NTFS begins in 1601, and so many nanoseconds do not fit into the number: such a date comes out as 1684.
-private func nanoseconds(_ t: timespec) -> Int64 { Int64(min(max(t.tv_sec, -9_000_000_000), 9_000_000_000)) * 1_000_000_000 + Int64(t.tv_nsec) }
+func nanoseconds(_ t: timespec) -> Int64 { Int64(min(max(t.tv_sec, -9_000_000_000), 9_000_000_000)) * 1_000_000_000 + Int64(t.tv_nsec) }
 
 extension Format {
     /// Tags and other attributes lie in files of their own, «._name» beside «name».

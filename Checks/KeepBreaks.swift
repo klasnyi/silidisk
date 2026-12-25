@@ -95,6 +95,26 @@ func checkBreaks(_ folder: String, _ desk: Desk) {
     why = desk.kept.isEmpty ? .other : desk.back(i)
     check("connected by hand: every file is there", why == nil && told(rootOf(i)) == was && desk.isEmpty, "\(String(describing: why))")
     desk.clear()
+    // Whoever has changed the disk meanwhile, the copy is the only one now, though a partition is in the same place and connected.
+    let ends: [(String, () -> Void)] = [
+        ("formatted by another program", { i.byHand("MBR", "ExFAT", "OLD", "R") }),
+        ("one file is gone", {
+            for word in ["unmount", "mount"] { run("/usr/sbin/diskutil", word, i.disk.partitions[0].bsd) }
+            unlink(rootOf(i) + "/Папка/12.bin")
+        }),
+        ("one file is written anew", {
+            for word in ["unmount", "mount"] { run("/usr/sbin/diskutil", word, i.disk.partitions[0].bsd) }
+            save("another", rootOf(i) + "/Папка/12.bin")
+        }),
+    ]
+    for (what, act) in ends {
+        trouble = desk.attempt(i, .tv, moved: at(.check, 0, act))
+        check("\(what) while the copy is checked: the files are on this Mac", problem(trouble) == .other && desk.kept.count == 1, "\(String(describing: trouble)) \(desk.left)")
+        i.byHand("MBR", "ExFAT", "OLD", "R")
+        why = desk.kept.isEmpty ? .other : desk.back(i)
+        check("the files are returned: every one is there", why == nil && told(rootOf(i)) == was && desk.isEmpty, "\(String(describing: why)) \(difference(was, told(rootOf(i))))")
+        desk.clear()
+    }
 
     for (what, arguments) in [("a partition", ["ExFAT", "NEW"]), ("a hidden partition", ["%C12A7328-F81F-11D2-BA4B-00A0C93EC93B%", "%noformat%"])] {
         let half = Image(folder, "1g")

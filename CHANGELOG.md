@@ -2,7 +2,7 @@
 
 ## 0.3.2
 
-- When the copy of the files is whole and the disk is taken out before it is formatted, the copy stays on this Mac. It goes only when macOS has connected the disk with the files again. Before, it was deleted, though the files were still on the disk that had been taken out
+- When the copy of the files is whole and the disk is taken out before it is formatted, the copy stays on this Mac. It goes only when every file has been seen on the disk again. Before, it was deleted, though the files were still on the disk that had been taken out
 - If a partition or a volume is made on the disk while its files are copied, the disk is not formatted. Before, what was in it was erased without a word
 
 ## 0.3.1

@@ -109,7 +109,9 @@ CASES = [ # file, what is there, what instead, the check that must notice
 ]
 KEEP = [  # the same with the files kept; the last word is the part of `images` that must notice, a few at a time: they work with disks
     (K, 'said, moved, stop, t)\n        whole = true\n', 'said, moved, stop, t)\n', 'taken out while the copy is checked', 'broken'),
-    (K, 'if whole, !isConnected(p, d, t) {', 'if whole, !t.disks().contains(where: { $0.id == d.id }) {', 'macOS does not connect it any more', 'broken'),
+    (K, 'if whole, !areThere(kept, p, d, t) {', 'if whole, !t.disks().contains(where: { $0.id == d.id }) {', 'macOS does not connect it any more', 'broken'),
+    (K, 's.st_size == i.size && nanoseconds(s.st_mtimespec) == i.changed)', 'true)', 'one file is written anew while the copy is checked', 'broken'),
+    (K, 'return (try? List.each(kept.list) { i in', 'if true { return true }; return (try? List.each(kept.list) { i in', 'formatted by another program while the copy is checked', 'broken'),
     (K, 'job.source(late) != nil, ', '', 'a volume made while the files were copied', 'broken'),
     (K, 'late.entries == now.entries, ', '', 'a hidden partition made while the files were copied', 'broken'),
     (F, 'count[sameName(n), default: 0] > 1 ? .sameName : nil', 'nil', 'two names that become one', 'refused'),
