@@ -134,6 +134,21 @@ private func checkRefused(_ folder: String, _ desk: Desk) {
         run("/usr/sbin/diskutil", "unmount", i.disk.partitions[0].volumes[0])
         run("/usr/sbin/diskutil", "mount", i.disk.partitions[0].volumes[0])
     }) { $0 as? Trouble == .changed }
+    var refusing = ownTools
+    var asked = 0
+    refusing.diskutil = { arguments, line in
+        guard arguments[0] == "eraseDisk" else { return try runDiskutil(arguments, line) }
+        asked += 1
+        run("/usr/sbin/diskutil", "mount", i.disk.partitions[0].volumes.first ?? i.disk.partitions[0].bsd)
+        FileManager.default.createFile(atPath: rootOf(i) + "/new.txt", contents: Data("new".utf8))
+        throw Trouble.failed(-69877)
+    }
+    let why = desk.attempt(i, .both, tools: refusing)
+    check(
+        "connected again with a new file while diskutil refused: the file stays",
+        why as? Trouble == .busy([]) && asked == 1 && FileManager.default.contents(atPath: rootOf(i) + "/new.txt") == Data("new".utf8) && desk.isEmpty,
+        "\(String(describing: why)) \(asked)")
+    unlink(rootOf(i) + "/new.txt")
     refused("the copy has changed before the disk is formatted", i, .both, moved: at(.check) { flip(desk.copied("Aa.txt"), 0) }) { $0 as? KeepTrouble == .badCopy }
     for step in [KeepStep.list, .copy, .check, .format] {
         let stop = Stop()

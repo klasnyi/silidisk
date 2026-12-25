@@ -102,7 +102,10 @@ private func performKeeping(
         moved(.format, 0)
         try stop.check()
         try release(p, before, t)
-        do { try perform(job, now, said, t, images: images) } catch {
+        do {
+            try perform(job, now, said, t, images: images)
+            said(" ")
+        } catch {
             // Only what is known to have happened before anything was written lets the copy go.
             throw (error as? Trouble)?.touched == false ? error : KeepTrouble.waiting(kept, .other) as Error
         }

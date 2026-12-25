@@ -112,11 +112,16 @@ func checkGuards() {
     check(
         "another disk in its place while macOS was asked again: nothing is touched",
         attempt([[stick], [stick], [with { $0.serial = "A2" }]], diskutil: .failed(-69877), times: 1) == .changed && asked() == 1, "\(done)")
-    for (what, now) in [("connected", with { $0.partitions[0].mounts = ["/Volumes/OLD"] }), ("written to", with { $0.partitions[0].used = 6 })] {
+    let open = with { $0.partitions[0].mounts = ["/Volumes/OLD"] }
+    for (what, now) in [("while macOS was asked again", [[stick], [stick], [open]]), ("while diskutil was refusing", [[stick], [open]])] {
         check(
-            "\(what) while macOS was asked again: its files stay",
-            attempt([[stick], [stick], [now]], diskutil: .failed(-69877), times: 1) == .busy([]) && asked() == 1 && done.last == "mountDisk disk77", "\(done)")
+            "connected \(what): its files stay",
+            attempt(now, diskutil: .failed(-69877), times: 1) == .busy([]) && asked() == 1 && done.last == "mountDisk disk77", "\(done)")
     }
+    let moved = with { $0.bsd = "disk5" }
+    check(
+        "another number of the disk while macOS was asked again: the new one is erased",
+        attempt([[stick], [stick], [moved]], diskutil: .failed(-69877), times: 1) == nil && done.last == "eraseDisk ExFAT KINO MBR disk5", "\(done)")
     check(
         "in use: the disk is as it was, its partitions are opened again",
         attempt([[stick]], diskutil: .busy([1])) == .busy([1]) && done.last == "mountDisk disk77", "\(done)")

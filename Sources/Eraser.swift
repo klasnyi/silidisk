@@ -110,14 +110,14 @@ func erase(_ d: Disk, _ p: Purpose, _ name: String, _ said: (String) -> Void, _ 
             // whether something has been written.
             let why = error as? Trouble == .failed(-69877) ? Trouble.busy([]) : error
             let named = withHolders(why, now)
-            // Right after a disk was connected or formatted macOS itself may hold it for a moment (seen 25.12.2026). Nothing is written yet.
-            if case Trouble.busy(let pids) = named, pids.allSatisfy(isBrief), tries > 0 {
+            // macOS itself may hold a disk for a moment (seen 25.12.2026). Nothing is written yet; but a volume connected since may have
+            // a file nobody has seen.
+            if case Trouble.busy(let pids) = named, pids.allSatisfy(isBrief), tries > 0, left.isUntouched(since: now) {
                 tries -= 1
-                said(L("macOS is busy with the disk, waiting"))
+                said(L("The disk is still in use, waiting"))
                 for _ in 0..<10 { t.wait() }
                 let again = try verified(d, t, images)
-                // Connected anew meanwhile, it may have a file nobody has seen yet.
-                if again == left {
+                if again.isUntouched(since: left) {
                     now = again
                     continue
                 }
@@ -135,6 +135,14 @@ func erase(_ d: Disk, _ p: Purpose, _ name: String, _ said: (String) -> Void, _ 
         case Trouble.password, Trouble.ntfs: throw error
         default: throw Trouble.ntfs("\(error)")
         }
+    }
+}
+
+extension Disk {
+    /// Every partition is where it was, and no volume has been connected.
+    fileprivate func isUntouched(since before: Disk) -> Bool {
+        func open(_ d: Disk) -> Set<String> { Set(d.partitions.flatMap { $0.mounts + $0.mounted }) }
+        return places == before.places && table == before.table && entries == before.entries && open(self).isSubset(of: open(before))
     }
 }
 
