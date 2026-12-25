@@ -118,6 +118,15 @@ func checkGuards() {
             "connected \(what): its files stay",
             attempt(now, diskutil: .failed(-69877), times: 1) == .busy([]) && asked() == 1 && done.last == "mountDisk disk77", "\(done)")
     }
+    for (what, now) in [
+        ("divided", with { $0.partitions.append(Partition(label: "NEW", size: 1, used: nil, format: nil, start: 63_999_500_000)) }),
+        ("another table", with { $0.table = .gpt }), ("one more hidden partition", with { $0.entries += 1 }),
+        ("a volume that is not shown is connected", with { $0.partitions[0].mounted = ["/Volumes/Data"] }),
+    ] {
+        check(
+            "\(what) while macOS was asked again: it is not erased", attempt([[stick], [stick], [now]], diskutil: .failed(-69877), times: 1) == .busy([]) && asked() == 1,
+            "\(done)")
+    }
     let moved = with { $0.bsd = "disk5" }
     check(
         "another number of the disk while macOS was asked again: the new one is erased",

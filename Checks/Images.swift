@@ -330,6 +330,25 @@ private func checkTrouble(_ folder: String) {
         "another program keeps the whole disk open: it is in use, and the file is there",
         written && kept >= 0 && refused == .busy([]) && (try? String(contentsOfFile: own, encoding: .utf8)) == "film",
         "\(written) \(kept) \(String(describing: refused))")
+    // As macOS itself does for a moment: the disk is held and then let go, and the app gets it without a word to the person.
+    for (what, mode) in [("reading", O_RDONLY), ("writing", O_RDWR)] {
+        let held = Image(folder, "300m")
+        _ = attempt(held, .both, "HELD")
+        run("/usr/sbin/diskutil", "unmountDisk", held.bsd)
+        chmod("/dev/r" + held.bsd, 0o600)
+        let fd = open("/dev/r" + held.bsd, mode | O_EXLOCK | O_NONBLOCK)
+        DispatchQueue.global().asyncAfter(deadline: .now() + 2) { close(fd) }
+        var tools = ownTools
+        var asked = 0
+        tools.diskutil = { arguments, line in
+            if arguments[0] == "eraseDisk" { asked += 1 }
+            try runDiskutil(arguments, line)
+        }
+        let got = attempt(held, .both, "FREE", tools)
+        print("        for \(what): \(got.map { "\($0)" } ?? "done"), asked \(asked) times")
+        check("held for \(what) and let go: the app waits and formats it", fd >= 0 && got == nil && asked > 1 && held.disk.name == "FREE", "\(String(describing: got)) \(asked)")
+    }
+
     let set = [Image(folder, "300m"), Image(folder, "300m")]
     run("/usr/sbin/diskutil", "appleRAID", "create", "concat", "RAIDSET", "ExFAT", set[0].bsd, set[1].bsd)
     for i in set {
