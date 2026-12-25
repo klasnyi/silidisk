@@ -93,10 +93,11 @@ func erase(_ d: Disk, _ p: Purpose, _ name: String, _ said: (String) -> Void, _ 
         guard t.disks().contains(where: { $0.id == d.id }) else { throw Trouble.lost }
         // From here on the files are gone, whatever the reason; and what diskutil says after this has the name of the disk in it.
         if begun { if case Trouble.failed = error { throw error } else { throw Trouble.failed(nil) } }
-        let named = withHolders(error, now)
-        try? t.diskutil(["mountDisk", now.bsd]) { _ in }  // the partitions nobody holds have been closed
-        // As when another program keeps the disk itself open (-69877). Without a number it is not known how far it went.
-        if case Trouble.failed(let code?) = error { throw Trouble.unchanged(code) }
+        // «Couldn't open device»: another program keeps the disk itself open, not a file on it. Of other errors it is not known
+        // whether something has been written.
+        let why = error as? Trouble == .failed(-69877) ? Trouble.busy([]) : error
+        let named = withHolders(why, now)
+        if case Trouble.busy = why { try? t.diskutil(["mountDisk", now.bsd]) { _ in } }  // the partitions nobody holds have been closed
         throw named
     }
     guard p == .windows else { return }

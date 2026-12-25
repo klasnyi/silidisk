@@ -74,7 +74,7 @@ It downloads the NTFS engine, builds it and puts the app into `build/Silidisk.ap
 
 `./build.sh check` tries every condition of erasing on invented disks, then really erases disk images of its own, pulling some of them out in the middle; macOS is the judge.
 Partitions are checked the same way, and [Windows](https://github.com/klasnyi/silidisk/tree/windows-check) opens the disks they are on: formats, files, `chkdsk`.
-`./build.sh guards` takes 70 protections out of a copy of the code, one at a time, and makes sure the checks notice each.
+`./build.sh guards` takes 72 protections out of a copy of the code, one at a time, and makes sure the checks notice each.
 
 ## Thanks
 

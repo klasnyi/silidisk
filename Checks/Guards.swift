@@ -102,9 +102,13 @@ func checkGuards() {
         "in use: the disk is as it was, its partitions are opened again",
         attempt([[stick]], diskutil: .busy([1])) == .busy([1]) && done.last == "mountDisk disk77", "\(done)")
     check(
-        "macOS could not even begin: the person is told so, the partitions are opened again",
-        attempt([[stick]], diskutil: .failed(-69877)) == .unchanged(-69877) && done.last == "mountDisk disk77", "\(done)")
-    check("diskutil was cut short and did not say why: nothing is promised", attempt([[stick]], diskutil: .failed(nil)) == .failed(nil))
+        "another program keeps the disk itself open: it is in use, its partitions are opened again",
+        attempt([[stick]], diskutil: .failed(-69877)) == .busy([]) && done.last == "mountDisk disk77", "\(done)")
+    for early in [-69760, nil] {
+        check(
+            "another failure, though the partition table has not been reached: nothing is promised (\(early.map(String.init) ?? "no number"))",
+            attempt([[stick]], diskutil: .failed(early)) == .failed(early))
+    }
     for late in [Trouble.busy([1]), .readOnly, .failed(-69877)] {
         let got = attempt([[stick]], late: late)
         check(

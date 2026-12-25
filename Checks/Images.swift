@@ -308,8 +308,8 @@ private func checkTrouble(_ folder: String) {
     close(kept)
     run("/usr/sbin/diskutil", "mountDisk", small.bsd)
     check(
-        "another program keeps the whole disk open: the person is told that nothing has changed, and the file is there",
-        written && kept >= 0 && refused == .unchanged(-69877) && (try? String(contentsOfFile: own, encoding: .utf8)) == "film",
+        "another program keeps the whole disk open: it is in use, and the file is there",
+        written && kept >= 0 && refused == .busy([]) && (try? String(contentsOfFile: own, encoding: .utf8)) == "film",
         "\(written) \(kept) \(String(describing: refused))")
     let set = [Image(folder, "300m"), Image(folder, "300m")]
     run("/usr/sbin/diskutil", "appleRAID", "create", "concat", "RAIDSET", "ExFAT", set[0].bsd, set[1].bsd)
