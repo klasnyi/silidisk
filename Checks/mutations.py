@@ -108,9 +108,9 @@ CASES = [ # file, what is there, what instead, the check that must notice
     (A, 'covers($0.start, $0.size) } }', '$0.start == start } }', 'made anew from'),
 ]
 KEEP = [  # the same with the files kept; the last word is the part of `images` that must notice, a few at a time: they work with disks
-    (K, 'untouched && t.disks().contains { $0.id == d.id } ? error', 'untouched ? error', 'taken out while macOS is asked again', 'broken'),
-    (K, 'catch { throw ending(error, true) }', 'catch { throw error }', 'taken out while it is waited for the disk to be let go', 'broken'),
-    (K, 'late.contents == now.contents, ', '', 'a volume made while the files were copied', 'broken'),
+    (K, 'said, moved, stop, t)\n        whole = true\n', 'said, moved, stop, t)\n', 'taken out while the copy is checked', 'broken'),
+    (K, 'if whole, !isConnected(p, d, t) {', 'if whole, !t.disks().contains(where: { $0.id == d.id }) {', 'macOS does not connect it any more', 'broken'),
+    (K, 'job.source(late) != nil, ', '', 'a volume made while the files were copied', 'broken'),
     (K, 'late.entries == now.entries, ', '', 'a hidden partition made while the files were copied', 'broken'),
     (F, 'count[sameName(n), default: 0] > 1 ? .sameName : nil', 'nil', 'two names that become one', 'refused'),
     (F, 'precomposedStringWithCanonicalMapping.uppercased().lowercased()', 'precomposedStringWithCanonicalMapping', 'two names that become one', 'refused'),
@@ -166,7 +166,7 @@ KEEP = [  # the same with the files kept; the last word is the part of `images` 
     (K, '        if try t.encrypted(p.volume) { throw KeepTrouble.encrypted }\n', '', 'a disk locked with a password', 'refused'),
     (K, '        throw untouched(error)', '        throw error', 'it is not said that files are lost', 'refused'),
     (K, '        try stop.check()\n        try release(p, before, t)\n', '        try release(p, before, t)\n', 'stopped at «format»', 'refused'),
-    (K, '        try release(p, before, t)\n', '', 'the screen is locked at «check»', 'returns'),
+    (K, '        try release(p, before, t)\n        do {', '        do {', 'the screen is locked at «check»', 'returns'),
     (K, '    } catch is Unread { throw KeepTrouble.badCopy }\n    try kept.note()', '    } catch {}\n    try kept.note()', 'the copy has changed before the disk is formatted', 'refused'),
     (K, 'case .lost, .password, .ntfs, .failed: true', 'case .lost, .password, .ntfs, .failed: false', 'macOS fails in the middle of formatting', 'broken'),
     (K, 'if doubles, i.attributes.isEmpty, !owned(i) { unlink(double(of: to + i.path)) }', '', 'no «._» files', 'keep'),

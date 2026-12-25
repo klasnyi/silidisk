@@ -55,28 +55,46 @@ func checkBreaks(_ folder: String, _ desk: Desk) {
     why = desk.back(i)
     check("all files are still on the disk: nothing more is needed", why == nil && told(rootOf(i)) == was && desk.isEmpty, "\(String(describing: why)) \(difference(was, told(rootOf(i))))")
 
-    // The copy is whole, and the window says that it stays; the disk may never be read again.
-    for (what, stopsAt) in [("while macOS is asked again", "eraseDisk"), ("while it is waited for the disk to be let go", "unmount")] {
+    // The copy is whole, and the disk may never be read again.
+    for what in ["the copy is checked", "macOS is asked again", "the disk is waited for"] {
         var formatting = false
         var pulled = false
+        func pull() { if !pulled { (pulled, _) = (true, i.detach(force: true)) } }
         var unplugged = ownTools
         unplugged.diskutil = { arguments, line in
-            guard formatting, !pulled, arguments[0] == stopsAt else { return try runDiskutil(arguments, line) }
-            if stopsAt == "unmount" { (pulled, _) = (true, i.detach(force: true)) }
-            throw stopsAt == "unmount" ? Trouble.busy([]) : .failed(-69877)
+            if formatting, !pulled, what == "macOS is asked again", arguments[0] == "eraseDisk" { throw Trouble.failed(-69877) }
+            if formatting, !pulled, what == "the disk is waited for", arguments[0] == "unmount" { throw Trouble.busy([]) }
+            try runDiskutil(arguments, line)
         }
         unplugged.wait = {
-            if formatting, !pulled { (pulled, _) = (true, i.detach(force: true)) }
+            if formatting { pull() }
             usleep(100_000)
         }
-        trouble = desk.attempt(i, .tv, tools: unplugged, moved: at(.format) { formatting = true })
-        check("taken out \(what): the files are on this Mac", pulled && problem(trouble) == .other && desk.kept.count == 1, "\(pulled) \(String(describing: trouble)) \(desk.left)")
+        trouble = desk.attempt(i, .tv, tools: unplugged) { step, _ in
+            if step == .check, what == "the copy is checked" { pull() }
+            if step == .format { formatting = true }
+        }
+        check("taken out while \(what): the files are on this Mac", pulled && problem(trouble) == .other && desk.kept.count == 1, "\(pulled) \(String(describing: trouble)) \(desk.left)")
         i.attach([])
         run("/usr/sbin/diskutil", "mountDisk", i.bsd)
         why = desk.kept.isEmpty ? .other : desk.back(i)
         check("connected again: every file is there", why == nil && told(rootOf(i)) == was && desk.isEmpty, "\(String(describing: why)) \(difference(was, told(rootOf(i))))")
         desk.clear()
     }
+    var sick = ownTools
+    var refused = false
+    sick.diskutil = { arguments, line in
+        refused = refused || arguments[0] == "eraseDisk"
+        if refused { throw Trouble.busy([1]) }
+        try runDiskutil(arguments, line)
+    }
+    sick.wait = {}
+    trouble = desk.attempt(i, .tv, tools: sick)
+    check("not formatted, and macOS does not connect it any more: the files are on this Mac", problem(trouble) == .other && desk.kept.count == 1, "\(String(describing: trouble))")
+    run("/usr/sbin/diskutil", "mountDisk", i.bsd)
+    why = desk.kept.isEmpty ? .other : desk.back(i)
+    check("connected by hand: every file is there", why == nil && told(rootOf(i)) == was && desk.isEmpty, "\(String(describing: why))")
+    desk.clear()
 
     for (what, arguments) in [("a partition", ["ExFAT", "NEW"]), ("a hidden partition", ["%C12A7328-F81F-11D2-BA4B-00A0C93EC93B%", "%noformat%"])] {
         let half = Image(folder, "1g")
@@ -90,6 +108,15 @@ func checkBreaks(_ folder: String, _ desk: Desk) {
     fill(rootOf(apple))
     trouble = desk.attempt(apple, .both, moved: at(.check) { try? runDiskutil(["apfs", "addVolume", apple.disk.partitions[0].container, "APFS", "NEW"]) { _ in } })
     check("a volume made while the files were copied: it is not erased", trouble as? Trouble == .changed && apple.disk.partitions[0].everything == 2 && desk.isEmpty, "\(String(describing: trouble)) \(apple.disk.partitions)")
+    let pair = Image(folder, "1g")
+    pair.layout("GPT", "ExFAT", "MINE", "400m", "ExFAT", "BESIDE", "R")
+    save("mine", rootOf(pair) + "/mine.txt")
+    save("beside", rootOf(pair, 1) + "/beside.txt")
+    trouble = desk.attempt(pair, .format(pair.disk.partitions[0], .tv, "NEW"), moved: at(.check) { try? runDiskutil(["rename", pair.disk.partitions[1].bsd, "OTHER"]) { _ in } })
+    check(
+        "the partition beside got another name meanwhile: it is no trouble",
+        trouble == nil && pair.disk.partitions.map(\.label) == ["NEW", "OTHER"] && (try? String(contentsOfFile: rootOf(pair) + "/mine.txt", encoding: .utf8)) == "mine"
+            && (try? String(contentsOfFile: rootOf(pair, 1) + "/beside.txt", encoding: .utf8)) == "beside" && desk.isEmpty, "\(String(describing: trouble)) \(pair.disk.partitions.map(\.label))")
 }
 
 func checkReturns(_ folder: String, _ desk: Desk) {

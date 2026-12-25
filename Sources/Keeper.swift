@@ -86,6 +86,7 @@ private func performKeeping(
     var kept = Kept(serial: d.serial, size: d.size, start: job.place, name: p.name)
     kept.folder = home.appending(path: UUID().uuidString)
     var lock: Lock?
+    var whole = false
     do {
         // At once and not after an hour of copying: it needs the password.
         try readFirst(before, t, images, said)
@@ -97,31 +98,41 @@ private func performKeeping(
         // On a disk over 2 GB with GPT diskutil puts a hidden partition of 210 MB beside this one (measured 25.12.2026).
         if job.place == nil, purpose.gpt(d.size), d.size > 2 << 30 { size -= 220 << 20 }
         try copy(&kept, p, root, purpose, size, now, said, moved, stop, t)
+        whole = true
         // Connected anew by somebody meanwhile, it may have other files by now; and so may a partition or a volume that was not there.
         let late = try verified(before, t, images)
-        guard late.contents == now.contents, late.entries == now.entries, let job = job.on(now), (try? isReadOnly(root)) == true else { throw Trouble.changed }
+        guard late.entries == now.entries, job.source(late) != nil, let job = job.on(now), (try? isReadOnly(root)) == true else { throw Trouble.changed }
         moved(.format, 0)
         try stop.check()
-        /// The copy is whole. It goes only if nothing has been written and the disk with the files is still here: it may never be read again.
-        func ending(_ error: Error, _ untouched: Bool) -> Error {
-            untouched && t.disks().contains { $0.id == d.id } ? error : KeepTrouble.waiting(kept, .other)
-        }
-        do { try release(p, before, t) } catch { throw ending(error, true) }
+        try release(p, before, t)
         do {
             try perform(job, now, said, t, images: images)
             said(" ")
-        } catch { throw ending(error, (error as? Trouble)?.touched == false) }
+        } catch {
+            // Only what is known to have happened before anything was written lets the copy go.
+            throw (error as? Trouble)?.touched == false ? error : KeepTrouble.waiting(kept, .other) as Error
+        }
     } catch {
-        lock?.free()
+        defer { lock?.free() }
         if case KeepTrouble.waiting = error { throw error }
-        // The files are where they were.
-        kept.remove()
         try? t.diskutil(["unmount", p.volume]) { _ in }
         try? t.diskutil(["mount", p.volume]) { _ in }
+        // The files are where they were. But a whole copy goes only when macOS has connected them again: the disk may be failing.
+        if whole, !isConnected(p, d, t) { throw KeepTrouble.waiting(kept, .other) }
+        kept.remove()
         throw untouched(error)
     }
     lock?.free()
     try putBack(kept, before, t, images, moved)
+}
+
+private func isConnected(_ p: Partition, _ d: Disk, _ t: Tools) -> Bool {
+    for _ in 0..<50 {
+        guard let now = t.disks().first(where: { $0.id == d.id }) else { return false }
+        if now.partitions.contains(where: { $0.start == p.start && !$0.mounts.isEmpty }) { return true }
+        t.wait()
+    }
+    return false
 }
 
 extension Trouble {
