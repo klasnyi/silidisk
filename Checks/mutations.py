@@ -3,7 +3,7 @@ Run: ./build.sh guards"""
 import concurrent.futures as cf, glob, os, shutil, subprocess as sp, sys, tempfile
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ENGINE, HEADER = os.environ['SILIDISK_LIBRARY'], os.environ['SILIDISK_HEADER']
-E, B, R, P, C, J, T, D, F, K = (f'Sources/{n}.swift' for n in ('Eraser', 'Browser', 'Reader', 'Pages', 'Changer', 'Job', 'Table', 'Disk', 'Files', 'Keeper'))
+E, B, R, P, C, J, T, D, F, K, A = (f'Sources/{n}.swift' for n in ('Eraser', 'Browser', 'Reader', 'Pages', 'Changer', 'Job', 'Table', 'Disk', 'Files', 'Keeper', 'Kept'))
 CASES = [ # file, what is there, what instead, the check that must notice
     (E, 't.disks().first(where: { $0.id == d.id }) else { throw Trouble.gone }', 't.disks().first(where: { $0.bsd == d.bsd }) else { throw Trouble.gone }', 'connected again, another record in IOKit'),
     (E, '    guard now.serial == d.serial else { throw Trouble.changed }\n', '', 'another serial number'),
@@ -80,22 +80,34 @@ CASES = [ # file, what is there, what instead, the check that must notice
     (D, '!locked && !raid && writable && table', 'table', 'the disk of the Mac: no way to change it'),
 ]
 KEEP = [  # the same with the files kept; the last word is the part of `images` that must notice, a few at a time: they work with disks
-    (F, 'if count[sameName(n), default: 0] > 1 {', 'if false {', 'two names that become one', 'refused'),
+    (F, 'count[sameName(n), default: 0] > 1 ? .sameName : nil', 'nil', 'two names that become one', 'refused'),
     (F, 'precomposedStringWithCanonicalMapping.uppercased().lowercased()', 'precomposedStringWithCanonicalMapping', 'two names that become one', 'refused'),
-    (F, 'default: try no(Obstacle(path: own, why: .special))', 'default: break', 'a file that is not a file', 'refused'),
-    (F, 'if new == .tv, item.size >= 4 << 30 {', 'if false {', 'a file of 4 GB for FAT32', 'refused'),
+    (F, 'guard i.mode & special == 0 else { return .special }', '', 'a file that is not a file', 'refused'),
+    (F, 'if new == .tv, i.size >= 4 << 30 { return .tooLarge }', '', 'a file of 4 GB for FAT32', 'refused'),
+    (F, 'if new == .tv, lines > 65_000 {', 'if false {', 'a folder too full for FAT32', 'refused'),
+    (F, 'name.hasPrefix("._") || name.utf16.count > 253', 'false', 'a tag on a file with a very long name', 'refused'),
+    (F, 'try i.kind == .folder || !attributeNames(of: pair).isEmpty', 'false', 'a folder «._name» beside «name»', 'refused'),
+    (F, 'f.flatMap(obstacle) ?? twice', 'twice', 'every file that would be lost is named', 'ntfs'),
+    (F, '            guard n >= 0 else {\n                extra = .max\n                return\n            }\n', '', 'every file that would be lost is named', 'ntfs'),
+    (F, 'doubles && pairs.contains($0) && isAttributes(at + "/" + $0)', 'doubles && pairs.contains($0)', 'ExFAT → APFS: every file', 'keep'),
+    (A, 'guard UUID(uuidString: folder.lastPathComponent) != nil, let lock = Lock(folder) else { return nil }\n            defer { lock.free() }', 'guard UUID(uuidString: folder.lastPathComponent) != nil else { return nil }', 'two copies of the app do not disturb each other', 'keep'),
+    (A, 'if access(k.about.path, F_OK) != 0, errno == ENOENT {', 'if (try? PropertyListDecoder().decode(Kept.self, from: Data(contentsOf: k.about))) == nil {', 'the only copy is not thrown away', 'broken'),
+    (A, 'for at in places.reversed() {', 'for at in places {', 'every file, tag, link and date is there', 'keep'),
+    (K, 'mounts.count == 1 && everything == 1', 'mounts.count == 1', 'a second volume, though it is not connected', 'refused'),
     (K, '    guard there <= size - size / 50 else { throw KeepTrouble.noRoomThere(there - size + size / 50) }\n', '', 'small files that will not fit', 'refused'),
     (K, '    guard here + 2 << 30 <= free else { throw KeepTrouble.noRoomHere(here + 2 << 30 - free) }\n', '', 'no room on this Mac', 'refused'),
-    (K, 'if !p.container.isEmpty, try t.encrypted(volume) { throw KeepTrouble.encrypted }', '', 'a disk locked with a password', 'refused'),
-    (F, 'if f.kind & 4 != 0 || f.kind & 2 != 0 {', 'if false {', 'every file that would be lost is named', 'ntfs'),
-    (K, 'if doubles, i.attributes.isEmpty, !owned(i) { unlink(double(of: to)) }', '', 'no «._» files', 'keep'),
-    (K, 'guard UUID(uuidString: folder.lastPathComponent) != nil, let lock = Lock(folder) else { return nil }\n            defer { lock.free() }', 'guard UUID(uuidString: folder.lastPathComponent) != nil else { return nil }', 'two copies of the app do not disturb each other', 'keep'),
+    (K, 'if !p.container.isEmpty, try t.encrypted(p.volume) { throw KeepTrouble.encrypted }', '', 'a disk locked with a password', 'refused'),
+    (K, '        throw untouched(error)', '        throw error', 'it is not said that files are lost', 'refused'),
+    (K, '        try stop.check()\n        do { try perform(', '        do { try perform(', 'stopped at «format»', 'refused'),
+    (K, '    } catch is Unread { throw KeepTrouble.badCopy }\n    try kept.note()', '    } catch {}\n    try kept.note()', 'the copy has changed before the disk is formatted', 'refused'),
     (K, 'case .lost, .password, .ntfs, .failed: true', 'case .lost, .password, .ntfs, .failed: false', 'macOS fails in the middle of formatting', 'broken'),
-    (K, 'try same(i, copy + "/" + i.path) {', 'try { _ in }(0 as Int); _ = { (_: Int) throws in', 'before the disk is formatted: it is not formatted', 'broken'),
-    (K, 'guard size == i.size, sum == i.sum else { throw Different(path: i.path) }', '_ = (size, sum)', 'a byte has changed on this Mac', 'broken'),
-    (K, 'try List.each(kept.list) { i in try same(i, again + "/" + i.path, attributes: !owned(i)) { count(.last, $0) } }', '_ = again', 'a byte has changed on the new disk', 'broken'),
-    (K, '    guard whole || !there || over else { throw Different(path: i.path) }\n', '', "somebody's file is not written over", 'broken'),
-    (K, 'guard p.format != .ntfs, try isReadOnly(mount) else { return mount }', 'return mount', 'killed at «format»', 'broken'),
+    (K, 'if doubles, i.attributes.isEmpty, !owned(i) { unlink(double(of: to + i.path)) }', '', 'no «._» files', 'keep'),
+    (K, 'if let n = try stranger(kept, root) { throw KeepTrouble.Problem.stranger(n) }', '', 'another disk of the same kind', 'broken'),
+    (K, 'catch is Different { throw KeepTrouble.Problem.changed(i.path) }', 'catch is Different {}', 'a byte has changed on the new disk', 'broken'),
+    (K, '    guard whole || !there || over else { throw KeepTrouble.Problem.changed(i.path) }\n', '', "somebody's other file with this name", 'broken'),
+    (K, 'guard size == i.size, sum == i.sum else {\n                unlink(part)', 'guard size + Int64(sum.count) >= 0 else {\n                unlink(part)', 'a byte has changed on this Mac', 'broken'),
+    (K, 'if there, isLoose(i) { return }', '', 'Finder has opened the disk meanwhile', 'broken'),
+    (K, 'guard p.format != .ntfs, try isReadOnly(mount) else { return mount }', 'if true { return mount }', 'killed at «format»', 'broken'),
 ]
 if not os.environ.get('SILIDISK_NTFS'): KEEP = [c for c in KEEP if c[4] != 'ntfs']; print('SILIDISK_NTFS is not set: what needs disks from Windows is left out')
 
