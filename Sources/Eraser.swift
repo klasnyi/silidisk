@@ -94,7 +94,7 @@ func erase(_ d: Disk, _ p: Purpose, _ name: String, _ said: (String) -> Void, _ 
     let label = p.diskName(name)
     let (kind, first) = p.firstFormat(label)
     var begun = false
-    var tries = 3
+    var tries = 10  // on a slow Mac diskutil itself has agreed on the fifth time
     while true {
         do {
             try t.diskutil(["eraseDisk", kind, first, p.gpt(now.size) ? "GPT" : "MBR", now.bsd]) { line in
@@ -103,7 +103,7 @@ func erase(_ d: Disk, _ p: Purpose, _ name: String, _ said: (String) -> Void, _ 
             }
             break
         } catch {
-            guard t.disks().contains(where: { $0.id == d.id }) else { throw Trouble.lost }
+            guard let left = t.disks().first(where: { $0.id == d.id }) else { throw Trouble.lost }
             // From here on the files are gone, whatever the reason; and what diskutil says after this has the name of the disk in it.
             if begun { if case Trouble.failed = error { throw error } else { throw Trouble.failed(nil) } }
             // «Couldn't open device»: another program keeps the disk itself open, not a file on it. Of other errors it is not known
@@ -113,9 +113,14 @@ func erase(_ d: Disk, _ p: Purpose, _ name: String, _ said: (String) -> Void, _ 
             // Right after a disk was connected or formatted macOS itself may hold it for a moment (seen 25.12.2026). Nothing is written yet.
             if case Trouble.busy(let pids) = named, pids.allSatisfy(isBrief), tries > 0 {
                 tries -= 1
+                said(L("macOS is busy with the disk, waiting"))
                 for _ in 0..<10 { t.wait() }
-                now = try verified(d, t, images)
-                continue
+                let again = try verified(d, t, images)
+                // Connected anew meanwhile, it may have a file nobody has seen yet.
+                if again == left {
+                    now = again
+                    continue
+                }
             }
             if case Trouble.busy = why { try? t.diskutil(["mountDisk", now.bsd]) { _ in } }  // the partitions nobody holds have been closed
             throw named

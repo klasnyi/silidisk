@@ -19,6 +19,7 @@ func checkGuards() {
         return d
     }
     var done: [String] = []
+    var waits = 0
     /// `found` is what the system answers: one list for each question, the last one stays.
     func attempt(
         _ found: [[Disk]], _ p: Purpose = .both, _ name: String = "KINO", _ d: Disk? = nil, password: Bool = true, diskutil: Trouble? = nil,
@@ -26,7 +27,7 @@ func checkGuards() {
     ) -> Trouble? {
         var answers = found
         var refusals = times
-        done = []
+        (done, waits) = ([], 0)
         var made = false  // NTFS: the system sees it afterwards
         let tools = Tools(
             disks: {
@@ -54,7 +55,7 @@ func checkGuards() {
             ntfs: { _, at, size, _, n in
                 done.append("ntfs \(at) \(size) \(n)")
                 made = seen
-            }, wait: {})
+            }, wait: { waits += 1 })
         do {
             try performInChecks(.erase(p, name), d ?? stick, tools: tools, images: false)
             return nil
@@ -105,17 +106,23 @@ func checkGuards() {
 
     print("What goes wrong on the way")
     func asked() -> Int { done.count { $0.hasPrefix("eraseDisk") } }
-    check("macOS itself holds the disk for a moment: it is asked again", attempt([[stick]], diskutil: .failed(-69877), times: 3) == nil && asked() == 4, "\(done)")
+    check("macOS itself holds the disk for a moment: it is asked again", attempt([[stick]], diskutil: .failed(-69877), times: 9) == nil && asked() == 10 && waits == 90, "\(done) \(waits)")
+    check("a program that is gone already held it: it is asked again", attempt([[stick]], diskutil: .busy([99_999_999]), times: 1) == nil && asked() == 2, "\(done)")
     check("an app of the person holds it: that is said at once", attempt([[stick]], diskutil: .busy([1]), times: 1) == .busy([1]) && asked() == 1, "\(done)")
     check(
         "another disk in its place while macOS was asked again: nothing is touched",
         attempt([[stick], [stick], [with { $0.serial = "A2" }]], diskutil: .failed(-69877), times: 1) == .changed && asked() == 1, "\(done)")
+    for (what, now) in [("connected", with { $0.partitions[0].mounts = ["/Volumes/OLD"] }), ("written to", with { $0.partitions[0].used = 6 })] {
+        check(
+            "\(what) while macOS was asked again: its files stay",
+            attempt([[stick], [stick], [now]], diskutil: .failed(-69877), times: 1) == .busy([]) && asked() == 1 && done.last == "mountDisk disk77", "\(done)")
+    }
     check(
         "in use: the disk is as it was, its partitions are opened again",
         attempt([[stick]], diskutil: .busy([1])) == .busy([1]) && done.last == "mountDisk disk77", "\(done)")
     check(
         "another program keeps the disk itself open: it is in use, its partitions are opened again",
-        attempt([[stick]], diskutil: .failed(-69877)) == .busy([]) && done.last == "mountDisk disk77", "\(done)")
+        attempt([[stick]], diskutil: .failed(-69877)) == .busy([]) && asked() == 11 && done.last == "mountDisk disk77", "\(done)")
     for early in [-69760, nil] {
         check(
             "another failure, though the partition table has not been reached: nothing is promised (\(early.map(String.init) ?? "no number"))",

@@ -4,7 +4,7 @@
 
 - Before a whole disk gets another format with its files kept, the app says that a computer will not start from it any more and that a hidden partition is not carried over. In 0.3 it said so only for disks with the partition table MBR and a hidden partition, and a loader on a disk with GPT was gone without a word. The files that you see on the disk are not affected
 - The app also says that earlier versions of documents, which macOS keeps on the disk, are not carried over
-- Right after a disk was connected or formatted macOS itself may hold it for a moment. The app waits and tries again, up to three times. Before, it said that the disk is in use; nothing on it was changed
+- Right after a disk was connected or formatted macOS itself may hold it for a moment. When a whole disk is formatted, the app now waits and tries again, up to ten times, as long as nothing on the disk has changed. Before, it said at once that the disk is in use
 - Windows now checks the files on disks that have got another format
 
 ## 0.3

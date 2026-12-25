@@ -15,6 +15,7 @@
 "Close the files that are open from this disk and try again." = "Закройте файлы, открытые с этого диска, и попробуйте снова.";
 "Close them and try again." = "Закройте их и попробуйте снова.";
 "Closing the disk" = "Закрываем диск";
+"macOS is busy with the disk, waiting" = "Диском занята сама macOS, ждём";
 "Connecting the disk" = "Подключаем диск";
 "Copy" = "Скопировать";
 "Creating %@" = "Создаём %@";
