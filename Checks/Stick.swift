@@ -228,7 +228,12 @@ func checkStickKeeping(_ serial: String) {
     do {
         try perform(.erase(.both, "Первый"), stick()!) { _ in }
         // The second partition of an MBR needs the password, so it is made by diskutil.
-        try runDiskutil(["partitionDisk", stick()!.bsd, "2", "MBR", "ExFAT", "Первый", "10g", "ExFAT", "Второй", "R"]) { _ in }
+        for left in (0..<5).reversed() {  // Spotlight holds a disk for a moment after it is formatted
+            do {
+                try runDiskutil(["partitionDisk", stick()!.bsd, "2", "MBR", "ExFAT", "Первый", "10g", "ExFAT", "Второй", "R"]) { _ in }
+                break
+            } catch { if left == 0 { throw error } else { sleep(2) } }
+        }
     } catch { return check("two partitions", false, "\(error)") }
     fillMore(film: 100)
     fillMore(1, film: 100)

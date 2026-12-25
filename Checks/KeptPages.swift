@@ -38,13 +38,18 @@ func checkKeptPages() {
     far.press(L("Next"))
     check("a place before the partition that macOS does not explain: the files can stay, and the password is spoken of", far.find(L("Keep the files")) != nil && far.texts.contains(L("macOS will ask for a password")), "\(far.texts)")
 
-    let boot = L("The disk has a hidden partition, and it will be gone: a computer will not start from this disk any more.")
+    let boot = L("If a computer starts from this disk, it will not any more: the hidden partition of the disk is not carried over.")
     check("no hidden partition: nothing is said of it", !far.texts.contains(boot))
     card.entries = 2
     let ventoy = Stage("", [card], sampleWork([card]))
     ventoy.press(L("Format Disk…"))
     ventoy.press(L("Next"))
     check("a bootable drive: it is said that it will not start a computer any more", ventoy.texts.contains(boot), "\(ventoy.texts)")
+    card.table = .gpt
+    let openCore = Stage("", [card], sampleWork([card]))
+    openCore.press(L("Format Disk…"))
+    openCore.press(L("Next"))
+    check("the same on GPT, where the loader is in the EFI partition", openCore.texts.contains(boot), "\(openCore.texts)")
 
     print("Files waiting on this Mac")
     let whole = left

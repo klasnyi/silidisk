@@ -1,5 +1,11 @@
 # Changes
 
+## 0.3.1
+
+- Before a whole disk gets another format with its files kept, the app says that its hidden partition is not carried over. A disk with the partition table GPT may have a loader there, and in 0.3 it was gone without a word. The files that you see on the disk are not affected
+- The app also says that earlier versions of documents, which macOS keeps on the disk, are not carried over
+- Windows now checks the files on disks that have got another format
+
 ## 0.3
 
 Another format, and the files stay.

@@ -1,6 +1,6 @@
 """Windows looks at the disks the app has divided: python windows.py <folder with disks.json and the raw images>. Elevated Windows only.
 Every partition has to be there with its format, size and name, chkdsk has to find nothing, the files have to be what was written on the Mac."""
-import json, os, struct, subprocess as sp, sys, time, uuid
+import hashlib, json, os, struct, subprocess as sp, sys, time, uuid
 
 F = os.path.abspath(sys.argv[1])
 red = 0
@@ -49,6 +49,13 @@ for d in json.load(open(F + '/disks.json', encoding='utf-8')):
                 try: text = open(root + '\\Файл Ёж.txt', encoding='utf-8').read()
                 except OSError as x: text = str(x)
                 check(f'{who}: the file from the Mac', text == v['text'], text)
+            if v['files']:
+                bad = []
+                for file, was in v['files'].items():
+                    try: now = hashlib.sha256(open('\\\\?\\' + root + '\\' + file.replace('/', '\\'), 'rb').read()).hexdigest()
+                    except OSError as x: now = str(x)
+                    if now != was: bad.append((file, now))
+                check(f'{who}: every file that was kept, {len(v["files"])} of them', len(v['files']) > 300 and not bad, bad[:5])
             for when in ('', ' after Windows has written to it'):
                 c = sp.run(['chkdsk', root], capture_output=True, text=True, errors='replace')
                 check(f'{who}: chkdsk finds nothing{when}', c.returncode == 0, c.stdout[-900:])

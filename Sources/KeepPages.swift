@@ -27,10 +27,10 @@ extension Browser {
         turn(.consent, d)
         consent = job
         let name = purpose.format.name
-        var will = [L("The same files, \(name). \(purpose.title)."), L("The trash of the disk is not carried over.")]
-        // Of a loader for starting a computer, as programs for bootable drives make it, macOS says nothing.
-        if job.place == nil, d.table == .mbr, d.entries > 1 {
-            will.append(L("The disk has a hidden partition, and it will be gone: a computer will not start from this disk any more."))
+        var will = [L("The same files, \(name). \(purpose.title)."), L("The trash of the disk and earlier versions of documents are not carried over.")]
+        // It may have a loader for starting a computer; macOS says nothing of that, and without a password it cannot be looked into.
+        if job.place == nil, d.entries > 1 {
+            will.append(L("If a computer starts from this disk, it will not any more: the hidden partition of the disk is not carried over."))
         }
         if let place = job.place, d.partitions.contains(where: { $0.start != place }) {
             will[1] += " " + L("The other partitions and their files will not change.")

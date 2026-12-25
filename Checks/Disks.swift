@@ -4,6 +4,7 @@ import Foundation
 /// Disks divided by the app, for Windows to look at: raw images, and a list of what has to be on them.
 func makeDisks(in folder: String) {
     var list: [[String: Any]] = []
+    var kept: [String: String] = [:]  // the files before their disk got another format
     func disk(_ name: String, _ table: String, _ parts: [String], _ work: (Image, (Job) -> Void, (String) -> Partition) -> Void) {
         let i = Image(folder, "3g")
         i.layout([table] + parts)
@@ -22,10 +23,10 @@ func makeDisks(in folder: String) {
             }
             volumes.append([
                 "label": p.label.precomposedStringWithCanonicalMapping, "format": p.format!.name, "size": p.size, "start": p.start,
-                "text": text as Any? ?? NSNull(),
+                "text": text as Any? ?? NSNull(), "files": kept,
             ])
         }
-        list.append(["name": name, "table": table, "volumes": volumes, "free": i.disk.gaps.map(\.size)])
+        list.append(["name": name, "table": i.disk.table == .gpt ? "GPT" : "MBR", "volumes": volumes, "free": i.disk.gaps.map(\.size)])
         // Somebody else may be reading the new files right now, Spotlight for one.
         let free = (0..<20).contains { _ in
             i.detach()
@@ -55,5 +56,25 @@ func makeDisks(in folder: String) {
             act(.create(i.disk.gaps[0], 1 << 30, .windows, "Вторая половина"))
         }
     }
+    for (name, purpose) in [("kept-exfat", Purpose.both), ("kept-fat32", .tv)] {
+        disk(name, "GPT", ["APFS", "OLD", "R"]) { i, _, _ in
+            fill(rootOf(i))
+            kept = sums(rootOf(i))
+            let trouble = Desk(home: URL(fileURLWithPath: folder + "/home")).attempt(i, purpose)
+            check("\(name): another format, the files stay", trouble == nil, "\(String(describing: trouble))")
+        }
+    }
     try! JSONSerialization.data(withJSONObject: list, options: [.prettyPrinted]).write(to: URL(fileURLWithPath: folder + "/disks.json"))
+}
+
+/// What every file has to be when Windows reads it.
+private func sums(_ root: String) -> [String: String] {
+    var all: [String: String] = [:]
+    for path in everyName(root) where !isMadeByMac(path) {
+        let name = String(path.dropFirst(root.count + 1))
+        var s = stat()
+        guard lstat(path, &s) == 0, s.st_mode & S_IFMT == S_IFREG, !isService(String(name.split(separator: "/")[0])) else { continue }
+        all[name.precomposedStringWithCanonicalMapping] = SHA256.hash(data: try! Data(contentsOf: URL(fileURLWithPath: path))).map { String(format: "%02x", $0) }.joined()
+    }
+    return all
 }

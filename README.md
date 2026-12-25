@@ -13,7 +13,7 @@ Free and open source under the [MIT license](LICENSE), a 3 MB download.
 - **Changes the format and keeps the files**: from NTFS, exFAT, FAT32, APFS or Mac OS Extended to exFAT, FAT32 or APFS, a whole disk or one partition. How it is done is described below.
 - **Creates NTFS**, which macOS cannot do. Windows has checked such disks with `chkdsk` and found nothing to correct.
 - **Ejects a disk, or says what stops it**, with the name and the icon of the app. It also finds apps that keep a file only in memory, as Preview does with a picture.
-- **Is honest before erasing**: “now” and “after” side by side, the serial number, and a tick you have to put yourself. A format it does not know is called unknown, not empty.
+- **Is honest before erasing**: “now” and “after” side by side, the serial number, and, where files will be erased, a tick you have to put yourself. A format it does not know is called unknown, not empty.
 
 Right before erasing, the disk is looked for once more by its record in the system, its serial number and its size, and a partition by where it lies. Names like `disk4s2` pass from one to another; these do not.
 A partition is closed first, and if an app has files open on it, nothing happens and the app is named. `diskutil` alone would delete it with the open files.
@@ -22,7 +22,7 @@ A partition is closed first, and if an app has files open on it, nothing happens
 
 - **Write files to NTFS.** For now files on such a disk can be opened and copied, as macOS allows without the app. Writing from Finder is planned.
 - Change the size of a partition with files on it.
-- Keep the files when the new format is NTFS.
+- Keep the files when the new format is NTFS, or when a whole disk with several partitions gets one format: change its partitions one by one.
 - Format one partition for a Mac on a disk with the old partition table, MBR: macOS loses such a partition. The whole disk can be formatted for a Mac.
 - Create a partition before the first one on a disk with GPT, or change single partitions where Windows has made logical ones.
 - NTFS on disks with 4096-byte sectors, FAT32 larger than 2 TB, names other than Latin in FAT32.
@@ -35,10 +35,10 @@ A partition is closed first, and if an app has files open on it, nothing happens
 3. Only then the disk is formatted. Until this moment you can stop, and nothing on the disk will have changed.
 4. The files are returned, the disk is connected anew, and every file is read from it and compared once more. The copy on the Mac is deleted after that and not before.
 
-If the disk is taken out, the app is closed or formatting fails, the files wait on the Mac, in `~/Library/Application Support/Silidisk`. Open the app, connect the disk, and it will return them. It does not write to another disk that only looks the same.
+If the disk is taken out, the app is closed or formatting fails, the files wait on the Mac, in `~/Library/Application Support/Silidisk`. Open the app, connect the disk, and it will offer to return them. A disk with other files on it, even if it looks the same, is left alone; an empty one of the same size and with the same serial number cannot be told apart, and before anything is written you see which disk it is.
 
 macOS shows some files on NTFS wrong and says nothing: programs packed by Windows come out as zeros, links as empty files. So the app reads the list of files on such a disk by itself, and for that macOS asks for a password.
-The trash of the disk, permissions of single users (ACL) and the time when a file was last opened are not carried over.
+The trash of the disk, earlier versions of documents, permissions of single users (ACL), the time when a file was last opened and the mark of Windows “from the internet” are not carried over. Neither is a hidden partition: if a computer starts from the disk, it will not any more. The app says so before the work.
 
 ## Install
 
@@ -90,7 +90,7 @@ It downloads the NTFS engine, builds it and puts the app into `build/Silidisk.ap
 `./build.sh check` tries every condition of erasing on invented disks, then really erases disk images of its own, pulling some of them out in the middle; macOS is the judge.
 Partitions are checked the same way, and Windows opens the disks they are on: formats, files, `chkdsk`.
 Keeping the files is checked on disks made by macOS and by Windows: the app is killed at every step, the disk is pulled out, formatting fails, bytes of the copy are changed, and all files have to be there in the end or be named.
-`./build.sh guards` takes 149 protections out of a copy of the code, one at a time, and makes sure the checks notice each.
+`./build.sh guards` takes 150 protections out of a copy of the code, one at a time, and makes sure the checks notice each.
 
 ## Thanks
 
