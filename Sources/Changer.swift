@@ -10,7 +10,8 @@ func perform(_ job: Job, _ d: Disk, said: (String) -> Void) throws { try perform
     }
 #endif
 
-private func perform(_ job: Job, _ d: Disk, _ said: (String) -> Void, _ t: Tools, images: Bool) throws {
+/// `images` is true only in the checks.
+func perform(_ job: Job, _ d: Disk, _ said: (String) -> Void, _ t: Tools, images: Bool) throws {
     if case .erase(let p, let name) = job { return try erase(d, p, name, said, t, images: images) }
     let now = try verified(d, t, images)
     guard now.places == d.places, now.table == d.table, now.entries == d.entries, let job = job.on(now) else { throw Trouble.changed }

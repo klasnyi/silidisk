@@ -36,6 +36,12 @@ final class Image {
             run("/usr/bin/hdiutil", "create", "-quiet", "-size", size, "-type", "SPARSE", "-layout", "NONE", file).code == 0, "no image")
         attach(options)
     }
+    /// A disk made elsewhere, for example by Windows; the original stays as it is.
+    init(_ folder: String, copyOf other: String) {
+        file = "\(folder)/\(UUID().uuidString).vhd"
+        try! FileManager.default.copyItem(atPath: other, toPath: file)
+        attach(["-imagekey", "diskimage-class=CRawDiskImage"])
+    }
     func attach(_ options: [String]) {
         let p = Process()
         let pipe = Pipe()
@@ -134,6 +140,8 @@ func checkImages(in folder: String, _ part: String) {
     case "trouble": checkTrouble(folder)
     case "mbr", "gpt": checkPartitions(folder, part.uppercased())
     case "partitions": checkPartitionTrouble(folder)
+    case "keep": checkKeep(folder)
+    case "ntfs": checkNTFS(folder)
     default: checkWindowAndEvents(folder)
     }
     check("the disks of this Mac are the same as before", realDisks().map(\.contents) == before)

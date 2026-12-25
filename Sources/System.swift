@@ -151,6 +151,15 @@ private func ntfs(_ work: (UnsafeMutablePointer<CChar>, Int) -> Int32) throws {
     guard work(&why, why.count) == 0 else { throw Trouble.ntfs(String(cString: why)) }
 }
 
+/// APFS keeps the volume locked with a password; the new format would not.
+func isEncrypted(_ volume: String) throws -> Bool {
+    var said = ""
+    try runDiskutil(["info", "-plist", volume]) { said += $0 + "\n" }
+    let all = try PropertyListSerialization.propertyList(from: Data(said.utf8), format: nil) as? [String: Any]
+    guard let all, all["VolumeName"] != nil else { throw Trouble.unchanged(nil) }
+    return all["FileVault"] as? Bool == true || all["Encryption"] as? Bool == true
+}
+
 struct Holder {
     var name: String, icon: NSImage? = nil, brief = false  // no icon: a background process; brief: a part of macOS that goes away by itself
 }

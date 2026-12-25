@@ -1,0 +1,65 @@
+"""Two disks as Windows makes them, for Checks/Keep.swift, and what Windows itself reads there: `clean` can get another format with
+its files kept, `hard` has everything macOS shows wrong or not at all. Run: python Checks/ntfs.py <folder>"""
+import hashlib, json, os, subprocess as sp, sys, unicodedata as u
+
+FOLDER = os.path.abspath(sys.argv[1]); os.makedirs(FOLDER, exist_ok=True)
+V, X = 'T:\\', '\\\\?\\T:\\'  # the second one takes names Windows itself would not
+
+def run(*a):
+    r = sp.run(a, capture_output=True, text=True, errors='replace')
+    assert r.returncode == 0, f'{a}: {r.stdout}{r.stderr}'
+def diskpart(*lines):
+    p = os.path.join(FOLDER, 'diskpart.txt')
+    with open(p, 'w') as f: f.write('\n'.join(lines))
+    run('diskpart', '/s', p); os.remove(p)
+
+def make(name, hard):
+    image = os.path.join(FOLDER, name + '.vhd'); items = {}
+    diskpart(f'create vdisk file="{image}" maximum=200 type=fixed', f'select vdisk file="{image}"', 'attach vdisk',
+             'create partition primary', 'format fs=ntfs label=SOURCE quick', 'assign letter=T')
+    text = ('Строка, которая хорошо сжимается. ' * 9000).encode(); noise = os.urandom(3_000_000)
+    def put(path, data, why='', streams={}):
+        """`why`: what the app has to say about the file."""
+        os.makedirs(os.path.dirname(X + path) or X, exist_ok=True)
+        with open(X + path, 'wb') as f: f.write(data)
+        for s, value in streams.items():
+            with open(f'{X}{path}:{s}', 'wb') as f: f.write(value)
+        kept = {s: v.decode() for s, v in streams.items() if s != 'Zone.Identifier'}
+        items[path.replace('\\', '/')] = {'why': why, 'sum': hashlib.sha256(data).hexdigest(), 'streams': kept}
+    put('Обычные\\фото.bin', noise); put('Обычные\\пустой.txt', b''); put('Обычные\\маленький.txt', b'abc')
+    for n in range(60): put(f'Много\\{n}.bin', os.urandom(n * 411))
+    put('Сжатые\\текст.txt', text); put('Сжатые\\шум.bin', noise); run('compact', '/c', '/s:T:\\Сжатые', '/i')
+    sparse = b'a' + bytes(5_000_000) + b'end'
+    put('Разреженный.bin', b'a'); run('fsutil', 'sparse', 'setflag', V + 'Разреженный.bin')
+    with open(X + 'Разреженный.bin', 'r+b') as f: f.seek(5_000_001); f.write(b'end')
+    items['Разреженный.bin']['sum'] = hashlib.sha256(sparse).hexdigest()
+    put('Потоки\\файл.txt', b'main', streams={'second': b'second stream' * 100})
+    put('Потоки\\из интернета.txt', b'main', streams={'Zone.Identifier': b'[ZoneTransfer]\r\nZoneId=3\r\n'})
+    put('Имена\\CON', b'con'); put('Имена\\🎉👨‍👩‍👧.txt', b'emoji'); put('Имена\\' + u.normalize('NFC', 'Ёжик и йод') + '.txt', b'nfc')
+    put('Имена\\._сирота', b'no pair'); put('Имена\\._пара.txt', b'like any other file'); put('Имена\\пара.txt', b'pair')
+    put('Признаки\\скрытый.txt', b'hidden file'); run('attrib', '+h', '+r', V + 'Признаки\\скрытый.txt')
+    put('Ссылки\\цель.txt', b'target'); os.link(X + 'Ссылки\\цель.txt', X + 'Ссылки\\жёсткая.txt')
+    items['Ссылки/жёсткая.txt'] = dict(items['Ссылки/цель.txt'])
+    if hard:
+        run('fltmc', 'attach', 'wof', 'T:')
+        for a in ('lzx', 'xpress4k'):
+            put(f'Программы\\{a}.txt', text, 'packed'); run('compact', '/c', f'/exe:{a}', f'{V}Программы\\{a}.txt')
+        put('Шифр\\тайна.txt', text, 'encrypted'); run('cipher', '/e', V + 'Шифр\\тайна.txt')
+        os.makedirs(X + 'Регистр'); run('fsutil', 'file', 'setCaseSensitiveInfo', V + 'Регистр', 'enable')
+        put('Регистр\\Aa.txt', b'first', 'sameName'); put('Регистр\\aA.txt', b'second', 'sameName')
+        for form in ('NFC', 'NFD'): put('Формы\\' + u.normalize(form, 'йод.txt'), form.encode(), 'sameName')
+        put('Имена\\конец.', b'dot', 'unreadable'); put('Имена\\конец ', b'space', 'unreadable')
+        put('Имена\\' + 'я' * 251 + '.txt', b'long', 'unreadable')
+        deep = 'Глубоко\\' + '\\'.join(f'папка с длинным именем {i}' for i in range(45)) + '\\дно.txt'
+        put(deep, b'deep'); items.pop(deep.replace('\\', '/'))  # a folder above it stands in the way first
+        put('Признаки\\системный.txt', b's', 'special'); run('attrib', '+s', V + 'Признаки\\системный.txt')
+        for kind, link, to in (([], 'символьная', 'Ссылки\\цель.txt'), (['/d'], 'символьная-папка', 'Обычные'),
+                               (['/j'], 'соединение', 'Обычные'), ([], 'в никуда', 'нет такого')):
+            run('cmd', '/c', 'mklink', *kind, f'{V}Ссылки\\{link}', V + to); items[f'Ссылки/{link}'] = {'why': 'link'}
+    with open(os.path.join(FOLDER, name + '.json'), 'w', encoding='utf-8') as f: json.dump(items, f, ensure_ascii=False, indent=1)
+    run('chkdsk', 'T:')
+    diskpart(f'select vdisk file="{image}"', 'detach vdisk')
+    print(name, len(items))
+
+make('clean', False)
+make('hard', True)

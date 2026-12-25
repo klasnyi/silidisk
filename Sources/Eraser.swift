@@ -75,6 +75,13 @@ struct Tools {
     var read: (Int32, Disk) throws -> Void = { try readTable($0, $1) }
     var known = Known.shared
     var wait: () -> Void = { usleep(100_000) }
+    /// How much this Mac can take.
+    var free: () throws -> Int64 = {
+        var fs = statfs()
+        guard statfs(NSHomeDirectory(), &fs) == 0 else { throw Trouble.unchanged(nil) }
+        return Int64(fs.f_bavail) * Int64(fs.f_bsize)
+    }
+    var encrypted: (String) throws -> Bool = isEncrypted
 }
 
 /// The whole disk. Called only from `perform`.
