@@ -89,26 +89,37 @@ struct Tools {
 
 /// The whole disk. Called only from `perform`.
 func erase(_ d: Disk, _ p: Purpose, _ name: String, _ said: (String) -> Void, _ t: Tools, images: Bool) throws {
-    let now = try verified(d, t, images)
+    var now = try verified(d, t, images)
     guard p.problem(now) == nil, p.nameProblem(name) == nil else { throw Trouble.unsuitable }
     let label = p.diskName(name)
     let (kind, first) = p.firstFormat(label)
     var begun = false
-    do {
-        try t.diskutil(["eraseDisk", kind, first, p.gpt(now.size) ? "GPT" : "MBR", now.bsd]) { line in
-            if line.hasPrefix("Creating the partition map") { begun = true }
-            step(line, p).map(said)
+    var tries = 3
+    while true {
+        do {
+            try t.diskutil(["eraseDisk", kind, first, p.gpt(now.size) ? "GPT" : "MBR", now.bsd]) { line in
+                if line.hasPrefix("Creating the partition map") { begun = true }
+                step(line, p).map(said)
+            }
+            break
+        } catch {
+            guard t.disks().contains(where: { $0.id == d.id }) else { throw Trouble.lost }
+            // From here on the files are gone, whatever the reason; and what diskutil says after this has the name of the disk in it.
+            if begun { if case Trouble.failed = error { throw error } else { throw Trouble.failed(nil) } }
+            // «Couldn't open device»: another program keeps the disk itself open, not a file on it. Of other errors it is not known
+            // whether something has been written.
+            let why = error as? Trouble == .failed(-69877) ? Trouble.busy([]) : error
+            let named = withHolders(why, now)
+            // Right after a disk was connected or formatted macOS itself may hold it for a moment (seen 25.12.2026). Nothing is written yet.
+            if case Trouble.busy(let pids) = named, pids.allSatisfy(isBrief), tries > 0 {
+                tries -= 1
+                for _ in 0..<10 { t.wait() }
+                now = try verified(d, t, images)
+                continue
+            }
+            if case Trouble.busy = why { try? t.diskutil(["mountDisk", now.bsd]) { _ in } }  // the partitions nobody holds have been closed
+            throw named
         }
-    } catch {
-        guard t.disks().contains(where: { $0.id == d.id }) else { throw Trouble.lost }
-        // From here on the files are gone, whatever the reason; and what diskutil says after this has the name of the disk in it.
-        if begun { if case Trouble.failed = error { throw error } else { throw Trouble.failed(nil) } }
-        // «Couldn't open device»: another program keeps the disk itself open, not a file on it. Of other errors it is not known
-        // whether something has been written.
-        let why = error as? Trouble == .failed(-69877) ? Trouble.busy([]) : error
-        let named = withHolders(why, now)
-        if case Trouble.busy = why { try? t.diskutil(["mountDisk", now.bsd]) { _ in } }  // the partitions nobody holds have been closed
-        throw named
     }
     guard p == .windows else { return }
     do { try makeNTFS(d, at: nil, label, said, t, images) } catch {

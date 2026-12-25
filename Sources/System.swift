@@ -190,6 +190,9 @@ func holders(_ d: Disk, _ named: [pid_t]) -> [Holder] {
     return apps.isEmpty ? all : apps
 }
 
+/// A part of macOS that lets the disk go by itself, or a program that is gone already.
+func isBrief(_ pid: pid_t) -> Bool { holder(pid)?.brief ?? true }
+
 private func holder(_ pid: pid_t) -> Holder? {
     guard let path = executable(pid) else { return nil }
     if path.hasSuffix("/loginwindow") { return Holder(name: L("while the screen is locked, macOS keeps disks connected"), brief: true) }

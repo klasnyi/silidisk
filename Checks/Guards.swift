@@ -22,9 +22,10 @@ func checkGuards() {
     /// `found` is what the system answers: one list for each question, the last one stays.
     func attempt(
         _ found: [[Disk]], _ p: Purpose = .both, _ name: String = "KINO", _ d: Disk? = nil, password: Bool = true, diskutil: Trouble? = nil,
-        late: Trouble? = nil, seen: Bool = true
+        late: Trouble? = nil, seen: Bool = true, times: Int = .max
     ) -> Trouble? {
         var answers = found
+        var refusals = times
         done = []
         var made = false  // NTFS: the system sees it afterwards
         let tools = Tools(
@@ -35,7 +36,10 @@ func checkGuards() {
             },
             diskutil: { a, line in
                 done.append(a.joined(separator: " "))
-                if let diskutil, a[0] == "eraseDisk" { throw diskutil }
+                if let diskutil, a[0] == "eraseDisk", refusals > 0 {
+                    refusals -= 1
+                    throw diskutil
+                }
                 if let late, a[0] == "eraseDisk" {
                     line("Creating the partition map")
                     throw late
@@ -50,7 +54,7 @@ func checkGuards() {
             ntfs: { _, at, size, _, n in
                 done.append("ntfs \(at) \(size) \(n)")
                 made = seen
-            })
+            }, wait: {})
         do {
             try performInChecks(.erase(p, name), d ?? stick, tools: tools, images: false)
             return nil
@@ -100,6 +104,12 @@ func checkGuards() {
     refused("a name FAT32 does not take", [stick], .unsuitable, .tv, "КИНО")
 
     print("What goes wrong on the way")
+    func asked() -> Int { done.count { $0.hasPrefix("eraseDisk") } }
+    check("macOS itself holds the disk for a moment: it is asked again", attempt([[stick]], diskutil: .failed(-69877), times: 3) == nil && asked() == 4, "\(done)")
+    check("an app of the person holds it: that is said at once", attempt([[stick]], diskutil: .busy([1]), times: 1) == .busy([1]) && asked() == 1, "\(done)")
+    check(
+        "another disk in its place while macOS was asked again: nothing is touched",
+        attempt([[stick], [stick], [with { $0.serial = "A2" }]], diskutil: .failed(-69877), times: 1) == .changed && asked() == 1, "\(done)")
     check(
         "in use: the disk is as it was, its partitions are opened again",
         attempt([[stick]], diskutil: .busy([1])) == .busy([1]) && done.last == "mountDisk disk77", "\(done)")
@@ -115,7 +125,7 @@ func checkGuards() {
         let got = attempt([[stick]], late: late)
         check(
             "a failure after the partition table is written: the person is not told that nothing has been erased (\(late))",
-            got.map { if case .failed = $0 { true } else { false } } == true, "\(String(describing: got))")
+            got.map { if case .failed = $0 { true } else { false } } == true && asked() == 1, "\(String(describing: got)) \(done)")
     }
     check(
         "NTFS that macOS does not see is not called ready", attempt([[stick]], .windows, seen: false) == .ntfs("macOS does not see it"),
