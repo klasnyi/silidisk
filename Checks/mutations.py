@@ -170,7 +170,7 @@ KEEP = [  # the same with the files kept; the last word is the part of `images` 
     (K, '        try stop.check()\n        try release(p, before, t)\n', '        try release(p, before, t)\n', 'stopped at «format»', 'refused'),
     (K, '        try release(p, before, t)\n        do {', '        do {', 'the screen is locked at «check»', 'returns'),
     (K, '    } catch is Unread { throw KeepTrouble.badCopy }\n    try kept.note()', '    } catch {}\n    try kept.note()', 'the copy has changed before the disk is formatted', 'refused'),
-    (K, 'case .lost, .password, .ntfs, .failed: true', 'case .lost, .password, .ntfs, .failed: false', 'macOS fails in the middle of formatting', 'broken'),
+    (K, 'case .lost, .password, .ntfs, .failed: true', 'case .lost, .password, .ntfs, .failed: false', 'macOS says only that it has failed', 'broken'),
     (K, 'if doubles, i.attributes.isEmpty, !owned(i) { unlink(double(of: to + i.path)) }', '', 'no «._» files', 'keep'),
     (K, 'guard count == 0 else {', 'guard count >= 0 else {', 'a byte has changed on the new disk', 'returns'),
     (K, '    guard whole || !there || over else { throw Unreturned.Why.changed }\n', '', "somebody's other file with this name", 'returns'),

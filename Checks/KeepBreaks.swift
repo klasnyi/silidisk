@@ -45,15 +45,17 @@ func checkBreaks(_ folder: String, _ desk: Desk) {
     why = desk.back(i)
     check("formatted by hand: every file is back", why == nil && told(rootOf(i)) == was && desk.isEmpty, "\(String(describing: why)) \(difference(was, told(rootOf(i))))")
 
-    var strange = ownTools
-    strange.diskutil = { arguments, line in
-        if arguments[0] == "eraseDisk" { throw POSIXError(.EPIPE) }
-        try runDiskutil(arguments, line)
+    for (what, error) in [("nobody knows how formatting has ended", POSIXError(.EPIPE) as Error), ("macOS says only that it has failed", Trouble.failed(-69760))] {
+        var strange = ownTools
+        strange.diskutil = { arguments, line in
+            if arguments[0] == "eraseDisk" { throw error }
+            try runDiskutil(arguments, line)
+        }
+        trouble = desk.attempt(i, .tv, tools: strange)
+        check("\(what): the copy stays", problem(trouble) == .other && desk.kept.count == 1, "\(String(describing: trouble))")
+        why = desk.kept.isEmpty ? .other : desk.back(i)
+        check("all files are still on the disk: nothing more is needed", why == nil && told(rootOf(i)) == was && desk.isEmpty, "\(String(describing: why)) \(difference(was, told(rootOf(i))))")
     }
-    trouble = desk.attempt(i, .tv, tools: strange)
-    check("nobody knows how formatting has ended: the copy stays", problem(trouble) == .other && desk.kept.count == 1, "\(String(describing: trouble))")
-    why = desk.back(i)
-    check("all files are still on the disk: nothing more is needed", why == nil && told(rootOf(i)) == was && desk.isEmpty, "\(String(describing: why)) \(difference(was, told(rootOf(i))))")
 
     // The copy is whole, and the disk may never be read again.
     for what in ["the copy is checked", "macOS is asked again", "the disk is waited for"] {
