@@ -140,7 +140,9 @@ func checkReturns(_ folder: String, _ desk: Desk) {
     check("macOS does not connect it at all: it is said so, and not after a minute", desk.back(i, closed) == .closed && Date().timeIntervalSince(start) < 20, tenths(start))
     check("macOS connects it again: all files are back", desk.back(i) == nil && whole(), difference(was, files()))
 
-    trouble = desk.attempt(i, .both, moved: at(.last) { spoiled = [rootOf(i) + "/" + other] })
+    // Connected once more, the disk may be «NEW 1»: other checks have disks with this name as well.
+    spoiled = Set(([""] + (1...20).map { " \($0)" }).map { "/Volumes/NEW\($0)/\(other)" })
+    trouble = desk.attempt(i, .both)
     check("a place on the disk that cannot be read: the file is named, the others are checked", problem(trouble) == only(other, .changed) && some(), "\(String(describing: trouble))")
     check("tried again, it is named again", desk.back(i) == only(other, .changed))
     spoiled = []
@@ -149,18 +151,21 @@ func checkReturns(_ folder: String, _ desk: Desk) {
     // macOS lets no disk go while the screen is locked: «busy» from loginwindow, here for twelve seconds, longer than the app waits otherwise.
     for step in [KeepStep.check, .last] {
         var (now, since) = (false, Date?.none)
-        var asked = 0
+        var (asked, place) = (0, KeepStep.list)  // how many times before that very step
         var away = ownTools
         away.screenIsLocked = { now && since.map { Date().timeIntervalSince($0) < 12 } != false }
         away.diskutil = { arguments, line in
             if arguments[0] == "unmount", away.screenIsLocked() {
                 since = since ?? Date()
-                asked += 1
+                if place == (step == .check ? .format : .back) { asked += 1 }
                 throw Trouble.busy([])
             }
             try runDiskutil(arguments, line)
         }
-        let locked = desk.attempt(i, .both, tools: away, moved: at(step == .check ? .check : .back) { now = true })
+        let locked = desk.attempt(i, .both, tools: away) { at, _ in
+            place = at
+            if at == (step == .check ? .check : .back) { now = true }
+        }
         check("the screen is locked at «\(step)»: the work waits and is done", locked == nil && asked > 50 && whole(), "\(String(describing: locked)) \(asked)")
         desk.clear()
     }

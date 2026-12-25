@@ -1,5 +1,5 @@
 """Takes the protections out of a copy of the code one by one: the check of each must turn red. `guards` has no access to real disks, `real` only reads them.
-Run: ./build.sh guards [words]: with words, only those whose check has them in its name."""
+Run: ./build.sh guards [words]: with words, only those whose check has one of them in its name: 'words|other words'."""
 import concurrent.futures as cf, glob, os, shutil, subprocess as sp, sys, tempfile, threading
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ENGINE, HEADER = os.environ['SILIDISK_LIBRARY'], os.environ['SILIDISK_HEADER']
@@ -134,6 +134,7 @@ KEEP = [  # the same with the files kept; the last word is the part of `images` 
     (K, '            } catch POSIXError.ENOSPC {\n                throw KeepTrouble.Problem.noRoom\n', '', 'formatted by hand, but too small', 'broken'),
     (K, '{ note(i, .refused) }', '{ throw e }', 'macOS does not let some files be written', 'returns'),
     (K, 'why: why[$0] ?? .changed', 'why: .changed', 'two damaged files in closed folders', 'returns'),
+    (K, '                if isLoose(i) { return }\n', '', 'Finder has opened the disk meanwhile', 'returns'),
     (K, 'count += 1', 'count = 1', 'two damaged files in closed folders', 'returns'),
     (K, '            guard tries < 3 else { throw KeepTrouble.Problem.closed }\n', '', 'macOS does not connect it at all', 'returns'),
     (K, '        if closed, try kept.place(verified(d, t, images))?.format != .ntfs { throw KeepTrouble.Problem.closed }\n', '', 'all files are still on the disk, but macOS', 'returns'),
@@ -157,7 +158,6 @@ KEEP = [  # the same with the files kept; the last word is the part of `images` 
     (K, 'guard count == 0 else {', 'guard count >= 0 else {', 'a byte has changed on the new disk', 'returns'),
     (K, '    guard whole || !there || over else { throw Unreturned.Why.changed }\n', '', "somebody's other file with this name", 'returns'),
     (K, 'guard size == i.size, sum == i.sum else { throw Unread() }', 'guard size + Int64(sum.count) >= 0 else { throw Unread() }', 'a byte has changed on this Mac', 'returns'),
-    (K, 'if there, isLoose(i) { return }', '', 'Finder has opened the disk meanwhile', 'returns'),
     (K, 'guard tries < 3, p.format != .ntfs, try isReadOnly(mount) else { return mount }', 'if true { return mount }', 'killed at «format»', 'broken'),
 ]
 if not os.environ.get('SILIDISK_NTFS'): KEEP = [c for c in KEEP if c[4] != 'ntfs']; print('SILIDISK_NTFS is not set: what needs disks from Windows is left out')
@@ -211,7 +211,7 @@ def go(cases, at_once):
             print('  noticed ' if ok else '  MISSED  ', c[3], '' if ok else red, flush=True)
     return bad
 
-if words := ' '.join(sys.argv[1:]): CASES, KEEP = ([c for c in l if words in c[3]] for l in (CASES, KEEP))
+if words := ' '.join(sys.argv[1:]): CASES, KEEP = ([c for c in l if any(w in c[3] for w in words.split('|'))] for l in (CASES, KEEP))
 bad = go([('', '', '', 'the code as it is')] + CASES, 5) if CASES else False
 bad |= go([('', '', '', f'the code as it is: {p}', p) for p in dict.fromkeys(c[4] for c in KEEP)] + KEEP, 3) if KEEP else False
 print(f'{len(CASES) + len(KEEP)} protections'); sys.exit(bad)

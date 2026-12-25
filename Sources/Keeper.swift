@@ -463,7 +463,6 @@ private func chmod(_ path: String, _ i: Item) { if i.kind != .link { _ = Darwin.
 private func put(_ i: Item, _ from: String, _ to: String, on root: String, over: Bool, attributes: Bool, _ moved: (Int) -> Void) throws {
     var s = stat()
     let there = lstat(to, &s) == 0
-    if there, isLoose(i) { return }
     // After an interrupted return the file is there already: the name is given only to a whole one, but it may have no attributes yet.
     var whole = false
     if there {
