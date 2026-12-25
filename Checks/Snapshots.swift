@@ -96,6 +96,43 @@ func takeSnapshots(to folder: String) {
     fourth.press(L("Cancel"))
     fourth.press(L("Rename…"), 0)
     fourth.shot("34_new-name")
+    let keeping = Stage(folder, [fromWindows], sampleWork([fromWindows]))
+    keeping.press(L("Format Disk…"))
+    keeping.press(L("Next"))
+    keeping.shot("36_files-stay")
+    keeping.press(L("Keep the files"))
+    keeping.shot("37_files-do-not-stay")
+    keeping.press(L("Keep the files"))
+    keeping.press(L("Change Format"))
+    keeping.wait(0.5)
+    keeping.shot("38_files-are-copied")
+    _ = keeping.wait(for: L("The disk “\(movies)” is ready"))
+    keeping.shot("39_files-are-back")
+    var refusing = sampleWork([fromWindows])
+    let why = [
+        Obstacle(path: russian ? "Программы/Проводник.exe" : "Programs/Explorer.exe", why: .packed),
+        Obstacle(path: russian ? "Документы/Договор.docx" : "Documents/Contract.docx", why: .encrypted),
+        Obstacle(path: russian ? "Фото/IMG_12.jpg" : "Photos/IMG_12.jpg", why: .sameName),
+        Obstacle(path: russian ? "Фото/img_12.jpg" : "Photos/img_12.jpg", why: .sameName),
+    ]
+    refusing.keep = { _, _, _, _, _, done in done(KeepTrouble.obstacles(why, 4), [fromWindows]) }
+    let refused = Stage(folder, [fromWindows], refusing)
+    refused.press(L("Format Disk…"))
+    refused.press(L("Next"))
+    refused.press(L("Change Format"))
+    refused.shot("40_not-all-files")
+    var interrupted = sampleWork([sampleDisks[0]])
+    var asked = 0
+    interrupted.waiting = {
+        asked += 1
+        return asked == 1 ? [left] : []
+    }
+    let returning = Stage(folder, [sampleDisks[0]], interrupted)
+    returning.shot("41_files-on-this-Mac")
+    returning.press(L("Return to the Disk"))
+    returning.shot("42_files-go-back")
+    _ = returning.wait(for: L("All files are back on the disk"))
+    returning.shot("43_files-are-returned")
     let empty = Stage(folder, [divided])
     empty.shot("35_no-partitions")
 

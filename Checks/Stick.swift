@@ -30,6 +30,7 @@ func checkStick(_ serial: String) {
         s.press("\(p.title), \(p.format.name)")
         s.type(typed)
         s.press(L("Next"))
+        if s.find(L("Keep the files")) != nil { s.press(L("Keep the files")) }
         s.press(agreement(was.whole))
         s.press(L("Erase Disk"))
         let ready = s.wait(for: L("The disk “\(name)” is ready"), 180)

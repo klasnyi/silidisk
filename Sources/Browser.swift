@@ -6,6 +6,12 @@ struct Work {
     var eject: (Disk, @escaping (Trouble?, [Disk]) -> Void) -> Void
     var change: (Disk, Job, @escaping (String) -> Void, @escaping (Trouble?, [Disk]) -> Void) -> Void
     var holders: (Disk, [pid_t]) -> [Holder]
+    /// Another format with the files kept, and the way back for files an interrupted work has left on this Mac.
+    var keep: (Disk, Job, Stop, @escaping (String) -> Void, @escaping Moved, @escaping (Error?, [Disk]) -> Void) -> Void
+    var back: (Kept, Disk, @escaping Moved, @escaping (Error?, [Disk]) -> Void) -> Void
+    var waiting: () -> [Kept]
+    var room: () -> Int64
+    var reveal: (URL) -> Void
 
     static let real = Work(
         open: { p, done in
@@ -18,24 +24,43 @@ struct Work {
         change: { d, job, said, done in
             aside({ try perform(job, d) { s in DispatchQueue.main.async { said(s) } } }, done)
         },
-        holders: Silidisk.holders)
+        holders: Silidisk.holders,
+        keep: { d, job, stop, said, moved, done in
+            let told = rarely(moved)
+            long({ try performKeeping(job, d, said: { s in DispatchQueue.main.async { said(s) } }, moved: told, stop: stop) }, done)
+        }, back: { k, d, moved, done in long({ try putBack(k, d, Tools(), false, rarely(moved)) }, done) }, waiting: { Kept.waiting() },
+        room: { (try? Tools().free()) ?? 0 }, reveal: { NSWorkspace.shared.activateFileViewerSelecting([$0]) })
+
+    /// Every block of every file is too often for the window.
+    private static func rarely(_ moved: @escaping Moved) -> Moved {
+        var last = Date.distantPast
+        var step: KeepStep?
+        return { s, part in
+            guard s != step || Date().timeIntervalSince(last) > 0.1 else { return }
+            (last, step) = (Date(), s)
+            DispatchQueue.main.async { moved(s, part) }
+        }
+    }
 
     private static func aside(_ work: @escaping () throws -> Void, _ done: @escaping (Trouble?, [Disk]) -> Void) {
+        long(work) { error, disks in done(error.map { $0 as? Trouble ?? .failed(nil) }, disks) }
+    }
+    private static func long(_ work: @escaping () throws -> Void, _ done: @escaping (Error?, [Disk]) -> Void) {
         let awake = ProcessInfo.processInfo.beginActivity(
             options: [.userInitiated, .idleSystemSleepDisabled], reason: "Working with a disk")
         DispatchQueue.global(qos: .userInitiated).async {
             defer { ProcessInfo.processInfo.endActivity(awake) }
-            var trouble: Trouble?
-            do { try work() } catch { trouble = error as? Trouble ?? .failed(nil) }
+            var why: Error?
+            do { try work() } catch { why = error }
             let disks = realDisks()
-            DispatchQueue.main.async { done(trouble, disks) }
+            DispatchQueue.main.async { done(why, disks) }
         }
     }
 }
 
 /// The only window: disks on the left, one page on the right.
 final class Browser: NSSplitViewController {
-    enum Page { case empty, disk, choice, consent, work, result }
+    enum Page { case empty, disk, choice, consent, work, result, kept }
     enum Notice {
         case held([Holder], changing: Bool)
         case stays, closed
@@ -46,11 +71,13 @@ final class Browser: NSSplitViewController {
     let work: Work
     private var page = Page.empty, notice: Notice?, ejected: UInt64 = 0
     var shown: Disk?, consent: Job?, target = Target.disk
+    var keeps = true, kept: Kept?, waiting: [Kept]  // files of disks that are on this Mac
     var busy: Bool { page == .work }
 
     init(_ disks: [Disk], _ work: Work) {
         self.disks = disks
         self.work = work
+        waiting = work.waiting()
         super.init(nibName: nil, bundle: nil)
     }
     required init?(coder: NSCoder) { fatalError() }
@@ -65,7 +92,8 @@ final class Browser: NSSplitViewController {
         addSplitViewItem(left)
         addSplitViewItem(NSSplitViewItem(viewController: pages))
         sidebar.picked = { [unowned self] in showDisk($0) }
-        start()
+        sidebar.pickedKept = { [unowned self] in showKept($0) }
+        if let first = waiting.first { showKept(first) } else { start() }
     }
 
     /// Something has happened to the disks.
@@ -89,9 +117,10 @@ final class Browser: NSSplitViewController {
                 return showConsent(now, job)
             }
             shown = now
+        case .kept: if let kept { return showKept(kept) }
         case .work: break
         }
-        sidebar.update(disks, selected: now)
+        sidebar.update(disks, waiting, selected: now)
     }
 
     // MARK: Pages
@@ -101,8 +130,9 @@ final class Browser: NSSplitViewController {
     func turn(_ p: Page, _ d: Disk?) {
         page = p
         shown = d
+        if p != .kept { kept = nil }
         sidebar.locked = p == .work
-        sidebar.update(disks, selected: d)
+        sidebar.update(disks, waiting, selected: d)
         view.window?.standardWindowButton(.closeButton)?.isEnabled = p != .work
     }
 

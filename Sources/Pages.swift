@@ -21,6 +21,7 @@ extension Browser {
         guard let d = disks.first(where: { $0.id == asked.id }) else { return self.start() }
         turn(.choice, d)
         target = asks
+        keeps = true
         var chosen = start
         var radios: [ActionButton] = []
         var size: SizeField?
@@ -151,7 +152,7 @@ extension Browser {
             right: [button(L("Cancel")) { [unowned self] in showDisk(shown ?? d) }, rename])
     }
 
-    private func passwordBox(_ why: String, twice: Bool = false) -> NSView {
+    func passwordBox(_ why: String, twice: Bool = false) -> NSView {
         box([
             row([
                 symbol("key.fill", 18, width: 38),
@@ -164,18 +165,45 @@ extension Browser {
         ])
     }
 
-    func showConsent(_ d: Disk, _ job: Job) {
-        turn(.consent, d)
-        consent = job
+    func told(_ x: Partition, named: Bool) -> String {
+        guard let format = x.format else { return L("The format is not recognised, there may be files on the disk.") }
+        guard let used = x.used else { return L("“\(x.name)”, \(format.name): not connected, there may be files on it.") }
+        return named ? L("“\(x.name)”, \(format.name): \(bytes(used)) used") : L("\(bytes(used)) used")
+    }
+
+    /// The disk before and after, side by side. `kept`: how much the files that stay take.
+    func sides(_ d: Disk, _ job: Job, _ was: [String], _ will: [String], kept: Int64? = nil) -> NSView {
         func side(_ title: String, _ pieces: [Disk.Piece], _ words: [String]) -> NSView {
             column([label(title, 13, .semibold), DiskBar(pieces)] + words.map { text($0, 12, .labelColor) }, spacing: 7)
         }
-        func told(_ x: Partition, named: Bool) -> String {
-            guard let format = x.format else { return L("The format is not recognised, there may be files on the disk.") }
-            guard let used = x.used else { return L("“\(x.name)”, \(format.name): not connected, there may be files on it.") }
-            return named ? L("“\(x.name)”, \(format.name): \(bytes(used)) used") : L("\(bytes(used)) used")
-        }
-        let result = job.result(d)
+        var result = job.result(d)
+        if let kept, let i = result.partitions.firstIndex(where: { $0.start == job.place ?? $0.start }) { result.partitions[i].used = kept }
+        let left = side(L("Now"), d.pieces, was)
+        let right = side(L("After"), job.place == nil ? result.pieces : result.pieces(like: d), will)
+        let arrow = symbol("arrow.right", 18, .secondaryLabelColor, width: 28)
+        let sides = row([left, arrow, right], spacing: 10, .top)
+        left.widthAnchor.constraint(equalTo: right.widthAnchor).isActive = true
+        arrow.centerYAnchor.constraint(equalTo: sides.topAnchor, constant: 60).isActive = true
+        return sides
+    }
+
+    func diskBox(_ d: Disk) -> NSView {
+        box([
+            row([
+                symbol(d.kind.symbol, 26, .secondaryLabelColor, width: 38),
+                column(
+                    [
+                        label(d.title, 13, .semibold),
+                        text(d.serial.isEmpty ? L("The disk does not tell its serial number") : L("Serial number \(d.serial)"), 12),
+                    ], spacing: 2),
+            ])
+        ])
+    }
+
+    func showConsent(_ d: Disk, _ job: Job) {
+        if keeps, job.purpose != .windows, job.source(d)?.used != nil { return showKeeping(d, job) }
+        turn(.consent, d)
+        consent = job
         let title: String
         let doing: String
         let warning: String
@@ -212,31 +240,14 @@ extension Browser {
             was = []
             will = [L("A new partition, \(bytes(size)). \(p.title).")]
         }
-        if let place = job.place, result.partitions.contains(where: { $0.start != place }) {
+        if let place = job.place, job.result(d).partitions.contains(where: { $0.start != place }) {
             will.append(L("The other partitions and their files will not change."))
         }
-        let left = side(L("Now"), d.pieces, was)
-        let right = side(L("After"), job.place == nil ? result.pieces : result.pieces(like: d), will)
-        let arrow = symbol("arrow.right", 18, .secondaryLabelColor, width: 28)
-        let sides = row([left, arrow, right], spacing: 10, .top)
-        left.widthAnchor.constraint(equalTo: right.widthAnchor).isActive = true
-        arrow.centerYAnchor.constraint(equalTo: sides.topAnchor, constant: 60).isActive = true
-
         let go = button(doing) { [unowned self] in showWork(d, job) }
         var body: [NSView] = [
-            heading(title, L("Check that this is the right disk.")),
-            box([
-                row([
-                    symbol(d.kind.symbol, 26, .secondaryLabelColor, width: 38),
-                    column(
-                        [
-                            label(d.title, 13, .semibold),
-                            text(d.serial.isEmpty ? L("The disk does not tell its serial number") : L("Serial number \(d.serial)"), 12),
-                        ], spacing: 2),
-                ])
-            ]),
-            sides,
+            heading(title, L("Check that this is the right disk.")), diskBox(d), sides(d, job, was, will),
         ]
+        if let keep = keepBox(d, job) { body.append(keep) }
         // A partition on MBR is created by the app itself, and that is one password for everything.
         let creates = job.isNew && d.table == .mbr && !(d.entries == 0 && Known.shared.has(d))
         let reads = !job.isNew && job.place != nil && Known.shared.mustRead(d)
@@ -301,19 +312,23 @@ extension Browser {
         message(d.kind.symbol, .controlAccentColor, title, L("Do not disconnect the disk until the work is done."), [], extra: [bar, words])
         work.change(d, job, { words.stringValue = $0 }) { [unowned self] trouble, now in
             disks = now
-            let old = d
-            guard let d = now.first(where: { $0.id == d.id }) else { return showFailed(d, job, trouble ?? .lost) }
-            if case .busy(let pids) = trouble {
-                // Only the partition that was to be changed is asked about.
-                var held = d
-                if let place = job.place, !job.isNew { held.partitions.removeAll { $0.start != place } }
-                return showDisk(d, .held(work.holders(held, pids), changing: true))
-            }
-            if let trouble { showFailed(d, job, trouble) } else { showDone(d, job, before: old) }
+            finished(trouble, d, job)
         }
     }
 
-    private func showDone(_ d: Disk, _ job: Job, before: Disk) {
+    /// `kept`: the files are back on the disk.
+    func finished(_ trouble: Trouble?, _ old: Disk, _ job: Job, kept: Bool = false) {
+        guard let d = disks.first(where: { $0.id == old.id }) else { return showFailed(old, job, trouble ?? .lost) }
+        if case .busy(let pids) = trouble {
+            // Only the partition that was to be changed is asked about.
+            var held = d
+            if let place = job.place, !job.isNew { held.partitions.removeAll { $0.start != place } }
+            return showDisk(d, .held(work.holders(held, pids), changing: true))
+        }
+        if let trouble { showFailed(d, job, trouble) } else { showDone(d, job, before: old, kept: kept) }
+    }
+
+    private func showDone(_ d: Disk, _ job: Job, before: Disk, kept: Bool) {
         let p: Partition?
         let title: String
         switch job {
@@ -332,7 +347,8 @@ extension Browser {
         turn(.result, d)
         let free = p.used.map { " " + L("\(bytes(p.size - $0)) available.") } ?? ""
         message(
-            "checkmark.circle.fill", .systemGreen, title, (p.format?.note ?? "") + free,
+            "checkmark.circle.fill", .systemGreen, title,
+            (kept ? L("All files are back, and every one of them has been checked.") + " " : "") + (p.format?.note ?? "") + free,
             [
                 button(L("Open in Finder")) { [unowned self] in open(p) },
                 primary(button(L("Done")) { [unowned self] in showDisk(shown ?? d) }),

@@ -1,7 +1,9 @@
 import AppKit
 
 var red = 0
-func check(_ what: String, _ good: Bool, _ got: String = "") {
+/// `quiet`: asked many times, so only a failure is printed.
+func check(_ what: String, _ good: Bool, _ got: String = "", quiet: Bool = false) {
+    if quiet, good { return }
     print(good ? "  ok    " : "  ERROR ", what, good ? "" : got)
     if !good { red += 1 }
 }

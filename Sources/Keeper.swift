@@ -15,7 +15,9 @@ struct Kept: Codable, Equatable {
     static func waiting(in home: URL = home) -> [Kept] {
         let all = (try? FileManager.default.contentsOfDirectory(at: home, includingPropertiesForKeys: nil)) ?? []
         return all.compactMap { folder in
-            guard UUID(uuidString: folder.lastPathComponent) != nil else { return nil }
+            // Another copy of the app may be at work with it right now.
+            guard UUID(uuidString: folder.lastPathComponent) != nil, let lock = Lock(folder) else { return nil }
+            defer { lock.free() }
             guard let data = try? Data(contentsOf: folder.appending(path: "about.plist")),
                 var k = try? PropertyListDecoder().decode(Kept.self, from: data), k.safe
             else {
@@ -34,8 +36,22 @@ struct Kept: Codable, Equatable {
     fileprivate func place(_ d: Disk) -> Partition? { start == nil ? d.partitions.first : d.partitions.first { $0.start == start } }
 }
 
+/// Whoever works with the folder holds it; it is let go even if the app is killed.
+private struct Lock {
+    private let fd: Int32
+    init?(_ folder: URL) {
+        fd = open(folder.path, O_RDONLY | O_DIRECTORY)
+        guard fd >= 0 else { return nil }
+        if flock(fd, LOCK_EX | LOCK_NB) != 0 {
+            close(fd)
+            return nil
+        }
+    }
+    func free() { close(fd) }
+}
+
 enum KeepTrouble: Error, Equatable {
-    case obstacles([Obstacle], Int), noRoomHere(Int64), noRoomThere(Int64), noPermission, encrypted, unread, stopped  // the disk is as it was
+    case obstacles([Obstacle], Int), noRoomHere(Int64), noRoomThere(Int64), noPermission, encrypted, unread, badCopy, stopped  // the disk is as it was
     case waiting(Kept, String)  // the files are on this Mac
 }
 
@@ -139,12 +155,16 @@ private func performKeeping(
     let (now, p, root) = try alone(before, old, t, images)
     var kept = Kept(serial: d.serial, size: d.size, start: job.place, name: old.name)
     kept.folder = home.appending(path: UUID().uuidString)
+    var lock: Lock?
     do {
+        try FileManager.default.createDirectory(at: kept.inside, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        lock = Lock(kept.folder)
         try copy(&kept, p, root, purpose, job.result(now).partitions.first { $0.start == job.place ?? $0.start }!.size, now, said, moved, stop, t)
         moved(.format, 0)
         guard let job = job.on(now) else { throw Trouble.changed }
         do { try perform(job, now, said, t, images: images) } catch let e as Trouble where e.touched { throw KeepTrouble.waiting(kept, "\(e)") }
     } catch {
+        lock?.free()
         if case KeepTrouble.waiting = error { throw error }
         // The files are where they were.
         try? FileManager.default.removeItem(at: kept.folder)
@@ -152,13 +172,14 @@ private func performKeeping(
         try? t.diskutil(["mount", p.volumes.first ?? p.bsd]) { _ in }
         throw plain(error)
     }
+    lock?.free()
     try putBack(kept, now, t, images, moved)
 }
 
 /// What of it the person can do something about.
 private func plain(_ error: Error) -> Error {
     switch (error as? POSIXError)?.code {
-    case nil: error
+    case nil: error is Different ? KeepTrouble.badCopy : error
     case .EPERM, .EACCES: KeepTrouble.noPermission
     case .ENOSPC: KeepTrouble.noRoomHere(0)
     case .ENXIO, .ENODEV: Trouble.gone
@@ -247,7 +268,6 @@ private func copy(
     moved(.list, 1)
 
     // The copy, and the list with the sums.
-    try FileManager.default.createDirectory(at: kept.inside, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
     var folder = kept.folder
     var values = URLResourceValues()
     values.isExcludedFromBackup = true
@@ -324,7 +344,10 @@ private struct Different: Error { var path: String }
 
 /// May be done any number of times: what is already there is not written again, and nobody's other file is written over.
 func putBack(_ kept: Kept, _ d: Disk, _ t: Tools, _ images: Bool, _ moved: Moved) throws {
+    let lock = Lock(kept.folder)
+    defer { lock?.free() }
     do {
+        guard lock != nil else { throw Trouble.busy([]) }
         moved(.back, 0)
         let root = try home(of: kept, d, t, images)
         let all = max(1, Double(kept.bytes))

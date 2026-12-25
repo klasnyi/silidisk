@@ -3,7 +3,7 @@ Run: ./build.sh guards"""
 import concurrent.futures as cf, glob, os, shutil, subprocess as sp, sys, tempfile
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ENGINE, HEADER = os.environ['SILIDISK_LIBRARY'], os.environ['SILIDISK_HEADER']
-E, B, R, P, C, J, T, D = (f'Sources/{n}.swift' for n in ('Eraser', 'Browser', 'Reader', 'Pages', 'Changer', 'Job', 'Table', 'Disk'))
+E, B, R, P, C, J, T, D, F, K = (f'Sources/{n}.swift' for n in ('Eraser', 'Browser', 'Reader', 'Pages', 'Changer', 'Job', 'Table', 'Disk', 'Files', 'Keeper'))
 CASES = [ # file, what is there, what instead, the check that must notice
     (E, 't.disks().first(where: { $0.id == d.id }) else { throw Trouble.gone }', 't.disks().first(where: { $0.bsd == d.bsd }) else { throw Trouble.gone }', 'connected again, another record in IOKit'),
     (E, '    guard now.serial == d.serial else { throw Trouble.changed }\n', '', 'another serial number'),
@@ -79,28 +79,50 @@ CASES = [ # file, what is there, what instead, the check that must notice
     (B, 'guard let job = consent?.on(now) else { return showDisk(now) }', 'guard let job = consent else { return showDisk(now) }', 'more files on it: the page is new'),
     (D, '!locked && !raid && writable && table', 'table', 'the disk of the Mac: no way to change it'),
 ]
+KEEP = [  # the same with the files kept; the last word is the part of `images` that must notice, a few at a time: they work with disks
+    (F, 'if count[sameName(n), default: 0] > 1 {', 'if false {', 'two names that become one', 'refused'),
+    (F, 'precomposedStringWithCanonicalMapping.uppercased().lowercased()', 'precomposedStringWithCanonicalMapping', 'two names that become one', 'refused'),
+    (F, 'default: try no(Obstacle(path: own, why: .special))', 'default: break', 'a file that is not a file', 'refused'),
+    (F, 'if new == .tv, item.size >= 4 << 30 {', 'if false {', 'a file of 4 GB for FAT32', 'refused'),
+    (K, '    guard there <= size - size / 50 else { throw KeepTrouble.noRoomThere(there - size + size / 50) }\n', '', 'small files that will not fit', 'refused'),
+    (K, '    guard here + 2 << 30 <= free else { throw KeepTrouble.noRoomHere(here + 2 << 30 - free) }\n', '', 'no room on this Mac', 'refused'),
+    (K, 'if !p.container.isEmpty, try t.encrypted(volume) { throw KeepTrouble.encrypted }', '', 'a disk locked with a password', 'refused'),
+    (F, 'if f.kind & 4 != 0 || f.kind & 2 != 0 {', 'if false {', 'every file that would be lost is named', 'ntfs'),
+    (K, 'if doubles, i.attributes.isEmpty, !owned(i) { unlink(double(of: to)) }', '', 'no «._» files', 'keep'),
+    (K, 'guard UUID(uuidString: folder.lastPathComponent) != nil, let lock = Lock(folder) else { return nil }\n            defer { lock.free() }', 'guard UUID(uuidString: folder.lastPathComponent) != nil else { return nil }', 'two copies of the app do not disturb each other', 'keep'),
+    (K, 'case .lost, .password, .ntfs, .failed: true', 'case .lost, .password, .ntfs, .failed: false', 'macOS fails in the middle of formatting', 'broken'),
+    (K, 'try same(i, copy + "/" + i.path) {', 'try { _ in }(0 as Int); _ = { (_: Int) throws in', 'before the disk is formatted: it is not formatted', 'broken'),
+    (K, 'guard size == i.size, sum == i.sum else { throw Different(path: i.path) }', '_ = (size, sum)', 'a byte has changed on this Mac', 'broken'),
+    (K, 'try List.each(kept.list) { i in try same(i, again + "/" + i.path, attributes: !owned(i)) { count(.last, $0) } }', '_ = again', 'a byte has changed on the new disk', 'broken'),
+    (K, '    guard whole || !there || over else { throw Different(path: i.path) }\n', '', "somebody's file is not written over", 'broken'),
+    (K, 'guard p.format != .ntfs, try isReadOnly(mount) else { return mount }', 'return mount', 'killed at «format»', 'broken'),
+]
+if not os.environ.get('SILIDISK_NTFS'): KEEP = [c for c in KEEP if c[4] != 'ntfs']; print('SILIDISK_NTFS is not set: what needs disks from Windows is left out')
 
-def run(case):
+def run(case, part=None):
     """The names of the checks that are red; None if the code could not be built."""
     with tempfile.TemporaryDirectory() as t:
         for d in ('Sources', 'Checks'): shutil.copytree(f'{ROOT}/{d}', f'{t}/{d}')
         shutil.copytree(f'{ROOT}/Resources', t, dirs_exist_ok=True)
         if case:
-            file, old, new, _ = case; s = open(f'{t}/{file}').read(); assert s.count(old) == 1, f'{file}: {s.count(old)} places: {old}'
+            file, old, new = case[:3]; s = open(f'{t}/{file}').read(); assert s.count(old) == 1, f'{file}: {s.count(old)} places: {old}'
             open(f'{t}/{file}', 'w').write(s.replace(old, new))
         code = [f for f in glob.glob(f'{t}/Sources/*.swift') if not f.endswith('/main.swift')] + glob.glob(f'{t}/Checks/*.swift')
         b = sp.run(['swiftc', '-Onone', '-suppress-warnings', '-swift-version', '5', '-module-name', 'Silidisk', '-D', 'CHECKS', '-target', 'arm64-apple-macos26.0', '-import-objc-header', HEADER, *code, ENGINE, '-o', f'{t}/p'], capture_output=True, text=True)
         if b.returncode: return print(b.stderr[-600:])
         red = []
-        for part in ('guards', 'real'):
-            r = sp.run([f'{t}/p', part, '', '-AppleLanguages', '(ru)', '-AppleLocale', 'ru_RU'], capture_output=True, text=True)
+        os.mkdir(f'{t}/i')
+        for words in [['images', f'{t}/i', part]] if part else [['guards', ''], ['real', '']]:
+            r = sp.run([f'{t}/p', *words, '-AppleLanguages', '(ru)', '-AppleLocale', 'ru_RU'], capture_output=True, text=True)
             assert 'passed' in r.stdout or 'failed' in r.stdout, r.stderr[-600:]
             red += [l[8:].strip() for l in r.stdout.splitlines() if l.startswith('  ERROR')]
         return red
 
 with cf.ThreadPoolExecutor(5) as pool: found = list(pool.map(run, [None] + CASES))
 print('the code as it is:', 'green' if found[0] == [] else f'RED {found[0]}'); bad = found[0] != []
-for (_, _, _, want), red in zip(CASES, found[1:]):
+with cf.ThreadPoolExecutor(3) as pool: found += list(pool.map(lambda c: run(c, c[4]), KEEP))
+CASES += KEEP
+for (_, _, _, want, *_), red in zip(CASES, found[1:]):
     ok = red is not None and any(want in l for l in red); bad |= not ok
     print('  noticed ' if ok else '  MISSED  ', want, '' if ok else red)
 print(f'{len(CASES)} protections'); sys.exit(bad)

@@ -1,0 +1,200 @@
+import AppKit
+
+/// Another format with the files kept: the consent, the work step by step, what stands in the way, and files waiting on this Mac.
+extension Browser {
+    /// The box with a tick on both pages of consent; nil where files cannot be kept.
+    func keepBox(_ d: Disk, _ job: Job) -> NSView? {
+        guard let p = job.source(d), let purpose = job.purpose, let used = p.used else { return nil }
+        guard purpose != .windows else {
+            return box([row([symbol("tray.and.arrow.down", 18, width: 28), text(L("The files cannot be kept yet when the new format is NTFS."))])])
+        }
+        let tick = ActionButton(checkboxWithTitle: L("Keep the files"), target: nil, action: #selector(ActionButton.fire))
+        tick.target = tick
+        tick.controlSize = .large
+        tick.state = keeps ? .on : .off
+        tick.run = { [unowned self] in
+            keeps.toggle()
+            showConsent(shown ?? d, job)
+        }
+        let words = L("The app copies them to this Mac, checks the copy, formats the disk, returns them and checks every file once more.")
+        return box([
+            column([tick, text(words, 12), text(L("The files take \(bytes(used)), this Mac has \(bytes(work.room())) available."), 12)], spacing: 5)
+        ])
+    }
+
+    func showKeeping(_ d: Disk, _ job: Job) {
+        guard let p = job.source(d), let purpose = job.purpose, let keep = keepBox(d, job) else { return }
+        turn(.consent, d)
+        consent = job
+        let name = purpose.format.name
+        var will = [L("The same files, \(name). \(purpose.title)."), L("The trash of the disk is not carried over.")]
+        if let place = job.place, d.partitions.contains(where: { $0.start != place }) {
+            will[1] += " " + L("The other partitions and their files will not change.")
+        }
+        var body = [
+            heading(L("Another format for “\(p.name)”"), L("Check that this is the right disk.")), diskBox(d),
+            sides(d, job, [told(p, named: d.partitions.count > 1)], will, kept: p.used), keep,
+        ]
+        let reads = job.place != nil && Known.shared.mustRead(d)
+        if p.format == .ntfs {
+            let why = L("On an NTFS disk macOS shows some files wrong and says nothing. The app reads the list of files itself, so that none is lost.")
+            body.append(passwordBox(why, twice: reads))
+        } else if reads {
+            body.append(passwordBox(L("The app first reads the partition table to see that nothing is hidden in the free space.")))
+        }
+        show(
+            body, left: [button(L("Back")) { [unowned self] in showChoice(shown ?? d, target, purpose, name: job.typed) }],
+            right: [
+                button(L("Cancel")) { [unowned self] in showDisk(shown ?? d) },
+                primary(button(L("Change Format")) { [unowned self] in showKeepWork(d, job) }),
+            ])
+    }
+
+    // MARK: The work
+
+    /// The list of steps with a mark at each, and one bar for the step that goes on now.
+    private func steps(_ all: [(KeepStep, String)]) -> (NSView, Moved) {
+        let bar = NSProgressIndicator()
+        bar.isIndeterminate = false
+        bar.maxValue = 1
+        let marks = all.map { _ in symbol("circle", 15, .tertiaryLabelColor, width: 24) }
+        let names = all.map { label($0.1, 13, .regular, .secondaryLabelColor) }
+        let list = column(zip(marks, names).map { row([$0, $1, spacer()]) } + [bar], spacing: 8)
+        let moved: Moved = { step, part in
+            for (i, s) in all.enumerated() {
+                let state = s.0.rawValue - step.rawValue
+                marks[i].image = NSImage(
+                    systemSymbolName: state < 0 ? "checkmark.circle.fill" : state == 0 ? "arrow.right.circle.fill" : "circle", accessibilityDescription: nil)
+                marks[i].contentTintColor = state < 0 ? .systemGreen : state == 0 ? .controlAccentColor : .tertiaryLabelColor
+                names[i].textColor = state == 0 ? .labelColor : .secondaryLabelColor
+            }
+            // Neither the list nor formatting tells how much of it is done.
+            bar.isIndeterminate = step == .list || step == .format
+            if bar.isIndeterminate { bar.startAnimation(nil) } else { bar.stopAnimation(nil) }
+            bar.doubleValue = part
+        }
+        return (list, moved)
+    }
+
+    private func showKeepWork(_ d: Disk, _ job: Job) {
+        turn(.work, d)
+        let stop = Stop()
+        let (list, moved) = steps([
+            (.list, L("Reading the list of files")), (.copy, L("Copying the files to this Mac")), (.check, L("Checking the copy")),
+            (.format, L("Creating \(job.purpose!.format.name)")), (.back, L("Returning the files to the disk")),
+            (.last, L("Checking every file on the disk")),
+        ])
+        let words = text(" ", 12)
+        let promise = text(L("Until the disk is formatted you can stop the work: nothing on it will change."), 12)
+        let end = button(L("Stop")) { stop.ask() }
+        show(
+            [
+                heading(L("Changing the format of “\(job.source(d)?.name ?? d.name)”"), L("Do not disconnect the disk until the work is done.")),
+                box([list]), words, promise,
+            ], right: [end])
+        work.keep(
+            d, job, stop, { words.stringValue = $0 },
+            { step, part in
+                moved(step, part)
+                if step.rawValue >= KeepStep.format.rawValue, end.isEnabled {
+                    end.isEnabled = false
+                    promise.stringValue = L("All files are on this Mac and stay here until every one of them is checked on the disk.")
+                }
+            }
+        ) { [unowned self] error, now in
+            ended(error, now, d, job)
+        }
+    }
+
+    private func ended(_ error: Error?, _ now: [Disk], _ old: Disk, _ job: Job) {
+        disks = now
+        waiting = work.waiting()
+        let here = now.first { $0.id == old.id }
+        guard let e = error as? KeepTrouble else { return finished((error as? Trouble) ?? error.map { _ in .failed(nil) }, old, job, kept: true) }
+        func refused(_ title: String, _ words: String) {
+            turn(.result, here)
+            let close = primary(button(L("Close")) { [unowned self] in if let here { showDisk(shown ?? here) } else { start() } })
+            message("exclamationmark.triangle.fill", .systemOrange, title, words + " " + L("Nothing on the disk has changed."), [close])
+        }
+        let title = L("The format has not been changed")
+        switch e {
+        case .stopped: if let here { showDisk(here) } else { start() }
+        case .waiting(let kept, _): showKept(kept, failed: true)
+        case .obstacles(let all, let count): showObstacles(here, all, count, job)
+        case .noRoomHere(let n): refused(L("Not enough room on this Mac"), n > 0 ? L("Free up \(bytes(n)) more and start again.") : L("Free up some room and start again."))
+        case .noRoomThere(let n):
+            refused(title, L("\(job.purpose!.format.name) keeps small files in large blocks: these files would take \(bytes(n)) more than there is on the disk."))
+        case .noPermission:
+            refused(
+                title,
+                L("macOS did not let the app read some of the files. Allow Silidisk the removable volumes in System Settings → Privacy & Security → Files & Folders and start again."))
+        case .encrypted: refused(title, L("The disk is locked with a password, and in the new format anybody could open it. Copy the files yourself if this is what you want."))
+        case .badCopy: refused(title, L("The copy on this Mac came out different from the files on the disk. Start again."))
+        case .unread: refused(title, L("Some places of the disk cannot be read. Copy what you can to another disk before doing anything else."))
+        }
+    }
+
+    private func showObstacles(_ d: Disk?, _ all: [Obstacle], _ count: Int, _ job: Job) {
+        turn(.result, d)
+        func why(_ o: Obstacle) -> String {
+            switch o.why {
+            case .packed: L("Windows keeps it in a way of its own, and it cannot be read on a Mac")
+            case .link: L("A link made by Windows, it would not work in another format")
+            case .encrypted: L("Encrypted by Windows")
+            case .unreadable: L("macOS cannot read it")
+            case .unseen: L("macOS does not show this file")
+            case .special: L("Not a file with content")
+            case .sameName: L("In \(job.purpose!.format.name) this name is the same as another one in the folder")
+            case .tooLarge: L("FAT32 takes files up to 4 GB")
+            case .tooDeep: L("The path to it is too long")
+            }
+        }
+        let rows = all.map { o in
+            row([firstLine(symbol("exclamationmark.triangle.fill", 15, .systemOrange, width: 24)), column([label(o.path, 13, .medium), text(why(o), 12)], spacing: 1)], .top)
+        }
+        let more = count > all.count ? [text(L("And \(count - all.count) more."))] : []
+        show(
+            [
+                heading(
+                    L("Not all files can be kept"),
+                    L("Nothing on the disk has changed. Remove or rename these files, or copy them to another place, and start again.")), box(rows),
+            ] + more,
+            right: [primary(button(L("Close")) { [unowned self] in if let d { showDisk(shown ?? d) } else { start() } })])
+    }
+
+    // MARK: Files waiting on this Mac
+
+    func showKept(_ k: Kept, failed: Bool = false) {
+        turn(.kept, nil)
+        self.kept = k
+        let home = disks.first(where: k.isHome)
+        let title = L("The files of “\(k.name)” are on this Mac")
+        let safe = L("The work was interrupted. All files are here, \(k.files) of them, \(bytes(k.bytes)): the copy was checked before the disk was formatted.")
+        let what =
+            home == nil
+            ? L("Connect the same disk, and the app will return them. The copy goes away when every file has been checked on the disk.")
+            : L("The app can return them to the disk. The copy goes away when every file has been checked there.")
+        let back = primary(button(L("Return to the Disk")) { [unowned self] in if let d = disks.first(where: k.isHome) { showReturn(k, d) } })
+        back.isEnabled = home != nil
+        message(
+            "tray.full.fill", failed ? .systemOrange : .controlAccentColor, title, safe + "\n\n" + what,
+            [button(L("Show in Finder")) { [unowned self] in work.reveal(k.inside) }, back])
+    }
+
+    private func showReturn(_ k: Kept, _ d: Disk) {
+        turn(.work, d)
+        let (list, moved) = steps([(.back, L("Returning the files to the disk")), (.last, L("Checking every file on the disk"))])
+        moved(.back, 0)
+        show([heading(L("Returning the files of “\(k.name)”"), L("Do not disconnect the disk until the work is done.")), box([list])])
+        work.back(k, d, moved) { [unowned self] error, now in
+            disks = now
+            waiting = work.waiting()
+            if error != nil { return showKept(k, failed: true) }
+            guard let d = now.first(where: { $0.id == d.id }) else { return start() }
+            turn(.result, d)
+            message(
+                "checkmark.circle.fill", .systemGreen, L("All files are back on the disk"), L("Every one of them has been checked, \(k.files) in all."),
+                [primary(button(L("Done")) { [unowned self] in showDisk(shown ?? d) })])
+        }
+    }
+}

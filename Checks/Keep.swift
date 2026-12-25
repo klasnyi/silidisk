@@ -2,7 +2,8 @@ import CryptoKit
 import Foundation
 
 /// Another format with the files kept: real work on own images. What is on a disk is told here by other means than in the app.
-func checkKeep(_ folder: String) {
+/// The parts can go at the same time.
+func checkKeep(_ folder: String, _ part: String) {
     let home = URL(fileURLWithPath: folder + "/home")
     func left() -> Int { (try? FileManager.default.contentsOfDirectory(atPath: home.path))?.count ?? 0 }
     func attempt(_ i: Image, _ p: Purpose, tools: Tools = ownTools, stop: Stop = Stop(), moved: @escaping Moved = { _, _ in }) -> Error? {
@@ -21,11 +22,19 @@ func checkKeep(_ folder: String) {
         return FileManager.default.createFile(atPath: f, contents: nil)
     }
 
-    print("Another format, the files stay")
-    for (from, table, purpose) in [
-        ("ExFAT", "MBR", Purpose.mac), ("ExFAT", "MBR", .tv), ("MS-DOS FAT32", "MBR", .both), ("APFS", "GPT", .both), ("APFS", "GPT", .tv),
-        ("JHFS+", "GPT", .both),
-    ] {
+    func obstacles(_ e: Error?) -> [Obstacle] { if case .obstacles(let all, _) = e as? KeepTrouble { all } else { [] } }
+    func isWaiting(_ e: Error?) -> Bool { if case .waiting = e as? KeepTrouble { true } else { false } }
+    /// What one check has left must not spoil the next one.
+    func clear() { Kept.waiting(in: home).forEach { try! FileManager.default.removeItem(at: $0.folder) } }
+
+    if part == "keep" { print("Another format, the files stay") }
+    for (from, table, purpose) in part != "keep"
+        ? []
+        : [
+            ("ExFAT", "MBR", Purpose.mac), ("ExFAT", "MBR", .tv), ("MS-DOS FAT32", "MBR", .both), ("APFS", "GPT", .both), ("APFS", "GPT", .tv),
+            ("JHFS+", "GPT", .both),
+        ]
+    {
         let i = Image(folder, "1g")
         i.layout(table, from, "OLD", "R")
         fill(mount(i))
@@ -33,7 +42,11 @@ func checkKeep(_ folder: String) {
         let was = told(mount(i))
         var steps: [KeepStep] = []
         let start = Date()
-        let trouble = attempt(i, purpose) { step, _ in if steps.last != step { steps.append(step) } }
+        let trouble = attempt(i, purpose) { step, part in
+            if steps.last != step { steps.append(step) }
+            // As if another copy of the app were opened now: it must not take the unfinished copy for something left behind.
+            if step == .copy || step == .check { check("\(from): two copies of the app do not disturb each other", Kept.waiting(in: home).isEmpty && left() == 1, "\(left())", quiet: true) }
+        }
         let what = "\(from) → \(purpose.format.name)"
         check("\(what): done", trouble == nil && i.disk.partitions.first?.format == purpose.format, "\(String(describing: trouble))")
         let now = told(mount(i))
@@ -43,14 +56,15 @@ func checkKeep(_ folder: String) {
         check("\(what): no «._» files but those with tags", garbage.count == (purpose == .mac ? 0 : tagged), "\(garbage)")
     }
 
+    if part == "keep" { return }
+
+    if part == "refused" {
     print("What stands in the way: the disk stays as it was")
     func refused(_ what: String, _ i: Image, _ p: Purpose, tools: Tools = ownTools, _ good: (Error?) -> Bool) {
         let was = told(mount(i))
         let trouble = attempt(i, p, tools: tools)
         check(what, good(trouble) && told(mount(i)) == was && writable(i) && left() == 0, "\(String(describing: trouble)) \(difference(was, told(mount(i))))")
     }
-    func obstacles(_ e: Error?) -> [Obstacle] { if case .obstacles(let all, _) = e as? KeepTrouble { all } else { [] } }
-    func isWaiting(_ e: Error?) -> Bool { if case .waiting = e as? KeepTrouble { true } else { false } }
     let strict = Image(folder, "6g")
     strict.layout("GPT", "Case-sensitive APFS", "OLD", "R")
     try! "1".write(toFile: mount(strict) + "/Aa.txt", atomically: false, encoding: .utf8)
@@ -70,13 +84,17 @@ func checkKeep(_ folder: String) {
     var tight = ownTools
     tight.free = { 1 << 30 }
     refused("no room on this Mac", strict, .both, tools: tight) { if case .noRoomHere(let n) = $0 as? KeepTrouble { n > 0 } else { false } }
+    var secret = ownTools
+    secret.encrypted = { _ in true }
+    refused("a disk locked with a password", strict, .both, tools: secret) { $0 as? KeepTrouble == .encrypted }
     let crowded = Image(folder, "300m")
     crowded.layout("GPT", "APFS", "OLD", "R")
     for n in 0..<9500 { FileManager.default.createFile(atPath: mount(crowded) + "/\(n)", contents: Data([1])) }
     refused("small files that will not fit in large blocks", crowded, .both) { if case .noRoomThere(let n) = $0 as? KeepTrouble { n > 0 } else { false } }
 
-    /// What one check has left must not spoil the next one.
-    func clear() { Kept.waiting(in: home).forEach { try! FileManager.default.removeItem(at: $0.folder) } }
+    return
+    }
+
     print("Stopped, killed, taken out")
     let i = Image(folder, "1g")
     i.layout("MBR", "ExFAT", "OLD", "R")
@@ -124,6 +142,27 @@ func checkKeep(_ folder: String) {
     check("connected again: every file is back", trouble == nil && told(mount(i)) == was && left() == 0, "\(String(describing: trouble)) \(difference(was, told(mount(i))))")
 
     print("What is wrong is noticed")
+    func copied(_ path: String) -> String { try! FileManager.default.contentsOfDirectory(at: home, includingPropertiesForKeys: nil)[0].path + "/files/" + path }
+    let whole = told(mount(i))
+    once = true
+    trouble = attempt(i, .both) { s, _ in
+        if s == .check, once {
+            once = false
+            flip(copied("Папка/12.bin"))
+        }
+    }
+    check(
+        "a byte has changed on this Mac before the disk is formatted: it is not formatted",
+        trouble as? KeepTrouble == .badCopy && told(mount(i)) == whole && writable(i) && left() == 0, "\(String(describing: trouble))")
+    var failing = ownTools
+    failing.diskutil = { arguments, line in
+        guard arguments[0] == "eraseDisk" else { return try runDiskutil(arguments, line) }
+        line("Creating the partition map")
+        throw Trouble.failed(-69832)
+    }
+    trouble = attempt(i, .both, tools: failing)
+    check("macOS fails in the middle of formatting: the files are on this Mac", isWaiting(trouble) && Kept.waiting(in: home).count == 1, "\(String(describing: trouble))")
+    clear()
     /// Something happens to a file at this step.
     func spoiled(_ what: String, at step: KeepStep, _ act: @escaping () -> Void) {
         var once = true
@@ -146,8 +185,7 @@ func checkKeep(_ folder: String) {
     if let k = kept.first { try? putBack(k, i.disk, ownTools, true) { _, _ in } }
     check("it is taken away: all files are back", told(mount(i)) == was && left() == 0, difference(was, told(mount(i))))
     spoiled("a byte has changed on this Mac", at: .format) {
-        let k = try! FileManager.default.contentsOfDirectory(at: home, includingPropertiesForKeys: nil)[0]
-        flip(k.path + "/files/Папка/12.bin")
+        flip(copied("Папка/12.bin"))
     }
     clear()
 }

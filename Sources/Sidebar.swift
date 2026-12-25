@@ -5,12 +5,13 @@ final class Sidebar: NSViewController, NSTableViewDataSource, NSTableViewDelegat
     private enum Row {
         case header(String)
         case disk(Disk)
+        case kept(Kept)
         case nothing
     }
     private var rows: [Row] = []
     let table = NSTableView()
     var locked = false
-    var picked: (Disk) -> Void = { _ in }
+    var picked: (Disk) -> Void = { _ in }, pickedKept: (Kept) -> Void = { _ in }
 
     override func loadView() {
         table.addTableColumn(NSTableColumn())
@@ -29,11 +30,11 @@ final class Sidebar: NSViewController, NSTableViewDataSource, NSTableViewDelegat
         view = scroll
     }
 
-    func update(_ disks: [Disk], selected: Disk?) {
+    func update(_ disks: [Disk], _ waiting: [Kept], selected: Disk?) {
         let external = disks.filter { $0.kind != .builtIn }
         rows =
             [.header(L("External"))] + (external.isEmpty ? [.nothing] : external.map(Row.disk)) + [.header(L("Built-in"))]
-            + disks.filter { $0.kind == .builtIn }.map(Row.disk)
+            + disks.filter { $0.kind == .builtIn }.map(Row.disk) + (waiting.isEmpty ? [] : [.header(L("Files on this Mac"))] + waiting.map(Row.kept))
         table.delegate = nil
         table.reloadData()
         table.delegate = self
@@ -47,10 +48,21 @@ final class Sidebar: NSViewController, NSTableViewDataSource, NSTableViewDelegat
 
     func numberOfRows(in tableView: NSTableView) -> Int { rows.count }
     func tableView(_ t: NSTableView, isGroupRow row: Int) -> Bool { if case .header = rows[row] { true } else { false } }
-    func tableView(_ t: NSTableView, shouldSelectRow row: Int) -> Bool { if case .disk = rows[row] { !locked } else { false } }
-    func tableView(_ t: NSTableView, heightOfRow row: Int) -> CGFloat { if case .disk = rows[row] { 46 } else { 28 } }
+    func tableView(_ t: NSTableView, shouldSelectRow row: Int) -> Bool { !locked && isItem(row) }
+    func tableView(_ t: NSTableView, heightOfRow row: Int) -> CGFloat { isItem(row) ? 46 : 28 }
+    private func isItem(_ row: Int) -> Bool {
+        switch rows[row] {
+        case .disk, .kept: true
+        case .header, .nothing: false
+        }
+    }
     func tableViewSelectionDidChange(_ n: Notification) {
-        if !silent, rows.indices.contains(table.selectedRow), case .disk(let d) = rows[table.selectedRow] { picked(d) }
+        guard !silent, rows.indices.contains(table.selectedRow) else { return }
+        switch rows[table.selectedRow] {
+        case .disk(let d): picked(d)
+        case .kept(let k): pickedKept(k)
+        case .header, .nothing: break
+        }
     }
 
     func tableView(_ t: NSTableView, viewFor column: NSTableColumn?, row i: Int) -> NSView? {
@@ -59,6 +71,12 @@ final class Sidebar: NSViewController, NSTableViewDataSource, NSTableViewDelegat
         switch rows[i] {
         case .header(let s): content = label(s, 11, .semibold, .secondaryLabelColor)
         case .nothing: content = label(L("Nothing is connected"), 13, .regular, .secondaryLabelColor)
+        case .kept(let k):
+            let lines = NSStackView(views: [label(k.name, 13, .medium), label("\(bytes(k.bytes)), " + L("wait for the disk"), 11)])
+            lines.orientation = .vertical
+            lines.alignment = .leading
+            lines.spacing = 1
+            content = row([symbol("tray.full", 17, width: 26), lines, spacer()], spacing: 8)
         case .disk(let d):
             let format =
                 d.partitions.isEmpty

@@ -15,7 +15,7 @@
 set -euo pipefail
 cd "${0:A:h}"
 [[ "${1:-}" == (|dmg|check|guards|names|disks|pictures|real|stick|idle) ]] || { echo "Unknown: $1"; exit 64; }
-version="0.2"; id="io.github.klasnyi.silidisk"; app="build/Silidisk.app"
+version="0.3"; id="io.github.klasnyi.silidisk"; app="build/Silidisk.app"
 engine_page="https://github.com/klasnyi/rust-fs-ntfs"; engine_commit="32e038396eaa7980d84c1a1baf9008adc747cd83"
 mkdir -p build
 
@@ -55,6 +55,7 @@ if [[ "${1:-}" == (|dmg) ]]; then
 <key>LSMinimumSystemVersion</key><string>26.0</string>
 <key>LSApplicationCategoryType</key><string>public.app-category.utilities</string>
 <key>NSHumanReadableCopyright</key><string>MIT License</string>
+<key>NSRemovableVolumesUsageDescription</key><string>To keep the files of a disk when its format changes, the app has to read them.</string>
 </dict></plist>
 PLIST
     plutil -lint -s "$app/Contents/Info.plist"; codesign --force --sign - "$app"
@@ -79,9 +80,11 @@ case "$1" in
         python3 -B Checks/texts.py "$t"; bad=0; pids=(); at_once="${2:-0}"
         part() { while (( at_once > 0 && ${#jobstates} >= at_once )); do sleep 0.2; done; local out="$t/$1.txt"; shift; "$t/checks" "$@" > "$out" 2>&1 & pids+=($!); }
         part 1 guards "" $ru; part 2 guards "" $en; part 3 real "" $ru
-        for n in formats trouble window mbr gpt partitions; do mkdir "$t/$n"; part $n images "$t/$n" $n $ru; done
+        # The disks from Windows are made by Checks/ntfs.py; their folder is named in SILIDISK_NTFS.
+        [[ -n "${SILIDISK_NTFS:-}" ]] && ntfs=(ntfs) || { ntfs=(); echo "SILIDISK_NTFS is not set: disks from Windows are not checked"; }
+        for n in formats trouble window mbr gpt partitions keep refused broken $ntfs; do mkdir "$t/$n"; part $n images "$t/$n" $n $ru; done
         for p in $pids; do wait $p || bad=1; done
-        cat "$t"/[123].txt "$t"/{formats,trouble,window,mbr,gpt,partitions}.txt; exit $bad ;;
+        cat "$t"/[123].txt; for n in formats trouble window mbr gpt partitions keep refused broken $ntfs; do cat "$t/$n.txt"; done; exit $bad ;;
     names) "$t/checks" names "$t" $ru ;;
     disks) mkdir -p "${2:?a folder for the disks}"; "$t/checks" disks "$2" $ru ;;
     real) "$t/checks" real "${2:-}" $ru ;;

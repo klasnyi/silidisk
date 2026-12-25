@@ -40,6 +40,16 @@ let crowded = Disk(
         Partition(label: "BOOT", size: 1 * GB, used: 300_000_000, format: .fat32, start: 3900 * GB),
         Partition(label: t("Резерв", "Spare"), size: 98 * GB, used: 0, format: .apfs, start: 3902 * GB),
     ], table: .gpt, entries: 7)
+/// A disk with files that can be kept, and what an interrupted work has left of it.
+var fromWindows: Disk {
+    var d = sampleDisks[0]
+    d.partitions[0].format = .ntfs
+    d.partitions[0].used = 12_400_000_000
+    d.partitions[0].mounts = ["/Volumes/sample"]
+    d.partitions[0].mounted = ["/Volumes/sample"]
+    return d
+}
+let left = Kept(serial: sampleDisks[0].serial, size: sampleDisks[0].size, start: nil, name: movies, files: 1204, bytes: 12_400_000_000, safe: true)
 /// The only partition has been deleted.
 var divided: Disk {
     var d = sampleDisks[0]
@@ -78,5 +88,21 @@ func sampleWork(
                 disks = disks.map { $0.id == d.id ? job.result($0) : $0 }
                 done(nil, disks)
             }
-        }, holders: { _, _ in held })
+        }, holders: { _, _ in held },
+        keep: { d, job, _, said, moved, done in
+            for (n, step) in KeepStep.allCases.enumerated() { after(Double(n)) { moved(step, 0.4) } }
+            after(6) {
+                disks = disks.map { old in
+                    guard old.id == d.id else { return old }
+                    var new = job.result(old)
+                    new.partitions[0].used = old.partitions[0].used
+                    return new
+                }
+                done(nil, disks)
+            }
+        },
+        back: { _, _, moved, done in
+            moved(.back, 0.4)
+            after(2) { done(nil, disks) }
+        }, waiting: { [] }, room: { 731 * GB }, reveal: { _ in })
 }

@@ -43,17 +43,25 @@ final class Image {
         attach(["-imagekey", "diskimage-class=CRawDiskImage"])
     }
     func attach(_ options: [String]) {
-        let p = Process()
-        let pipe = Pipe()
-        p.executableURL = URL(fileURLWithPath: "/usr/bin/hdiutil")
-        p.arguments = ["attach", "-nomount"] + options + [file]
-        p.standardOutput = pipe
-        p.standardError = FileHandle.nullDevice
-        try! p.run()
-        let d = pipe.fileHandleForReading.readDataToEndOfFile()
-        p.waitUntilExit()
-        bsd = String(String(decoding: d, as: UTF8.self).split(separator: "\n")[0].prefix { !$0.isWhitespace }.dropFirst(5))
-        id = readDisks().first { $0.bsd == bsd && $0.image }!.id
+        // Right after it was pulled out macOS may still be busy with it.
+        for _ in 0..<15 {
+            let p = Process()
+            let pipe = Pipe()
+            p.executableURL = URL(fileURLWithPath: "/usr/bin/hdiutil")
+            p.arguments = ["attach", "-nomount"] + options + [file]
+            p.standardOutput = pipe
+            p.standardError = FileHandle.nullDevice
+            try! p.run()
+            let d = pipe.fileHandleForReading.readDataToEndOfFile()
+            p.waitUntilExit()
+            bsd = String(String(decoding: d, as: UTF8.self).prefix { !$0.isWhitespace }.dropFirst(5))
+            if let new = readDisks().first(where: { $0.bsd == bsd && $0.image }) {
+                id = new.id
+                return
+            }
+            sleep(1)
+        }
+        fatalError("the image cannot be connected")
     }
     var connected: Disk? { readDisks().first { $0.id == id && $0.image } }
     var disk: Disk { connected! }
@@ -140,7 +148,7 @@ func checkImages(in folder: String, _ part: String) {
     case "trouble": checkTrouble(folder)
     case "mbr", "gpt": checkPartitions(folder, part.uppercased())
     case "partitions": checkPartitionTrouble(folder)
-    case "keep": checkKeep(folder)
+    case "keep", "refused", "broken": checkKeep(folder, part)
     case "ntfs": checkNTFS(folder)
     default: checkWindowAndEvents(folder)
     }
@@ -401,7 +409,19 @@ private func checkWindowAndEvents(_ folder: String) {
                 let now = mine()
                 DispatchQueue.main.async { done(trouble, now) }
             }
-        }, holders: holders)
+        }, holders: holders,
+        keep: { d, job, stop, _, moved, done in
+            DispatchQueue.global().async {
+                var why: Error?
+                do {
+                    try performKeepingInChecks(
+                        job, d, moved: { s, p in DispatchQueue.main.async { moved(s, p) } }, stop: stop, tools: ownTools,
+                        home: URL(fileURLWithPath: folder + "/home"))
+                } catch { why = error }
+                let now = mine()
+                DispatchQueue.main.async { done(why, now) }
+            }
+        }, back: { _, _, _, _ in }, waiting: { [] }, room: { 1 << 40 }, reveal: { _ in })
     let s = Stage("", [], work)
     _ = DiskWatcher(mine) {
         seen = $0
@@ -434,12 +454,24 @@ private func checkWindowAndEvents(_ folder: String) {
     s.press(L("Done"))
     s.press(L("Format Disk…"))
     s.press(L("Next"))
+    s.press(L("Keep the files"))
     s.press(agreement("Кино"))
     s.press(L("Erase Disk"))
     _ = s.wait(for: L("The disk “\("Кино")” is ready"))
     s.press(L("Done"))
     run("/usr/sbin/diskutil", "rename", i.disk.partitions[0].bsd, "NEW")
     check("renamed: the window shows it", until { s.texts.contains("NEW") }, "\(s.texts)")
+    func film() -> String { (i.disk.partitions[0].mounts.first ?? "/nowhere") + "/film.txt" }
+    try! "film".write(toFile: film(), atomically: false, encoding: .utf8)
+    s.press(L("Format Disk…"))
+    s.press("\(Purpose.tv.title), FAT32")
+    s.press(L("Next"))
+    s.press(L("Change Format"))
+    check(
+        "another format by the buttons of the window: the file is there",
+        s.wait(for: L("The disk “\("NEW")” is ready")) && i.disk.partitions[0].format == .fat32
+            && (try? String(contentsOfFile: film(), encoding: .utf8)) == "film", "\(s.texts)")
+    s.press(L("Done"))
     i.layout("GPT", "ExFAT", "ONE", "300m", "APFS", "TWO", "R")
     check("divided: the window shows both partitions", until { s.texts.contains("ONE") && s.texts.contains("TWO") }, "\(s.texts)")
     s.press(L("Eject"))
