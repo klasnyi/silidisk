@@ -2,8 +2,8 @@
 # Builds Silidisk. Xcode is not needed, only the Command Line Tools and Rust. No command shows a window on the screen.
 #   ./build.sh             build/Silidisk.app
 #   ./build.sh dmg         the same, and build/Silidisk-<version>.dmg
-#   ./build.sh check [n]   every condition of erasing on invented disks, both languages, the disks of this Mac by reading, real erasing on own images;
-#                          n parts at the same time, all of them if it is not given: with many images at work macOS itself fails now and then
+#   ./build.sh check [n] [parts]   every condition of erasing on invented disks, both languages, the disks of this Mac by reading, real erasing on
+#                          own images; n parts at the same time, all of them if it is not given: with many images at work macOS itself fails now and then
 #   ./build.sh guards      proves that the checks notice when a protection is taken out of the code
 #   ./build.sh names       the rules for names of disks against diskutil, on an own image
 #   ./build.sh disks <dir> disks divided by the app, for Checks/windows.py
@@ -79,12 +79,19 @@ case "$1" in
     check)
         python3 -B Checks/texts.py "$t"; bad=0; pids=(); at_once="${2:-0}"
         part() { while (( at_once > 0 && ${#jobstates} >= at_once )); do sleep 0.2; done; local out="$t/$1.txt"; shift; "$t/checks" "$@" > "$out" 2>&1 & pids+=($!); }
-        part 1 guards "" $ru; part 2 guards "" $en; part 3 real "" $ru
         # The disks from Windows are made by Checks/ntfs.py; their folder is named in SILIDISK_NTFS.
         [[ -n "${SILIDISK_NTFS:-}" ]] && ntfs=(ntfs) || { ntfs=(); echo "SILIDISK_NTFS is not set: disks from Windows are not checked"; }
-        for n in formats trouble window mbr gpt partitions keep refused broken returns single $ntfs; do mkdir "$t/$n"; part $n images "$t/$n" $n $ru; done
+        parts=("${@:3}"); (( ${#parts} )) || parts=(guards-ru guards-en real formats trouble window mbr gpt partitions keep refused broken returns single $ntfs)
+        for n in $parts; do
+            case $n in
+                guards-ru) part $n guards "" $ru ;;
+                guards-en) part $n guards "" $en ;;
+                real) part $n real "" $ru ;;
+                *) mkdir "$t/$n"; part $n images "$t/$n" $n $ru ;;
+            esac
+        done
         for p in $pids; do wait $p || bad=1; done
-        cat "$t"/[123].txt; for n in formats trouble window mbr gpt partitions keep refused broken returns single $ntfs; do cat "$t/$n.txt"; done; exit $bad ;;
+        for n in $parts; do echo "== $n"; cat "$t/$n.txt"; done; exit $bad ;;
     names) "$t/checks" names "$t" $ru ;;
     disks) mkdir -p "${2:?a folder for the disks}"; "$t/checks" disks "$2" $ru ;;
     real) "$t/checks" real "${2:-}" $ru ;;

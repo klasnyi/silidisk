@@ -29,7 +29,15 @@ jobs:
   mac:
     needs: source
     runs-on: macos-26
-    timeout-minutes: 60
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        parts:
+          - guards-ru guards-en real formats trouble window mbr
+          - gpt partitions keep
+          - refused broken single
+          - returns ntfs
     env:
       SILIDISK_NTFS: ${{ github.workspace }}/ntfs
     steps:
@@ -38,6 +46,12 @@ jobs:
         with:
           name: ntfs
           path: ntfs
+      - run: ./build.sh check 1 ${{ matrix.parts }}
+  disks:
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
       - run: ./build.sh
       - run: ./build.sh disks disks
       - uses: actions/upload-artifact@v4
@@ -47,9 +61,8 @@ jobs:
             disks/*.cdr
             disks/disks.json
           retention-days: 3
-      - run: ./build.sh check 1
   windows:
-    needs: mac
+    needs: disks
     if: always()
     runs-on: windows-latest
     timeout-minutes: 20

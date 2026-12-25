@@ -54,9 +54,10 @@ final class Image {
             try! p.run()
             let d = pipe.fileHandleForReading.readDataToEndOfFile()
             p.waitUntilExit()
-            bsd = String(String(decoding: d, as: UTF8.self).prefix { !$0.isWhitespace }.dropFirst(5))
-            if let new = readDisks().first(where: { $0.bsd == bsd && $0.image }) {
-                id = new.id
+            // With APFS on it the disk of the volumes may be named first.
+            let names = String(decoding: d, as: UTF8.self).split(separator: "\n").map { String($0.prefix { !$0.isWhitespace }.dropFirst(5)) }
+            if let new = readDisks().first(where: { names.contains($0.bsd) && $0.image }) {
+                (bsd, id) = (new.bsd, new.id)
                 return
             }
             sleep(1)
