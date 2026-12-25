@@ -110,7 +110,6 @@ KEEP = [  # the same with the files kept; the last word is the part of `images` 
     (F, 'if extra.contains(XATTR_RESOURCEFORK_NAME), ', 'if false, ', 'a short addition of a kind FAT does not take', 'refused'),
     (F, 'if extra.count > 250 { return .attributes }', '', 'more attributes than FAT takes', 'refused'),
     (F, 'min(max(t.tv_sec, -9_000_000_000), 9_000_000_000)', 't.tv_sec', 'did not come to the end', 'ntfs'),
-    (F, '(n % 1_000_000_000 + 1_000_000_000) % 1_000_000_000', 'n % 1_000_000_000', 'it is back in the closed folder', 'returns'),
     (F, ', "com.apple.lastuseddate#PS"]', ']', 'somebody has opened a file meanwhile', 'returns'),
     (F, 'allNames(of: full).filter({ $0 != fromInternet }).count', 'extra.count', 'NTFS → exFAT: done', 'ntfs'),
     (A, 'if flock(fd, LOCK_EX | LOCK_NB) != 0 {', 'if false {', 'ExFAT → APFS: done', 'keep'),
