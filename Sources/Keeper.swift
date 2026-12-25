@@ -370,11 +370,12 @@ private func returned(_ kept: Kept, _ d: Disk, _ t: Tools, _ images: Bool, _ mov
             // Another card in the same reader; or this very disk with all its files, if the app was killed right before formatting.
             // Nothing is written to it.
             if let other = try different(in: root, onlyFirst: true).0.first { throw KeepTrouble.Problem.stranger(other) }
-            return root + mark
         }
-        guard try !isReadOnly(root) else {
-            throw try kept.place(verified(d, t, images))?.format == .ntfs ? KeepTrouble.Problem.notFormatted : .closed
-        }
+        // On NTFS nothing else is to be expected. Any other disk like that is damaged, and the copy may be needed yet.
+        let closed = try isReadOnly(root)
+        if closed, try kept.place(verified(d, t, images))?.format != .ntfs { throw KeepTrouble.Problem.closed }
+        if try hasFiles(root) { return root + mark }
+        guard !closed else { throw KeepTrouble.Problem.notFormatted }
         let fd = open(root + mark, O_CREAT | O_WRONLY, 0o600)
         guard fd >= 0 else { throw posix() }
         close(fd)
@@ -403,7 +404,7 @@ private func returned(_ kept: Kept, _ d: Disk, _ t: Tools, _ images: Bool, _ mov
                 note(i, e)
             } catch POSIXError.ENOSPC {
                 throw KeepTrouble.Problem.noRoom
-            } catch let e as POSIXError where !Unread(code: e.code.rawValue).isDisk { note(i, .refused) }
+            } catch let e as POSIXError where !Unread(code: e.code.rawValue).isDisk || e.code == .EIO && isConnected(root) { note(i, .refused) }
         }
     }
     // Anything done inside a folder changes its date.

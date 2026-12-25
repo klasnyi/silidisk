@@ -81,7 +81,7 @@ CASES = [ # file, what is there, what instead, the check that must notice
     # Pages about files that are kept
     (W, 'if let p = place(d) { return (L("Format…"), .partition(p), nil) }', 'if place(d) != nil { return (L("Format Disk…"), .disk, nil) }', 'only it is formatted, never the whole disk'),
     (W, ' && problem != .notFormatted', '', 'NTFS with nothing on it'),
-    (W, 'way == nil\n', 'false\n', 'the place is too small to be shown'),
+    (W, 'way == nil\n', 'false\n', 'did not come to the end'),
     (W, 'd.table == .mbr, d.entries > 1', 'false', 'a bootable drive'),
     (W, 'if case .files(let some, let count) = problem, homes.count == 1 {', 'if case .files(let some, let count) = problem, count < 0 {', 'some files are not back'),
     (W, '.gap($0), d.problem($0))', '.gap($0), nil)', 'a place where macOS makes no partition'),
@@ -128,13 +128,14 @@ KEEP = [  # the same with the files kept; the last word is the part of `images` 
     (K, 'catch POSIXError.ENOENT where troubles > 0 { return }', 'catch POSIXError.EDOM { return }', 'a name this Mac does not take', 'refused'),
     (K, '            if let other = try different(in: root, onlyFirst: true).0.first { throw KeepTrouble.Problem.stranger(other) }\n', '', 'another card of the same kind, still empty', 'returns'),
     (K, 'if access(root + mark, F_OK) != 0 {', 'if false {', 'another card of the same kind, still empty', 'returns'),
-    (K, '        guard try !isReadOnly(root) else { throw KeepTrouble.Problem.notFormatted }  // NTFS\n', '', 'formatted by hand to NTFS', 'broken'),
+    (K, '        guard !closed else { throw KeepTrouble.Problem.notFormatted }\n', '', 'formatted by hand to NTFS', 'broken'),
     (K, 'for f in [mark, double(of: mark)] { unlink(f) }', '', 'every file, tag, link and date is there', 'keep'),
     (K, '            } catch POSIXError.ENOSPC {\n                throw KeepTrouble.Problem.noRoom\n', '', 'formatted by hand, but too small', 'broken'),
     (K, '{ note(i, .refused) }', '{ throw e }', 'macOS does not let some files be written', 'returns'),
     (K, 'why: why[$0] ?? .changed', 'why: .changed', 'two damaged files in closed folders', 'returns'),
     (K, 'count += 1', 'count = 1', 'two damaged files in closed folders', 'returns'),
     (K, '            guard tries < 3 else { throw KeepTrouble.Problem.closed }\n', '', 'macOS does not connect it at all', 'returns'),
+    (K, '        if closed, try kept.place(verified(d, t, images))?.format != .ntfs { throw KeepTrouble.Problem.closed }\n', '', 'all files are still on the disk, but macOS', 'returns'),
     (K, 'guard tries < 3, p.format', 'guard p.format', 'macOS connects the disk only for reading', 'returns'),
     (K, 'if !t.screenIsLocked() { tries += 1 }', 'tries += 1', 'the screen is locked at', 'returns'),
     (K, ' || e.code == EIO && root.map(isConnected) == true', '', 'a place on the disk that cannot be read', 'returns'),
@@ -147,7 +148,8 @@ KEEP = [  # the same with the files kept; the last word is the part of `images` 
     (K, '    guard here + 2 << 30 <= free else { throw KeepTrouble.noRoomHere(here + 2 << 30 - free) }\n', '', 'no room on this Mac', 'refused'),
     (K, '        if try t.encrypted(p.volume) { throw KeepTrouble.encrypted }\n', '', 'a disk locked with a password', 'refused'),
     (K, '        throw untouched(error)', '        throw error', 'it is not said that files are lost', 'refused'),
-    (K, '        try stop.check()\n        do { try perform(', '        do { try perform(', 'stopped at «format»', 'refused'),
+    (K, '        try stop.check()\n        try release(p, before, t)\n', '        try release(p, before, t)\n', 'stopped at «format»', 'refused'),
+    (K, '        try release(p, before, t)\n', '', 'the screen is locked at «check»', 'returns'),
     (K, '    } catch is Unread { throw KeepTrouble.badCopy }\n    try kept.note()', '    } catch {}\n    try kept.note()', 'the copy has changed before the disk is formatted', 'refused'),
     (K, 'case .lost, .password, .ntfs, .failed: true', 'case .lost, .password, .ntfs, .failed: false', 'macOS fails in the middle of formatting', 'broken'),
     (K, 'if doubles, i.attributes.isEmpty, !owned(i) { unlink(double(of: to + i.path)) }', '', 'no «._» files', 'keep'),
@@ -155,7 +157,7 @@ KEEP = [  # the same with the files kept; the last word is the part of `images` 
     (K, '    guard whole || !there || over else { throw Unreturned.Why.changed }\n', '', "somebody's other file with this name", 'returns'),
     (K, 'guard size == i.size, sum == i.sum else { throw Unread() }', 'guard size + Int64(sum.count) >= 0 else { throw Unread() }', 'a byte has changed on this Mac', 'returns'),
     (K, 'if there, isLoose(i) { return }', '', 'Finder has opened the disk meanwhile', 'returns'),
-    (K, 'guard p.format != .ntfs, try isReadOnly(mount) else { return mount }', 'if true { return mount }', 'killed at «format»', 'broken'),
+    (K, 'guard tries < 3, p.format != .ntfs, try isReadOnly(mount) else { return mount }', 'if true { return mount }', 'killed at «format»', 'broken'),
 ]
 if not os.environ.get('SILIDISK_NTFS'): KEEP = [c for c in KEEP if c[4] != 'ntfs']; print('SILIDISK_NTFS is not set: what needs disks from Windows is left out')
 
