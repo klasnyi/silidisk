@@ -51,21 +51,24 @@ final class Image {
     }
     var connected: Disk? { readDisks().first { $0.id == id && $0.image } }
     var disk: Disk { connected! }
-    /// As if the flash drive were pulled out: the process that plays the part of this very image is stopped.
-    func pull() {
+    /// The process that plays the part of this very image. To find it may take longer than to erase the image.
+    lazy var keepers: [pid_t] = {
         var own = false
-        for line in run("/usr/bin/hdiutil", "info").out.split(separator: "\n") {
+        return run("/usr/bin/hdiutil", "info").out.split(separator: "\n").compactMap { line in
             if line.hasPrefix("image-path") { own = line.hasSuffix(file) }
-            if own, line.hasPrefix("process ID"), let pid = pid_t(line.split(separator: " ").last!) { kill(pid, SIGKILL) }
+            return own && line.hasPrefix("process ID") ? pid_t(line.split(separator: " ").last!) : nil
         }
-    }
+    }()
+    /// As if the flash drive were pulled out.
+    func pull() { keepers.forEach { kill($0, SIGKILL) } }
     func detach(force: Bool = false) {
         if connected != nil { run("/usr/bin/hdiutil", "detach", "/dev/" + bsd, force ? "-force" : "-quiet") }
     }
     func layout(_ arguments: String...) { layout(arguments) }
-    /// With six images at work at the same time diskutil itself fails now and then with -69832: 5 times of 76, never with one.
+    /// With six images at work at the same time diskutil itself fails now and then with -69832, 5 times of 76. It gets another try
+    /// only on a new image: after the app has worked on one, a failure may be the fault of the app.
     func layout(_ arguments: [String]) {
-        let done = (1...3).contains { _ in
+        let done = (1...(disk.table == .none ? 3 : 1)).contains { _ in
             let p = Process()
             p.executableURL = URL(fileURLWithPath: "/usr/sbin/diskutil")
             p.arguments = ["partitionDisk", disk.bsd] + arguments
@@ -296,6 +299,18 @@ private func checkTrouble(_ folder: String) {
             now.format == .ntfs && trouble == nil && !kept || now.format == .exFAT && trouble != nil && kept,
             "\(String(describing: trouble)) \(now)")
     }
+    _ = attempt(small, .both, "KEPT")
+    let own = (small.disk.partitions[0].mounts.first ?? "/nowhere") + "/film.txt"
+    let written = (try? "film".write(toFile: own, atomically: false, encoding: .utf8)) != nil
+    run("/usr/sbin/diskutil", "unmountDisk", small.bsd)
+    let kept = open("/dev/r" + small.bsd, O_RDWR | O_EXLOCK | O_NONBLOCK)
+    let refused = attempt(small, .tv)
+    close(kept)
+    run("/usr/sbin/diskutil", "mountDisk", small.bsd)
+    check(
+        "another program keeps the whole disk open: the person is told that nothing has changed, and the file is there",
+        written && kept >= 0 && refused == .unchanged(-69877) && (try? String(contentsOfFile: own, encoding: .utf8)) == "film",
+        "\(written) \(kept) \(String(describing: refused))")
     let set = [Image(folder, "300m"), Image(folder, "300m")]
     run("/usr/sbin/diskutil", "appleRAID", "create", "concat", "RAIDSET", "ExFAT", set[0].bsd, set[1].bsd)
     for i in set {
@@ -331,6 +346,7 @@ private func checkTrouble(_ folder: String) {
     let results = Results()
     DispatchQueue.concurrentPerform(iterations: steps.count) { n in
         let pulled = Image(folder, "1g")
+        precondition(!pulled.keepers.isEmpty, "nobody to stop")
         let start = Date()
         let t = attempt(pulled, .both, "KINO", ownTools) { if $0 == steps[n] { pulled.pull() } }
         results.add(

@@ -27,6 +27,8 @@ CASES = [ # file, what is there, what instead, the check that must notice
     (E, ', still.mounts.isEmpty', '', 'connected while the window with the password is open'),
     (P, 'guard let d = disks.first(where: { $0.id == asked.id }) else { return self.start() }', 'let d = asked', 'files copied after a failure are seen'),
     (E, '        if begun {', '        if false {', 'a failure after the partition table is written'),
+    (E, '        if case Trouble.failed(let code?) = error { throw Trouble.unchanged(code) }\n', '', 'macOS could not even begin'),
+    (E, 'if case Trouble.failed(let code?) = error { throw Trouble.unchanged(code) }', 'if case Trouble.failed(let code) = error { throw Trouble.unchanged(code) }', 'diskutil was cut short and did not say why'),
     (B, 'guard let d = disks.first(where: { $0.id == old.id }) else { return start() }', 'let d = old', 'taken out after formatting: its page is not shown'),
     (P, 'return showFailed(d, job, trouble ?? .lost)', 'if let trouble { showFailed(d, job, trouble) } else { showDone(d, job, before: old) }; return', 'the disk is not found after the work'),
     (R, '"/dev/" + $0.bsd == root', '"/dev/" + $0.bsd == "/"', 'the disk macOS works from is locked'),

@@ -10,7 +10,7 @@ Free and open source under the [MIT license](LICENSE), a 3 MB download.
 - **Shows every disk**: model, size, partitions, formats, space used. The disk of the Mac itself is there under a lock: the app cannot eject or erase it.
 - **Formats a disk by its purpose**: for Windows and Mac (exFAT), for a TV or a car stereo (FAT32), only for Mac (APFS), only for Windows (NTFS). The right partition table, MBR or GPT, is chosen for you.
 - **Changes partitions one by one**: creates them in free space, deletes, renames, gives another format. The files on the other partitions stay. To divide a flash drive in two, copy its files away, delete its only partition and create two in its place.
-- **Creates NTFS**, which macOS cannot do. Windows checks such disks with `chkdsk` on every change of the code and finds nothing to correct.
+- **Creates NTFS**, which macOS cannot do. Windows has checked such disks with `chkdsk` and found nothing to correct.
 - **Ejects a disk, or says what stops it**, with the name and the icon of the app. It also finds apps that keep a file only in memory, as Preview does with a picture.
 - **Is honest before erasing**: “now” and “after” side by side, the serial number, and a tick you have to put yourself. A format it does not know is called unknown, not empty.
 
@@ -40,7 +40,7 @@ To remove Silidisk, move it to the Trash. It keeps no settings.
 
 **Copy the files you need to another place first.** Erased files cannot be recovered, and this is a new program.
 
-It needs an Apple Silicon Mac with macOS 26 or later. So far it has been run only on a 14-inch MacBook Pro with M5 Max and macOS 27.3, with one USB flash drive and with disk images, and on a virtual Mac with macOS 26, only with disk images. Memory cards and Thunderbolt disks have not been tried.
+It needs an Apple Silicon Mac with macOS 26 or later. So far it has been run only on a 14-inch MacBook Pro with M5 Max and macOS 27.3, with one USB flash drive and with disk images. Memory cards and Thunderbolt disks have not been tried. On macOS 26 only the checks have been run, with disk images on a virtual Mac: the window and the password have not been tried there.
 If something is wrong on your Mac, please open an issue with the version of macOS and the model of the disk.
 
 ## Privacy and cost

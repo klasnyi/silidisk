@@ -76,8 +76,8 @@ ru=(-AppleLanguages "(ru)" -AppleLocale ru_RU); en=(-AppleLanguages "(en)" -Appl
 case "$1" in
     pictures) rm -rf build/pictures; for l in ru en; do mkdir -p "build/pictures/$l"; "$t/checks" snapshots "build/pictures/$l" ${(P)l}; done ;;
     check)
-        python3 -B Checks/texts.py "$t"; bad=0; pids=(); at_once="${2:-}"
-        part() { while (( ${#jobstates} >= ${at_once:-99} )); do sleep 0.2; done; local out="$t/$1.txt"; shift; "$t/checks" "$@" > "$out" 2>&1 & pids+=($!); }
+        python3 -B Checks/texts.py "$t"; bad=0; pids=(); at_once="${2:-0}"
+        part() { while (( at_once > 0 && ${#jobstates} >= at_once )); do sleep 0.2; done; local out="$t/$1.txt"; shift; "$t/checks" "$@" > "$out" 2>&1 & pids+=($!); }
         part 1 guards "" $ru; part 2 guards "" $en; part 3 real "" $ru
         for n in formats trouble window mbr gpt partitions; do mkdir "$t/$n"; part $n images "$t/$n" $n $ru; done
         for p in $pids; do wait $p || bad=1; done
