@@ -1,5 +1,17 @@
 # Changes
 
+## 0.3
+
+Another format, and the files stay.
+
+- A disk or one partition with NTFS, exFAT, FAT32, APFS or Mac OS Extended can become exFAT, FAT32 or APFS without losing its files. They are copied to this Mac, the copy is checked, the disk is formatted, the files are returned, and every one of them is read from the disk and compared
+- If even one file cannot be carried over, the disk is not touched, and the file is named together with the reason
+- Tags, colours, icons, dates and rights are kept as far as the new format can keep them
+- If the work is interrupted, the files wait on this Mac, and the app returns them later, only to the disk they are from
+- On NTFS the app reads the list of files itself: macOS shows some of them wrong and says nothing
+
+Not yet: the same with NTFS as the new format, changing the size of a partition with files on it.
+
 ## 0.2
 
 Partitions, as in Disk Management of Windows. One partition is changed, the files on the others stay.

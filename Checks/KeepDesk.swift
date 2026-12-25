@@ -36,13 +36,14 @@ struct Desk {
         run("/usr/sbin/diskutil", "mountDisk", d.bsd)
         return child.terminationReason == .uncaughtSignal
     }
-    func back(_ i: Image) -> KeepTrouble.Problem? {
+    func back(_ i: Image, _ tools: Tools = ownTools) -> KeepTrouble.Problem? {
         guard let k = kept.first else { return .other }
-        do { try putBack(k, i.disk, ownTools, true) { _, _ in } } catch { return problem(error) }
+        do { try putBack(k, i.disk, tools, true) { _, _ in } } catch { return problem(error) }
         return nil
     }
 }
 func problem(_ e: Error?) -> KeepTrouble.Problem? { if case .waiting(_, let p) = e as? KeepTrouble { p } else { nil } }
+func only(_ path: String, _ why: Unreturned.Why) -> KeepTrouble.Problem { .files([Unreturned(path: path, why: why)], 1) }
 func obstacles(_ e: Error?) -> [Obstacle] { if case .obstacles(let all, _) = e as? KeepTrouble { all } else { [] } }
 func rootOf(_ i: Image, _ n: Int = 0) -> String { i.disk.partitions.indices.contains(n) ? i.disk.partitions[n].mounts.first ?? "/nowhere" : "/nowhere" }
 func writable(_ i: Image) -> Bool {
@@ -60,7 +61,7 @@ func at(_ step: KeepStep, _ from: Double = 0, _ act: @escaping () -> Void) -> Mo
         act()
     }
 }
-let tagged = 5
+let tagged = 6
 func tag(_ path: String, _ value: String) {
     precondition(setxattr(path, "com.apple.metadata:_kMDItemUserTags", value, value.utf8.count, 0, 0) == 0, "no tag on \(path)")
 }
@@ -108,6 +109,12 @@ func fill(_ root: String) {
     chmod(root + "/Папка/9.bin", 0o444)
     // Such marks macOS leaves on files that somebody opens; they are nobody's loss.
     setxattr(root + "/Папка/10.bin", "com.apple.lastuseddate#PS", "0123456789abcdef", 16, 0, 0)
+    // Everything from the internet has this one.
+    let from = "0081;65000000;Safari;"
+    precondition(setxattr(root + "/Папка/14.bin", "com.apple.quarantine", from, from.utf8.count, 0, 0) == 0)
+    // With an attribute on the trash there is a file «._.Trashes» as well, and it is nobody's either.
+    mkdir(root + "/.Trashes", 0o700)
+    setxattr(root + "/.Trashes", "test", "1", 1, 0, 0)
     // An icon, as old programs and folders with a picture of their own have it: before the file is hidden.
     let fork = [UInt8](repeating: 7, count: 300_000)
     precondition(setxattr(root + "/Папка/11.bin", XATTR_RESOURCEFORK_NAME, fork, fork.count, 0, 0) == 0)
@@ -118,7 +125,9 @@ func fill(_ root: String) {
     lchflags(root + "/CON", UInt32(UF_HIDDEN))
     // From the deepest: what is done inside a folder changes its date.
     for path in ["фото.bin", "Папка/7.bin", "Папка/Ёжик и Йод", "Папка"] {
+        // Copied by Windows, a file is «created» later than it was changed.
         try! f.setAttributes([.modificationDate: Date(timeIntervalSince1970: 1_500_000_000)], ofItemAtPath: root + "/" + path)
+        try! f.setAttributes([.creationDate: Date(timeIntervalSince1970: 1_600_000_000)], ofItemAtPath: root + "/" + path)
     }
 }
 
@@ -158,6 +167,7 @@ func told(_ root: String, modes: Bool = false) -> [String: String] {
             words.append("fork \(max(0, getxattr(path, XATTR_RESOURCEFORK_NAME, nil, 0, 0, XATTR_NOFOLLOW)))")
             // Only those that were set: the others are of this very minute.
             if s.st_mtimespec.tv_sec / 10 == 150_000_000 { words.append("the date is kept") }
+            if s.st_birthtimespec.tv_sec / 10 == 160_000_000 { words.append("so is the other one") }
         }
         all[name] = words.joined(separator: " ")
     }

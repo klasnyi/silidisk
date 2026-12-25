@@ -43,6 +43,7 @@ def make(name, hard):
     put('С Mac\\из другой программы.txt', b'main', streams={'com.apple.provenance': b'\1\2', 'com.apple.macl': bytes(72), 'com.apple.test': b'kept'})
     put('С Mac\\с сервера.txt', b'main', streams={'AFP_AfpInfo': EMPTY, 'AFP_Resource': b''})
     put('С Mac\\отчёт 12\uf02230\uf025.txt', b'signs'); put('С Mac\\папка\uf0221\\\uf02a.txt', b'inside')
+    put('Признаки\\древний.txt', b'1601'); os.utime(X + 'Признаки\\древний.txt', (-11644473599, -11644473599))
     put('Имена\\CON', b'con'); put('Имена\\🎉👨‍👩‍👧.txt', b'emoji'); put('Имена\\' + u.normalize('NFC', 'Ёжик и йод') + '.txt', b'nfc')
     put('Имена\\._сирота', b'no pair'); put('Имена\\._пара.txt', b'like any other file'); put('Имена\\пара.txt', b'pair')
     put('Признаки\\скрытый.txt', b'hidden file'); run('attrib', '+h', '+r', V + 'Признаки\\скрытый.txt')

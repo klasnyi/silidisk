@@ -72,7 +72,7 @@ final class Sidebar: NSViewController, NSTableViewDataSource, NSTableViewDelegat
         case .header(let s): content = label(s, 11, .semibold, .secondaryLabelColor)
         case .nothing: content = label(L("Nothing is connected"), 13, .regular, .secondaryLabelColor)
         case .kept(let k):
-            let lines = NSStackView(views: [label(k.name, 13, .medium), label("\(bytes(k.bytes)), " + L("wait for the disk"), 11)])
+            let lines = NSStackView(views: [label(k.name, 13, .medium), label(k.isReadable ? "\(bytes(k.bytes)), " + L("wait for the disk") : L("the note cannot be read"), 11)])
             lines.orientation = .vertical
             lines.alignment = .leading
             lines.spacing = 1

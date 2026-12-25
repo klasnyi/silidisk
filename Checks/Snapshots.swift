@@ -133,6 +133,23 @@ func takeSnapshots(to folder: String) {
     returning.shot("42_files-go-back")
     _ = returning.wait(for: L("All files are back on the disk"))
     returning.shot("43_files-are-returned")
+    let photo = russian ? "Фото/Лето 2026/IMG_20260712_183045.jpg" : "Photos/Summer 2026/IMG_20260712_183045.jpg"
+    var unknown = Kept(serial: "", size: 0, start: nil, name: L("Untitled"))
+    unknown.folder = URL(fileURLWithPath: "/nowhere")
+    var bare = sampleDisks[0]
+    bare.partitions[0].format = nil
+    for (name, k, disk, problem) in [
+        ("44_not-all-are-back", left, sampleDisks[0], KeepTrouble.Problem.files([Unreturned(path: photo, why: .changed), Unreturned(path: photo + ".tif", why: .damaged), Unreturned(path: "CON", why: .refused)], 14)),
+        ("45_files-on-the-disk", left, sampleDisks[0], .stranger(photo)), ("46_closed", left, sampleDisks[0], .closed),
+        ("47_no-room", left, sampleDisks[0], .noRoom), ("48_not-formatted", left, bare, nil), ("49_note-is-lost", unknown, sampleDisks[0], nil),
+    ] as [(String, Kept, Disk, KeepTrouble.Problem?)] {
+        var work = sampleWork([disk])
+        work.waiting = { [k] }
+        work.back = { _, _, _, done in done(KeepTrouble.waiting(k, problem!), [disk]) }
+        let s = Stage(folder, [disk], work)
+        if problem != nil { s.press(L("Return to the Disk")) }
+        s.shot(name)
+    }
     let empty = Stage(folder, [divided])
     empty.shot("35_no-partitions")
 

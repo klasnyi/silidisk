@@ -21,7 +21,7 @@ struct Obstacle: Equatable {
 private let service: Set = [
     ".spotlight-v100", ".fseventsd", ".trashes", ".temporaryitems", ".documentrevisions-v100", "system volume information", "$recycle.bin",
 ]
-func isService(_ name: String) -> Bool { service.contains(name.lowercased()) }
+func isService(_ name: String) -> Bool { service.contains((name.hasPrefix("._") ? String(name.dropFirst(2)) : name).lowercased()) }
 /// What macOS puts on every file, and on those that somebody has opened.
 private let own: Set = ["com.apple.provenance", "com.apple.macl", "com.apple.lastuseddate#PS"]
 private let fromInternet = "Zone.Identifier"  // tells it to Windows
@@ -139,6 +139,8 @@ private func obstacle(_ i: Item, _ name: String, _ full: String, _ f: Look.Found
     // macOS does not show streams whose names are too long for it.
     if let f, try f.streams > allNames(of: full).filter({ $0 != fromInternet }).count { return .attributes }
     if new.format.hasDoubles {
+        // macOS puts no more than 256 there, its own among them (seen 25.12.2026).
+        if extra.count > 250 { return .attributes }
         // Such a short one macOS does not take there (seen 25.12.2026).
         if extra.contains(XATTR_RESOURCEFORK_NAME), getxattr(full, XATTR_RESOURCEFORK_NAME, nil, 0, 0, XATTR_NOFOLLOW) < 286 { return .attributes }
         if !extra.isEmpty, name.hasPrefix("._") || name.utf16.count > 253 { return .attributes }
@@ -155,8 +157,7 @@ extension Item {
         var s = stat()
         guard lstat(full, &s) == 0 else { throw Unread() }
         self.init(
-            kind: .file, path: own, changed: Int64(s.st_mtimespec.tv_sec) * 1_000_000_000 + Int64(s.st_mtimespec.tv_nsec),
-            made: Int64(s.st_birthtimespec.tv_sec) * 1_000_000_000 + Int64(s.st_birthtimespec.tv_nsec), marks: s.st_flags & marksKept,
+            kind: .file, path: own, changed: nanoseconds(s.st_mtimespec), made: nanoseconds(s.st_birthtimespec), marks: s.st_flags & marksKept,
             mode: UInt32(s.st_mode & 0o777))
         switch s.st_mode & S_IFMT {
         case S_IFDIR: kind = .folder
@@ -177,6 +178,9 @@ extension Item {
         }
     }
 }
+
+/// NTFS begins in 1601, and so many nanoseconds do not fit into the number: such a date comes out as 1684.
+private func nanoseconds(_ t: timespec) -> Int64 { Int64(min(max(t.tv_sec, -9_000_000_000), 9_000_000_000)) * 1_000_000_000 + Int64(t.tv_nsec) }
 
 extension Format {
     /// Tags and other attributes lie in files of their own, «._name» beside «name».
@@ -298,14 +302,18 @@ func setAttributes(_ all: [(String, Data)], on path: String) throws {
 
 /// A date the format cannot keep is no reason to stop.
 func setDates(_ i: Item, on path: String) {
-    func time(_ n: Int64) -> timespec { timespec(tv_sec: Int(n / 1_000_000_000), tv_nsec: Int(n % 1_000_000_000)) }
+    func time(_ n: Int64) -> timespec {
+        let part = (n % 1_000_000_000 + 1_000_000_000) % 1_000_000_000  // before 1970 too it is counted forwards
+        return timespec(tv_sec: Int((n - part) / 1_000_000_000), tv_nsec: Int(part))
+    }
+    // This one first: APFS moves the date of creation back to it.
+    let changed = [time(i.changed), time(i.changed)]
+    utimensat(AT_FDCWD, path, changed, AT_SYMLINK_NOFOLLOW)
     var list = attrlist()
     list.bitmapcount = UInt16(ATTR_BIT_MAP_COUNT)
     list.commonattr = UInt32(bitPattern: ATTR_CMN_CRTIME)
     var made = time(i.made)
     setattrlist(path, &list, &made, MemoryLayout<timespec>.size, UInt32(FSOPT_NOFOLLOW))
-    let changed = [time(i.changed), time(i.changed)]
-    utimensat(AT_FDCWD, path, changed, AT_SYMLINK_NOFOLLOW)
 }
 
 // MARK: NTFS past macOS

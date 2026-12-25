@@ -18,7 +18,7 @@ func checkKeptPages() {
     for (what, error, words) in [
         ("no room here", KeepTrouble.noRoomHere(5 * GB), L("Free up \(bytes(5 * GB)) more and start again.")), ("no room here, though it seemed enough", .noRoomHere(0), L("Free up some room and start again.")),
         ("no room there", .noRoomThere(3 * GB), bytes(3 * GB)), ("no permission", .noPermission, "Silidisk"), ("encrypted", .encrypted, L("The format has not been changed")),
-        ("a bad copy", .badCopy, L("The format has not been changed")), ("cannot be read", .unread, L("The format has not been changed")),
+        ("snapshots", .snapshots, L("The format has not been changed")), ("a bad copy", .badCopy, L("The format has not been changed")), ("cannot be read", .unread, L("The format has not been changed")),
     ] {
         let s = ended(error)
         check("\(what): it is said why, and that nothing has changed", s.texts.contains { $0.contains(words) } && s.texts.contains { $0.contains(nothing) }, "\(s.texts)")
@@ -37,6 +37,14 @@ func checkKeptPages() {
     far.press(L("Format Disk…"))
     far.press(L("Next"))
     check("a place before the partition that macOS does not explain: the files can stay, and the password is spoken of", far.find(L("Keep the files")) != nil && far.texts.contains(L("macOS will ask for a password")), "\(far.texts)")
+
+    let boot = L("The disk has a hidden partition, and it will be gone: a computer will not start from this disk any more.")
+    check("no hidden partition: nothing is said of it", !far.texts.contains(boot))
+    card.entries = 2
+    let ventoy = Stage("", [card], sampleWork([card]))
+    ventoy.press(L("Format Disk…"))
+    ventoy.press(L("Next"))
+    check("a bootable drive: it is said that it will not start a computer any more", ventoy.texts.contains(boot), "\(ventoy.texts)")
 
     print("Files waiting on this Mac")
     let whole = left
@@ -64,10 +72,7 @@ func checkKeptPages() {
     twin.id = 77
     check("two disks look the same: nothing to press", buttons(page(whole, [stick, twin])).isEmpty && page(whole, [stick, twin]).texts.contains { $0.contains(L("Several connected disks look the same. Leave only the one these files are from.")) })
     for (what, problem, words) in [
-        ("changed", KeepTrouble.Problem.changed("a.txt"), L("“\("a.txt")” on the disk is not the same as here: somebody has changed it, or the disk is failing. Move it to another place and try again.")),
-        ("damaged", .damaged("a.txt"), L("“\("a.txt")” cannot be returned: its copy on this Mac has been damaged since it was checked. The other files are on the disk.")),
-        ("refused", .refused("a.txt"), L("macOS does not let the app write “\("a.txt")” to the disk. The other files are there. Take this one from the folder yourself.")),
-        ("something else on the disk", .stranger("a.txt"), L("There is something else on the disk, “\("a.txt")”. If this is the right disk, move it away and try again.")),
+        ("files on the disk", KeepTrouble.Problem.stranger("a.txt"), L("The disk has files already, and “\("a.txt")” is not among them or is not the same as here. Nothing has been written to it. If this is another disk, connect the right one. If it is the right one, first copy everything from it to another place: the files there may be newer than here. Then format it and try again.")),
         ("no room", .noRoom, L("The files do not fit on the disk: something else takes the room, or the new format needs more of it. Free up some room and try again.")),
     ] {
         let s = page(whole, [stick], problem)
@@ -83,6 +88,15 @@ func checkKeptPages() {
         s.wait(0.1)
         check("\(what): it is not said of another disk", !s.texts.contains { $0.contains(words) } && buttons(s) == returned, "\(s.texts)")
     }
+    let three = [("a.txt", Unreturned.Why.changed), ("b.txt", .damaged), ("c.txt", .refused)].map { Unreturned(path: $0.0, why: $0.1) }
+    let partly = page(whole, [stick], .files(three, 5))
+    check(
+        "some files are not back: they are named, it is said how many there are and that only the folder has them",
+        ["a.txt", "b.txt", "c.txt", L("And \(2) more.")].allSatisfy { partly.texts.contains($0) } && partly.texts.contains { $0.contains(L("The others are there, and every one of them has been checked. These, \(5) in all, are only in the folder on this Mac: do not throw it away until you have taken them.")) }
+            && partly.find(L("Try Again"))?.isEnabled == true && partly.find(L("Show in Finder")) != nil, "\(partly.texts)")
+    partly.browser.update([sampleDisks[1]])
+    partly.wait(0.1)
+    check("the disk is taken out: it is asked for again", partly.find(L("Try Again")) == nil && buttons(partly).isEmpty && !partly.texts.contains("a.txt"), "\(partly.texts)")
     func with(_ d: Disk, _ change: (inout Disk) -> Void) -> Disk {
         var new = d
         change(&new)
@@ -95,6 +109,8 @@ func checkKeptPages() {
     useless.browser.update([stick])
     useless.wait(0.1)
     check("formatted by another program meanwhile: the files can go back", buttons(useless) == returned, "\(useless.texts)")
+    let closed = page(whole, [stick], .closed)
+    check("macOS does not connect it for writing: it is to be formatted anew", buttons(closed) == [L("Format Disk…")], "\(closed.texts)")
     let blank = with(stick) { $0.partitions[0].format = nil }
     check("the disk is not recognised: it is to be formatted", buttons(page(whole, [blank])) == [L("Format Disk…")])
 
@@ -122,14 +138,16 @@ func checkKeptPages() {
     }
     var head = one
     head.start = Gap.step
-    let closed = page(head, [gpt])
-    check("a place where macOS makes no partition: it is said, and there is nothing to press", buttons(closed).isEmpty && closed.texts.contains { $0.contains(gpt.problem(gpt.gaps[0])!) }, "\(closed.texts)")
+    let first = page(head, [gpt])
+    check("a place where macOS makes no partition: it is said, and there is nothing to press", buttons(first).isEmpty && first.texts.contains { $0.contains(gpt.problem(gpt.gaps[0])!) }, "\(first.texts)")
+    let small = page(one, [with(gone) { $0.gaps = [] }])
+    check("the place is too small to be shown: no button is promised", buttons(small).isEmpty && small.texts.contains { $0.contains(L("There is no place left on the disk for these files. Take them from the folder yourself.")) }, "\(small.texts)")
     check("the disk was erased as a whole meanwhile: the whole disk", page(one, [with(two) { $0.table = .none; $0.partitions = [Partition(label: "", size: two.size, used: nil, format: nil)]; $0.gaps = [] }]).find(L("Format Disk…"))?.isEnabled == true)
 
     var unknown = Kept(serial: "", size: 0, start: nil, name: L("Untitled"))
     unknown.folder = URL(fileURLWithPath: "/nowhere")
     let silent = page(unknown, [stick, with(stick) { ($0.id, $0.serial, $0.size) = (79, "", 0) }])
-    check("the note cannot be read: the files are spoken of all the same", buttons(silent).isEmpty && silent.texts.contains { $0.contains(L("The note about these files cannot be read, and the app does not know which disk they are from. Copy them from the folder yourself.")) }, "\(silent.texts)")
+    check("the note cannot be read: the files are spoken of all the same", buttons(silent).isEmpty && silent.texts.contains { $0.contains(L("The note about these files cannot be read, and the app does not know which disk they are from. Copy them from the folder yourself. When you need nothing more from here, throw the folder away in Finder.")) }, "\(silent.texts)")
     pressed = []
     silent.press(L("Show in Finder"))
     check("and shown in Finder", pressed == [unknown.inside], "\(pressed)")

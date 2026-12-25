@@ -103,6 +103,10 @@ private func checkRefused(_ folder: String, _ desk: Desk) {
         FileManager.default.createFile(atPath: path, contents: Data("1".utf8))
         setxattr(path, XATTR_RESOURCEFORK_NAME, "100 bytes at most", 17, 0, 0)
     }
+    one("more attributes than FAT takes", "tags.txt", .attributes) { path in
+        FileManager.default.createFile(atPath: path, contents: Data("1".utf8))
+        for n in 0..<300 { setxattr(path, "test.\(n)", "1", 1, 0, 0) }
+    }
     // Large and small letters differ, but for the new format it is the file with the attributes of the first one.
     FileManager.default.createFile(atPath: root + "/IMG_1.jpg", contents: Data("photo".utf8))
     tag(root + "/IMG_1.jpg", "1")
@@ -114,12 +118,22 @@ private func checkRefused(_ folder: String, _ desk: Desk) {
     var secret = ownTools
     secret.encrypted = { _ in true }
     refused("a disk locked with a password", i, .both, tools: secret) { $0 as? KeepTrouble == .encrypted }
+    var backups = ownTools
+    backups.snapshots = { _ in 1 }
+    refused("a disk with snapshots", i, .both, tools: backups) { $0 as? KeepTrouble == .snapshots }
     var broken = ownTools
     broken.diskutil = { arguments, line in
         if arguments.prefix(2) == ["mount", "readOnly"] { throw Trouble.failed(-69842) }
         try runDiskutil(arguments, line)
     }
     refused("macOS does not connect the disk for reading: it is not said that files are lost", i, .both, tools: broken) { $0 as? Trouble == .unchanged(-69842) }
+    var careless = ownTools
+    careless.diskutil = { arguments, line in try runDiskutil(arguments.filter { $0 != "readOnly" }, line) }
+    refused("macOS connects the disk for writing, though it was asked not to", i, .both, tools: careless) { $0 as? Trouble == .unchanged(nil) }
+    refused("somebody has connected the disk for writing meanwhile", i, .both, moved: at(.check) {
+        run("/usr/sbin/diskutil", "unmount", i.disk.partitions[0].volumes[0])
+        run("/usr/sbin/diskutil", "mount", i.disk.partitions[0].volumes[0])
+    }) { $0 as? Trouble == .changed }
     refused("the copy has changed before the disk is formatted", i, .both, moved: at(.check) { flip(desk.copied("Aa.txt"), 0) }) { $0 as? KeepTrouble == .badCopy }
     for step in [KeepStep.list, .copy, .check, .format] {
         let stop = Stop()

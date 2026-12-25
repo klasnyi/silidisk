@@ -71,32 +71,69 @@ func checkReturns(_ folder: String, _ desk: Desk) {
     func whole() -> Bool { files() == was && desk.isEmpty }
 
     var trouble = desk.attempt(i, .both, moved: at(.back, 0.5) { save("Finder was here", rootOf(i) + "/.DS_Store") })
-    check("Finder has opened the disk meanwhile: it is no trouble", trouble == nil && whole(), "\(String(describing: trouble))")
+    check("Finder has opened the disk meanwhile: it is no trouble", trouble == nil && whole(), "\(String(describing: trouble)) \(desk.left) \(difference(was, files()))")
 
     trouble = desk.attempt(i, .both, moved: at(.last) { setxattr(rootOf(i) + "/🎉.txt", "com.apple.lastuseddate#PS", "0123456789abcdef", 16, 0, 0) })
     check("somebody has opened a file meanwhile: it is no trouble", trouble == nil && whole(), "\(String(describing: trouble))")
 
     trouble = desk.attempt(i, .both, moved: at(.last) { flip(rootOf(i) + "/" + bad) })
-    check("a byte has changed on the new disk: the file is named, the copy stays", problem(trouble) == .changed(bad) && desk.kept.count == 1, "\(String(describing: trouble))")
+    check("a byte has changed on the new disk: the file is named, the copy stays", problem(trouble) == only(bad, .changed) && desk.kept.count == 1, "\(String(describing: trouble))")
     unlink(rootOf(i) + "/" + bad)
     check("the bad file is removed: all is well", desk.back(i) == nil && whole(), difference(was, files()))
 
     trouble = desk.attempt(i, .both, moved: at(.back, 1e-12) { save("чужой", rootOf(i) + "/фото.bin") })
-    check("somebody's other file with this name: it is named and not written over", problem(trouble) == .changed("фото.bin") && (try? String(contentsOfFile: rootOf(i) + "/фото.bin", encoding: .utf8)) == "чужой", "\(String(describing: trouble))")
+    check("somebody's other file with this name: it is named and not written over", problem(trouble) == only("фото.bin", .changed) && (try? String(contentsOfFile: rootOf(i) + "/фото.bin", encoding: .utf8)) == "чужой", "\(String(describing: trouble))")
     check("the other files are on the disk all the same", some("фото.bin"), difference(was, files()))
     unlink(rootOf(i) + "/фото.bin")
     check("it is taken away: all files are back", desk.back(i) == nil && whole(), difference(was, files()))
 
     trouble = desk.attempt(i, .both, moved: at(.format) { flip(desk.copied(bad)) })
-    check("a byte has changed on this Mac: the file is named, the copy stays, the others are on the disk", problem(trouble) == .damaged(bad) && desk.kept.count == 1 && some(bad), "\(String(describing: trouble)) \(difference(was, files()))")
+    check("a byte has changed on this Mac: the file is named, the copy stays, the others are on the disk", problem(trouble) == only(bad, .damaged) && desk.kept.count == 1 && some(bad), "\(String(describing: trouble)) \(difference(was, files()))")
     flip(desk.copied(bad))
     let other = "Папка/13.bin"
     try! FileManager.default.moveItem(atPath: desk.copied(other), toPath: folder + "/aside")
     unlink(rootOf(i) + "/" + other)
-    check("a file of the copy cannot be read: it is named, the others are on the disk", desk.back(i) == .damaged(other) && some(other, "Папка"), difference(was, files()))
+    check("a file of the copy cannot be read: it is named, the others are on the disk", desk.back(i) == only(other, .damaged) && some(other, "Папка"), difference(was, files()))
     try! FileManager.default.moveItem(atPath: folder + "/aside", toPath: desk.copied(other))
     unlink(rootOf(i) + "/" + bad)
-    check("both are whole again: all files are back", desk.back(i) == nil && whole(), difference(was, files()))
+    let tag = "com.apple.metadata:_kMDItemUserTags"
+    removexattr(desk.copied("фото.bin"), tag, 0)
+    unlink(rootOf(i) + "/фото.bin")
+    check("a tag of the copy is lost: the file is named", desk.back(i) == only("фото.bin", .damaged) && some("фото.bin", "Папка"), difference(was, files()))
+    setxattr(desk.copied("фото.bin"), tag, "метка 0", 12, 0, 0)
+    check("all are whole again: all files are back", desk.back(i) == nil && whole(), difference(was, files()))
+
+    // The app was killed right before formatting, and the person went on with the disk.
+    let died = desk.die(i, at: .format)
+    for word in ["unmountDisk", "mountDisk"] { run("/usr/sbin/diskutil", word, i.disk.bsd) }  // connected anew, for writing
+    save("a newer text", rootOf(i) + "/Папка/20.bin")
+    let newer = files()
+    check("the disk has been used since: the newer file is named, nothing is written, the copy stays", died && desk.back(i) == .stranger("Папка/20.bin") && files() == newer && desk.kept.count == 1, difference(newer, files()))
+    let lock = Lock(desk.kept[0].folder)
+    check("another copy of the app is at work with the files: nothing is done", lock != nil && desk.kept.isEmpty)
+    lock?.free()
+    let kept = desk.kept[0]
+    let held = Lock(kept.folder)
+    do {
+        try putBack(kept, i.disk, ownTools, true) { _, _ in }
+        check("the return waits for the other copy of the app", false)
+    } catch { check("the return waits for the other copy of the app", problem(error) == .other && access(kept.inside.path, F_OK) == 0) }
+    held?.free()
+
+    // A disk that was taken out in the middle: macOS knows the format and does not connect it for writing.
+    run("/usr/sbin/diskutil", "eraseDisk", "ExFAT", "AGAIN", "MBR", i.disk.bsd)
+    var closed = ownTools
+    closed.diskutil = { arguments, line in try runDiskutil(arguments[0] == "mount" ? ["mount", "readOnly", arguments.last!] : arguments, line) }
+    run("/usr/sbin/diskutil", "unmountDisk", i.disk.bsd)
+    check("macOS connects the disk only for reading: it is said so", desk.back(i, closed) == .closed)
+    closed.diskutil = { arguments, line in
+        if arguments[0] == "mount" { throw Trouble.failed(-69842) }
+        try runDiskutil(arguments, line)
+    }
+    run("/usr/sbin/diskutil", "unmountDisk", i.disk.bsd)
+    let start = Date()
+    check("macOS does not connect it at all: it is said so, and not after a minute", desk.back(i, closed) == .closed && Date().timeIntervalSince(start) < 20, tenths(start))
+    check("macOS connects it again: all files are back", desk.back(i) == nil && whole(), difference(was, files()))
 
     // Two cards in one reader have the same number, and in the root of both there is only this folder.
     let card = Image(folder, "1g")
@@ -107,11 +144,11 @@ func checkReturns(_ folder: String, _ desk: Desk) {
     let another = Image(folder, "1g")
     another.layout("MBR", "ExFAT", "CAMERA", "R")
     mkdir(rootOf(another) + "/DCIM", 0o755)
-    check("another card of the same kind, still empty: nothing is written to it", desk.back(another) == .stranger("DCIM") && Set(told(rootOf(another)).keys) == ["DCIM"], "\(told(rootOf(another)).keys)")
+    check("another card of the same kind, still empty: nothing is written to it", desk.back(another) == .stranger("DCIM/IMG_1.jpg") && Set(told(rootOf(another)).keys) == ["DCIM"], "\(told(rootOf(another)).keys)")
     save("theirs", rootOf(another) + "/DCIM/IMG_1.jpg")
     save("theirs", rootOf(another) + "/DCIM/IMG_2.jpg")
     let theirs = told(rootOf(another))
-    check("another card with photos of the same names: nobody is told to take them away", desk.back(another) == .stranger("DCIM") && told(rootOf(another)) == theirs, "\(told(rootOf(another)).keys)")
+    check("another card with photos of the same names: nobody is told to take them away", desk.back(another) == .stranger("DCIM/IMG_1.jpg") && told(rootOf(another)) == theirs, "\(told(rootOf(another)).keys)")
     let note = desk.kept[0].folder.appending(path: "about.plist")
     let good = try! Data(contentsOf: note)
     try! Data("not a note".utf8).write(to: note)
@@ -130,7 +167,7 @@ func checkReturns(_ folder: String, _ desk: Desk) {
 
     // Rights are kept only from a disk of a Mac to a disk of a Mac.
     let mac = Image(folder, "1g")
-    mac.layout("GPT", "JHFS+", "OLD", "R")
+    mac.layout("GPT", "APFS", "OLD", "R")
     for name in ["closed", "locked"] {
         mkdir(rootOf(mac) + "/" + name, 0o755)
         for n in 1...3 { FileManager.default.createFile(atPath: rootOf(mac) + "/\(name)/\(n).txt", contents: Data("file \(n)".utf8)) }
@@ -146,16 +183,29 @@ func checkReturns(_ folder: String, _ desk: Desk) {
             return "\($0) \(String(s.st_mode & 0o777, radix: 8)) \(s.st_flags & UInt32(UF_IMMUTABLE))"
         }
     }
+    // From before 1970, as scanned photos may have.
+    let old = rootOf(mac) + "/1965.txt"
+    FileManager.default.createFile(atPath: old, contents: Data("old".utf8))
+    let then = [timespec(tv_sec: -150_000_001, tv_nsec: 0), timespec(tv_sec: -150_000_001, tv_nsec: 0)]
+    utimensat(AT_FDCWD, old, then, 0)
+    func date() -> Int {
+        var s = stat()
+        return lstat(rootOf(mac) + "/1965.txt", &s) == 0 ? s.st_mtimespec.tv_sec : 0
+    }
+    check("the date is set", date() == -150_000_001, "\(date())", quiet: true)
     let (before, rights) = (told(rootOf(mac), modes: true), marks())
     trouble = desk.attempt(mac, .mac, moved: at(.format) { ["closed", "locked"].forEach { flip(desk.copied($0 + "/2.txt")) } })
-    check("a damaged file in a closed folder is named", [.damaged("closed/2.txt"), .damaged("locked/2.txt")].contains(problem(trouble)) && marks() == rights, "\(String(describing: trouble)) \(marks())")
+    check("two damaged files in closed folders: both are named", problem(trouble) == .files(["locked/2.txt", "closed/2.txt"].map { Unreturned(path: $0, why: .damaged) }, 2) && marks() == rights, "\(String(describing: trouble)) \(marks())")
     ["closed", "locked"].forEach { flip(desk.copied($0 + "/2.txt")) }
     var why = desk.back(mac)
-    check("it is whole again: it is back in the closed folder, and the rights are the same", why == nil && told(rootOf(mac), modes: true) == before && marks() == rights && desk.isEmpty, "\(String(describing: why)) \(marks()) \(difference(before, told(rootOf(mac), modes: true)))")
+    check("it is whole again: it is back in the closed folder, and the rights are the same", why == nil && told(rootOf(mac), modes: true) == before && marks() == rights && date() == -150_000_001 && desk.isEmpty, "\(String(describing: why)) \(marks()) \(date()) \(difference(before, told(rootOf(mac), modes: true)))")
 
-    trouble = desk.attempt(mac, .mac, moved: at(.back, 1e-12) { lchflags(rootOf(mac) + "/locked", UInt32(UF_IMMUTABLE)) })
-    let there = Set(told(rootOf(mac)).keys)
-    check("macOS does not let some files be written: the first one is named, the others are on the disk", problem(trouble) == .refused("locked/1.txt") && there.contains("closed/3.txt"), "\(String(describing: trouble)) \(there)")
+    trouble = desk.attempt(mac, .mac, moved: at(.back, 0.1) { lchflags(rootOf(mac) + "/locked", UInt32(UF_IMMUTABLE)) })
+    let there = told(rootOf(mac)).filter { !$0.key.hasPrefix(".silidisk-") }
+    check(
+        "macOS does not let some files be written: each is named, the others are on the disk",
+        problem(trouble) == .files((1...3).map { Unreturned(path: "locked/\($0).txt", why: .refused) }, 3) && there.keys.filter { $0.hasPrefix("closed/") }.count == 3 && !there.keys.contains { $0.hasPrefix("locked/") && !$0.hasSuffix("/.silidisk-part") },
+        "\(String(describing: trouble)) \(there.keys)")
     why = desk.back(mac)
     check("tried again: every file is back", why == nil && told(rootOf(mac), modes: true) == before && marks() == rights && desk.isEmpty, "\(String(describing: why)) \(marks())")
 }

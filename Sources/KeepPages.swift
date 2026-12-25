@@ -28,6 +28,10 @@ extension Browser {
         consent = job
         let name = purpose.format.name
         var will = [L("The same files, \(name). \(purpose.title)."), L("The trash of the disk is not carried over.")]
+        // Of a loader for starting a computer, as programs for bootable drives make it, macOS says nothing.
+        if job.place == nil, d.table == .mbr, d.entries > 1 {
+            will.append(L("The disk has a hidden partition, and it will be gone: a computer will not start from this disk any more."))
+        }
         if let place = job.place, d.partitions.contains(where: { $0.start != place }) {
             will[1] += " " + L("The other partitions and their files will not change.")
         }
@@ -129,6 +133,10 @@ extension Browser {
                 title,
                 L("macOS did not let the app read some of the files. Allow Silidisk the removable volumes in System Settings → Privacy & Security → Files & Folders and start again."))
         case .encrypted: refused(title, L("The disk is locked with a password, and in the new format anybody could open it. Copy the files yourself if this is what you want."))
+        case .snapshots:
+            refused(
+                title,
+                L("The disk keeps snapshots, earlier states of the files, as Time Machine and other programs for backups make them. They cannot be carried over."))
         case .badCopy: refused(title, L("The copy on this Mac came out different from the files on the disk. Start again."))
         case .unread: refused(title, L("Some places of the disk cannot be read. Copy what you can to another disk before doing anything else."))
         }
@@ -152,17 +160,21 @@ extension Browser {
             case .name: L("This Mac does not take such a name")
             }
         }
-        let rows = all.map { o in
-            row([firstLine(symbol("exclamationmark.triangle.fill", 15, .systemOrange, width: 24)), column([label(o.path, 13, .medium), text(why(o), 12)], spacing: 1)], .top)
-        }
-        let more = count > all.count ? [text(L("And \(count - all.count) more."))] : []
         show(
             [
                 heading(
                     L("Not all files can be kept"),
-                    L("Nothing on the disk has changed. Remove or rename these files, or copy them to another place, and start again.")), box(rows),
-            ] + more,
+                    L("Nothing on the disk has changed. Remove or rename these files, or copy them to another place, and start again."))
+            ] + rows(all.map { ($0.path, why($0)) }, count),
             right: [primary(button(L("Close")) { [unowned self] in if let d { showDisk(shown ?? d) } else { start() } })])
+    }
+
+    /// Files with the reasons, and how many more there are.
+    private func rows(_ some: [(String, String)], _ count: Int) -> [NSView] {
+        let rows = some.map { path, why in
+            row([firstLine(symbol("exclamationmark.triangle.fill", 15, .systemOrange, width: 24)), column([label(path, 13, .medium), text(why, 12)], spacing: 1)], .top)
+        }
+        return [box(rows)] + (count > some.count ? [text(L("And \(count - some.count) more."))] : [])
     }
 
     // MARK: Files waiting on this Mac
@@ -172,23 +184,24 @@ extension Browser {
         (kept, self.problem) = (k, problem)
         let reveal = button(L("Show in Finder")) { [unowned self] in work.reveal(k.inside) }
         let title = L("The files of “\(k.name)” are on this Mac")
-        let away = L("When you need nothing more from here, throw the folder away in Finder.")
         guard k.isReadable else {
-            let words = L("The note about these files cannot be read, and the app does not know which disk they are from. Copy them from the folder yourself.")
-            return message("tray.full.fill", .systemOrange, title, words + " " + away, [primary(reveal)])
+            return message(
+                "tray.full.fill", .systemOrange, title,
+                L("The note about these files cannot be read, and the app does not know which disk they are from. Copy them from the folder yourself. When you need nothing more from here, throw the folder away in Finder."),
+                [primary(reveal)])
         }
         let homes = k.homes(disks)
+        if case .files(let some, let count) = problem, homes.count == 1 { return showUnreturned(k, homes[0], some, count, reveal) }
         var words = L("The work was interrupted. All files are here, \(k.files) of them, \(bytes(k.bytes)): the copy was checked before the disk was formatted.")
         switch problem {
-        case .changed(let file): words = L("“\(file)” on the disk is not the same as here: somebody has changed it, or the disk is failing. Move it to another place and try again.")
-        case .damaged(let file): words = L("“\(file)” cannot be returned: its copy on this Mac has been damaged since it was checked. The other files are on the disk.") + " " + away
-        case .refused(let file): words = L("macOS does not let the app write “\(file)” to the disk. The other files are there. Take this one from the folder yourself.") + " " + away
-        case .stranger(let file): words = L("There is something else on the disk, “\(file)”. If this is the right disk, move it away and try again.")
+        case .stranger(let file):
+            words = L("The disk has files already, and “\(file)” is not among them or is not the same as here. Nothing has been written to it. If this is another disk, connect the right one. If it is the right one, first copy everything from it to another place: the files there may be newer than here. Then format it and try again.")
+        case .closed: words = L("macOS does not connect the disk for writing. This happens when a disk was taken out in the middle of the work. All files are here, \(k.files) of them.")
         case .noRoom: words = L("The files do not fit on the disk: something else takes the room, or the new format needs more of it. Free up some room and try again.")
-        case .notFormatted, .other, nil: break
+        case .files, .notFormatted, .other, nil: break
         }
         // NTFS is only known to be of no use after an attempt: until the disk is formatted all files may still be on it.
-        let ready = homes.count == 1 && k.place(homes[0])?.format?.purpose != nil && problem != .notFormatted
+        let ready = homes.count == 1 && k.place(homes[0])?.format?.purpose != nil && problem != .notFormatted && problem != .closed
         let way = homes.count == 1 && !ready ? k.room(on: homes[0]) : nil
         let what =
             homes.isEmpty
@@ -197,7 +210,9 @@ extension Browser {
                 ? L("Several connected disks look the same. Leave only the one these files are from.")
                 : ready
                     ? L("The app can return them to this disk. The copy goes away when every file has been checked there.")
-                    : way?.problem ?? L("There is nowhere on the disk to put the files yet. The button below opens the page for that: choose any format but NTFS. After that come back here.")
+                    : way == nil
+                        ? L("There is no place left on the disk for these files. Take them from the folder yourself.")
+                    : way!.problem ?? L("There is nowhere on the disk to put the files yet. The button below opens the page for that: choose any format but NTFS. After that come back here.")
         let act: ActionButton =
             way.map { way in button(way.title) { [unowned self] in showChoice(homes[0], way.target) } }
             ?? button(L("Return to the Disk")) { [unowned self] in showReturn(k, homes[0]) }
@@ -207,6 +222,24 @@ extension Browser {
         message(
             "tray.full.fill", problem == nil ? .controlAccentColor : .systemOrange, title, words + "\n\n" + what, [reveal, primary(act)],
             extra: which.map { [$0] } ?? [])
+    }
+
+    /// Some of them could not go back; whatever the person does now, only the folder on this Mac has them all.
+    private func showUnreturned(_ k: Kept, _ d: Disk, _ some: [Unreturned], _ count: Int, _ reveal: ActionButton) {
+        func why(_ w: Unreturned.Why) -> String {
+            switch w {
+            case .changed: L("On the disk it is not the same as here: somebody has changed it, or the disk is failing. Move it from the disk to another place and try again")
+            case .damaged: L("The copy on this Mac has been damaged since it was checked")
+            case .refused: L("macOS does not let it be written to this disk")
+            }
+        }
+        show(
+            [
+                heading(
+                    L("Not all files are back on “\(d.name)”"),
+                    L("The others are there, and every one of them has been checked. These, \(count) in all, are only in the folder on this Mac: do not throw it away until you have taken them.")),
+            ] + rows(some.map { ($0.path, why($0.why)) }, count),
+            right: [reveal, primary(button(L("Try Again")) { [unowned self] in showReturn(k, d) })])
     }
 
     private func showReturn(_ k: Kept, _ d: Disk) {

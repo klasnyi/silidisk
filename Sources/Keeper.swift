@@ -2,12 +2,18 @@ import Foundation
 
 enum KeepTrouble: Error, Equatable {
     // The disk is as it was.
-    case obstacles([Obstacle], Int), noRoomHere(Int64), noRoomThere(Int64), noPermission, encrypted, unread, badCopy, stopped
+    case obstacles([Obstacle], Int), noRoomHere(Int64), noRoomThere(Int64), noPermission, encrypted, snapshots, unread, badCopy, stopped
     case waiting(Kept, Problem)  // the files are on this Mac
 
-    /// Why they are not back yet, and which file it is about.
-    enum Problem: Error, Equatable { case changed(String), damaged(String), refused(String), stranger(String), notFormatted, noRoom, other }
+    /// Why they are not back yet. `files`: all others are, and have been checked; not more than `listed` are named, the number tells
+    /// of all. `stranger`: the first file that is not on the disk or is not the same. `closed`: macOS does not connect it for writing.
+    enum Problem: Error, Equatable { case files([Unreturned], Int), stranger(String), notFormatted, closed, noRoom, other }
 }
+struct Unreturned: Equatable {
+    enum Why: Error { case changed, damaged, refused }  // on the disk; the copy; macOS does not let it be written
+    var path: String, why: Why
+}
+private let listed = 200  // of files that are named to the person
 
 /// The person has asked to stop.
 final class Stop {
@@ -32,8 +38,9 @@ extension Purpose {
             case .mac, .windows: 4096
             }
         func whole(_ n: Int64) -> Int64 { (n + block - 1) / block * block }
-        // The line about the file in its folder, and a file «._name» with the attributes.
-        return whole(i.kind == .file ? i.size : 1) + 1024 + (i.extra > 0 ? whole(i.extra + 4096) : 0)
+        // The line about the file in its folder, and a file «._name» with the attributes; macOS makes one for every folder, for a while.
+        let extra = i.extra > 0 ? i.extra + 4096 : i.kind == .folder && format.hasDoubles ? 4096 : 0
+        return whole(i.kind == .file ? i.size : 1) + 1024 + whole(extra)
     }
 }
 
@@ -90,7 +97,8 @@ private func performKeeping(
         // On a disk over 2 GB with GPT diskutil puts a hidden partition of 210 MB beside this one (measured 25.12.2026).
         if job.place == nil, purpose.gpt(d.size), d.size > 2 << 30 { size -= 220 << 20 }
         try copy(&kept, p, root, purpose, size, now, said, moved, stop, t)
-        guard let job = job.on(now) else { throw Trouble.changed }
+        // Connected anew by somebody meanwhile, it may have other files by now.
+        guard let job = job.on(now), (try? isReadOnly(root)) == true else { throw Trouble.changed }
         moved(.format, 0)
         try stop.check()
         do { try perform(job, now, said, t, images: images) } catch {
@@ -139,7 +147,10 @@ private func untouched(_ error: Error) -> Error {
 
 /// Nobody writes to the partition while it is copied: it is connected once more, only for reading.
 private func alone(_ d: Disk, _ p: Partition, _ t: Tools, _ images: Bool) throws -> (Disk, String) {
-    if !p.container.isEmpty, try t.encrypted(p.volume) { throw KeepTrouble.encrypted }
+    if !p.container.isEmpty {
+        if try t.encrypted(p.volume) { throw KeepTrouble.encrypted }
+        if try t.snapshots(p.volume) > 0 { throw KeepTrouble.snapshots }
+    }
     do { try t.diskutil(["unmount", p.volume]) { _ in } } catch {
         var only = d
         only.partitions = [p]
@@ -173,7 +184,7 @@ private func copy(
     var troubles = 0
     func no(_ o: Obstacle) {
         troubles += 1
-        if found.count < 200 { found.append(o) }
+        if found.count < listed { found.append(o) }
     }
     var there: Int64 = 0
     var here: Int64 = 0
@@ -298,40 +309,48 @@ private func returned(_ kept: Kept, _ d: Disk, _ t: Tools, _ images: Bool, _ mov
     let to = root + "/"
     let all = max(1, Double(kept.bytes))
     var done: Int64 = 0
-    var problem: KeepTrouble.Problem?  // with one file; the others are returned all the same
+    var why: [String: Unreturned.Why] = [:]  // the others are returned all the same
+    func note(_ i: Item, _ w: Unreturned.Why) { if why.count < listed { why[i.path] = why[i.path] ?? w } }
     let doubles = try hasDoubles(root)
     /// A file «._name» that came from a disk where it was a file like any other: here macOS takes it for the attributes of «name».
     func owned(_ i: Item) -> Bool { doubles && access(double(of: from + i.path), F_OK) == 0 }
-    /// The first file that is not on the disk as it is in the list.
-    func different(in root: String) throws -> String? {
+    /// The files that are not on the disk as they are in the list, and how many there are.
+    func different(in root: String, onlyFirst: Bool = false) throws -> ([String], Int) {
+        struct Enough: Error {}
+        var (some, count) = ([String](), 0)
         done = 0
         moved(.last, 0)
-        var last = ""
         do {
             try List.each(kept.list) { i in
                 if isLoose(i) { return }
-                last = i.path
-                try same(i, root + "/" + i.path, attributes: !owned(i)) {
-                    done += Int64($0)
-                    moved(.last, Double(done) / all)
+                do {
+                    try same(i, root + "/" + i.path, attributes: !owned(i)) {
+                        done += Int64($0)
+                        moved(.last, Double(done) / all)
+                    }
+                } catch is Different {
+                    count += 1
+                    if some.count < listed { some.append(i.path) }
+                    if onlyFirst { throw Enough() }
                 }
             }
-        } catch is Different { return last }
-        return nil
+        } catch is Enough {}
+        return (some, count)
     }
 
     let mark = "/.silidisk-" + kept.folder.lastPathComponent
     if access(root + mark, F_OK) != 0 {
-        if let other = try somebodys(root) {
+        if try hasFiles(root) {
             // Another card in the same reader; or this very disk with all its files, if the app was killed right before formatting.
             // Nothing is written to it.
-            guard try different(in: root) == nil else { throw KeepTrouble.Problem.stranger(other) }
+            if let other = try different(in: root, onlyFirst: true).0.first { throw KeepTrouble.Problem.stranger(other) }
             return root + mark
         }
         guard try !isReadOnly(root) else { throw KeepTrouble.Problem.notFormatted }  // NTFS
         let fd = open(root + mark, O_CREAT | O_WRONLY, 0o600)
         guard fd >= 0 else { throw posix() }
         close(fd)
+        try settle(root)  // taken out in a moment, the disk must not have files without it
     }
     func isDouble(_ i: Item) -> Bool { doubles && i.kind != .folder && (i.path as NSString).lastPathComponent.hasPrefix("._") }
     /// macOS puts «._name» beside a file it has touched, with nothing but a mark of its own in it.
@@ -351,11 +370,11 @@ private func returned(_ kept: Kept, _ d: Disk, _ t: Tools, _ images: Bool, _ mov
                     if i.marks != 0 { lchflags(to + i.path, i.marks) }
                 }
                 tidy(i)
-            } catch let e as KeepTrouble.Problem {
-                problem = problem ?? e
+            } catch let e as Unreturned.Why {
+                note(i, e)
             } catch POSIXError.ENOSPC {
                 throw KeepTrouble.Problem.noRoom
-            } catch let e as POSIXError where !Unread(code: e.code.rawValue).isDisk { problem = problem ?? .refused(i.path) }
+            } catch let e as POSIXError where !Unread(code: e.code.rawValue).isDisk { note(i, .refused) }
         }
     }
     // Anything done inside a folder changes its date.
@@ -366,44 +385,46 @@ private func returned(_ kept: Kept, _ d: Disk, _ t: Tools, _ images: Bool, _ mov
         tidy(i)
     }
     try settle(root)
-    if let problem { throw problem }
 
     // Connected once more, so that the files are read from the disk and not from memory.
     guard let p = kept.place(try verified(d, t, images)) else { throw Trouble.changed }
     try t.diskutil(["unmount", p.volume]) { _ in }
     try t.diskutil(["mount", p.volume]) { _ in }
     let again = try home(of: kept, d, t, images)
-    if let wrong = try different(in: again) { throw KeepTrouble.Problem.changed(wrong) }
+    let (wrong, count) = try different(in: again)
+    guard count == 0 else { throw KeepTrouble.Problem.files(wrong.map { Unreturned(path: $0, why: why[$0] ?? .changed) }, count) }
     return again + mark
 }
 
 /// Finder writes it anew as soon as somebody looks into the folder.
 private func isLoose(_ i: Item) -> Bool { (i.path as NSString).lastPathComponent == ".DS_Store" }
 
-/// A file or a folder in the root that macOS has not put there by itself.
-private func somebodys(_ root: String) throws -> String? {
-    try names(in: root).first { !isService($0) && ![".DS_Store", ".apdisk"].contains($0) && !$0.hasPrefix("._") && !$0.hasPrefix(".com.apple.") }
+/// Something in the root that macOS has not put there by itself.
+private func hasFiles(_ root: String) throws -> Bool {
+    try names(in: root).contains { !isService($0) && ![".DS_Store", ".apdisk"].contains($0) && !$0.hasPrefix("._") && !$0.hasPrefix(".com.apple.") }
 }
 
 /// Where the files belong, connected.
 private func home(of kept: Kept, _ d: Disk, _ t: Tools, _ images: Bool) throws -> String {
-    var formatted = false
+    var tries = 0
     for _ in 0..<50 {
         let now = try verified(d, t, images)
         guard kept.homes([now]).count == 1 else { throw Trouble.changed }
         // macOS needs a moment to look at a disk that has just been connected.
         if let p = kept.place(now), p.format?.purpose != nil {
-            formatted = true
             if let mount = p.mounts.first {
                 // Killed right before formatting, the app has left the disk connected only for reading.
                 guard p.format != .ntfs, try isReadOnly(mount) else { return mount }
-                try t.diskutil(["unmount", p.volume]) { _ in }
+                try? t.diskutil(["unmount", p.volume]) { _ in }
             }
+            // A disk that was taken out in the middle may stay damaged: macOS connects it only for reading or not at all.
+            guard tries < 3 else { throw KeepTrouble.Problem.closed }
+            tries += 1
             try? t.diskutil(["mount", p.volume]) { _ in }
         }
         t.wait()
     }
-    throw formatted ? Trouble.failed(nil) as Error : KeepTrouble.Problem.notFormatted
+    throw KeepTrouble.Problem.notFormatted
 }
 
 private func chmod(_ path: String, _ i: Item) { if i.kind != .link { _ = Darwin.chmod(path, mode_t(i.mode)) } }
@@ -426,7 +447,7 @@ private func put(_ i: Item, _ from: String, _ to: String, over: Bool, attributes
             }
         } catch is Different {}
     }
-    guard whole || !there || over else { throw KeepTrouble.Problem.changed(i.path) }
+    guard whole || !there || over else { throw Unreturned.Why.changed }
     if !whole {
         switch i.kind {
         case .folder: guard mkdir(to, 0o755) == 0 else { throw posix() }
@@ -439,14 +460,14 @@ private func put(_ i: Item, _ from: String, _ to: String, over: Bool, attributes
                 guard size == i.size, sum == i.sum else { throw Unread() }
             } catch {
                 unlink(part)
-                throw error is Unread ? KeepTrouble.Problem.damaged(i.path) : error
+                throw error is Unread ? Unreturned.Why.damaged : error
             }
             guard rename(part, to) == 0 else { throw posix() }
             unlink(double(of: part))
         }
     }
     if attributes, try sum(Silidisk.attributes(of: to)) != i.attributes {
-        guard let extra = try? Silidisk.attributes(of: from), sum(extra) == i.attributes else { throw KeepTrouble.Problem.damaged(i.path) }
+        guard let extra = try? Silidisk.attributes(of: from), sum(extra) == i.attributes else { throw Unreturned.Why.damaged }
         try setAttributes(extra, on: to)
     }
 }

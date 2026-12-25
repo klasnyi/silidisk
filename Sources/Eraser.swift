@@ -82,6 +82,7 @@ struct Tools {
         return Int64(fs.f_bavail) * Int64(fs.f_bsize)
     }
     var encrypted: (String) throws -> Bool = isEncrypted
+    var snapshots: (String) throws -> Int = countSnapshots
 }
 
 /// The whole disk. Called only from `perform`.

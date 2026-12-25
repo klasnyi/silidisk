@@ -10,6 +10,7 @@ Free and open source under the [MIT license](LICENSE), a 3 MB download.
 - **Shows every disk**: model, size, partitions, formats, space used. The disk of the Mac itself is there under a lock: the app cannot eject or erase it.
 - **Formats a disk by its purpose**: for Windows and Mac (exFAT), for a TV or a car stereo (FAT32), only for Mac (APFS), only for Windows (NTFS). The right partition table, MBR or GPT, is chosen for you.
 - **Changes partitions one by one**: creates them in free space, deletes, renames, gives another format. The files on the other partitions stay. To divide a flash drive in two, copy its files away, delete its only partition and create two in its place.
+- **Changes the format and keeps the files**: from NTFS, exFAT, FAT32, APFS or Mac OS Extended to exFAT, FAT32 or APFS, a whole disk or one partition. How it is done is described below.
 - **Creates NTFS**, which macOS cannot do. Windows has checked such disks with `chkdsk` and found nothing to correct.
 - **Ejects a disk, or says what stops it**, with the name and the icon of the app. It also finds apps that keep a file only in memory, as Preview does with a picture.
 - **Is honest before erasing**: “now” and “after” side by side, the serial number, and a tick you have to put yourself. A format it does not know is called unknown, not empty.
@@ -20,11 +21,24 @@ A partition is closed first, and if an app has files open on it, nothing happens
 ## What it cannot do yet
 
 - **Write files to NTFS.** For now files on such a disk can be opened and copied, as macOS allows without the app. Writing from Finder is planned.
-- Change the size of a partition with files on it, or keep the files while the format changes.
+- Change the size of a partition with files on it.
+- Keep the files when the new format is NTFS.
 - Format one partition for a Mac on a disk with the old partition table, MBR: macOS loses such a partition. The whole disk can be formatted for a Mac.
 - Create a partition before the first one on a disk with GPT, or change single partitions where Windows has made logical ones.
 - NTFS on disks with 4096-byte sectors, FAT32 larger than 2 TB, names other than Latin in FAT32.
 - Open disks locked with a password.
+
+## How the files are kept
+
+1. The disk is connected only for reading, and the app goes through every file. If even one of them cannot be carried over, the disk stays as it is, and you get the list with the reasons: a file larger than 4 GB for FAT32, two names that would become one, a file Windows has encrypted.
+2. The files are copied to your Mac together with tags, dates and rights, and the copy is read back from the disk of the Mac and compared. The Mac needs enough free space for all of them.
+3. Only then the disk is formatted. Until this moment you can stop, and nothing on the disk will have changed.
+4. The files are returned, the disk is connected anew, and every file is read from it and compared once more. The copy on the Mac is deleted after that and not before.
+
+If the disk is taken out, the app is closed or formatting fails, the files wait on the Mac, in `~/Library/Application Support/Silidisk`. Open the app, connect the disk, and it will return them. It does not write to another disk that only looks the same.
+
+macOS shows some files on NTFS wrong and says nothing: programs packed by Windows come out as zeros, links as empty files. So the app reads the list of files on such a disk by itself, and for that macOS asks for a password.
+The trash of the disk, permissions of single users (ACL) and the time when a file was last opened are not carried over.
 
 ## Install
 
@@ -34,11 +48,11 @@ A partition is closed first, and if an app has files open on it, nothing happens
 
 macOS asks for the password of an administrator for NTFS and for partitions on a disk with the old partition table, MBR, when it has free space. The window is its own, the app does not see the password. Before that the app says why.
 
-To remove Silidisk, move it to the Trash. It keeps no settings.
+To remove Silidisk, move it to the Trash. It keeps no settings. If files of a disk are still waiting on this Mac, return them first.
 
 ## Before you format
 
-**Copy the files you need to another place first.** Erased files cannot be recovered, and this is a new program.
+**Copy the files you need to another place first**, even if the app is going to keep them. Erased files cannot be recovered, and this is a new program.
 
 It needs an Apple Silicon Mac with macOS 26 or later. So far it has been run only on a 14-inch MacBook Pro with M5 Max and macOS 27.3, with one USB flash drive and with disk images. Memory cards and Thunderbolt disks have not been tried. On macOS 26 the checks pass, with disk images on a virtual Mac, and the app opens; the password has not been tried there.
 If something is wrong on your Mac, please open an issue with the version of macOS and the model of the disk.
@@ -65,16 +79,18 @@ It downloads the NTFS engine, builds it and puts the app into `build/Silidisk.ap
 |---|---|
 | `Sources/Eraser.swift` | erasing a whole disk, the conditions for touching any disk, NTFS |
 | `Sources/Job.swift`, `Changer.swift` | what the person asks for, how the disk will look afterwards, and how it is done with one partition |
+| `Sources/Keeper.swift`, `Files.swift`, `Kept.swift` | another format with the files kept: the order of the work, one file with everything that belongs to it, the copy on this Mac |
 | `Sources/Table.swift` | a new line in the old partition table, MBR, which macOS cannot add |
 | `Sources/Reader.swift` | the disks as they are at this moment, and the events of the system |
 | `Sources/System.swift` | `diskutil`, ejecting, the password window, who keeps a disk busy |
 | `Sources/Disk.swift` | formats, purposes, rules for names |
-| `Sources/Browser.swift`, `Pages.swift`, `Layout.swift`, `Sidebar.swift`, `Views.swift` | the window |
+| `Sources/Browser.swift`, `Pages.swift`, `KeepPages.swift`, `Layout.swift`, `Sidebar.swift`, `Views.swift` | the window |
 | `Checks/` | everything below |
 
 `./build.sh check` tries every condition of erasing on invented disks, then really erases disk images of its own, pulling some of them out in the middle; macOS is the judge.
-Partitions are checked the same way, and [Windows](https://github.com/klasnyi/silidisk/tree/windows-check) opens the disks they are on: formats, files, `chkdsk`.
-`./build.sh guards` takes 72 protections out of a copy of the code, one at a time, and makes sure the checks notice each.
+Partitions are checked the same way, and Windows opens the disks they are on: formats, files, `chkdsk`.
+Keeping the files is checked on disks made by macOS and by Windows: the app is killed at every step, the disk is pulled out, formatting fails, bytes of the copy are changed, and all files have to be there in the end or be named.
+`./build.sh guards` takes 144 protections out of a copy of the code, one at a time, and makes sure the checks notice each.
 
 ## Thanks
 
