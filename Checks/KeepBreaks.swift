@@ -39,9 +39,9 @@ func checkBreaks(_ folder: String, _ desk: Desk) {
     check("there is nowhere to return them yet: it is said so", desk.back(i) == .notFormatted && desk.kept.count == 1)
     try! performInChecks(.erase(.windows, "NTFS"), i.disk, tools: ownTools, images: true)
     check("formatted by hand to NTFS: there is still nowhere", i.disk.partitions[0].format == .ntfs && desk.back(i) == .notFormatted && desk.kept.count == 1)
-    run("/usr/sbin/diskutil", "partitionDisk", i.disk.bsd, "2", "MBR", "ExFAT", "SMALL", "6m", "free", "none", "R")
+    i.byHand("MBR", "ExFAT", "SMALL", "6m", "free", "none", "R")
     check("formatted by hand, but too small: it is said that there is no room", desk.back(i) == .noRoom && desk.kept.count == 1, "\(i.disk.partitions)")
-    run("/usr/sbin/diskutil", "eraseDisk", "ExFAT", "AGAIN", "MBR", i.disk.bsd)
+    i.byHand("MBR", "ExFAT", "AGAIN", "R")
     why = desk.back(i)
     check("formatted by hand: every file is back", why == nil && told(rootOf(i)) == was && desk.isEmpty, "\(String(describing: why)) \(difference(was, told(rootOf(i))))")
 
@@ -121,7 +121,7 @@ func checkReturns(_ folder: String, _ desk: Desk) {
     held?.free()
 
     // A disk that was taken out in the middle: macOS knows the format and does not connect it for writing.
-    run("/usr/sbin/diskutil", "eraseDisk", "ExFAT", "AGAIN", "MBR", i.disk.bsd)
+    i.byHand("MBR", "ExFAT", "AGAIN", "R")
     var closed = ownTools
     closed.diskutil = { arguments, line in try runDiskutil(arguments[0] == "mount" ? ["mount", "readOnly", arguments.last!] : arguments, line) }
     run("/usr/sbin/diskutil", "unmountDisk", i.disk.bsd)
@@ -130,7 +130,7 @@ func checkReturns(_ folder: String, _ desk: Desk) {
     run("/usr/sbin/diskutil", "mountDisk", i.disk.bsd)
     save("new", rootOf(i) + "/new.txt")
     check("the same with files that are not from here: they are spoken of first", { if case .stranger = desk.back(i, closed) { true } else { false } }() && rootOf(i) != "/nowhere")
-    run("/usr/sbin/diskutil", "eraseDisk", "ExFAT", "AGAIN", "MBR", i.disk.bsd)
+    i.byHand("MBR", "ExFAT", "AGAIN", "R")
     closed.diskutil = { arguments, line in
         if arguments[0] == "mount" { throw Trouble.failed(-69842) }
         try runDiskutil(arguments, line)
@@ -313,13 +313,13 @@ func checkOnePartition(_ folder: String, _ desk: Desk) {
     run("/usr/sbin/diskutil", "mountDisk", i.bsd)
     let way = desk.kept.first?.room(on: i.disk)
     check("the partition is not recognised any more: it is the one to be formatted, and not the whole disk", problem(trouble) == .other && mine().format == nil && way?.target == .partition(mine()), "\(String(describing: trouble)) \(String(describing: way))")
-    run("/usr/sbin/diskutil", "eraseVolume", "ExFAT", "AGAIN", mine().bsd)
+    _ = (1...3).contains { _ in run("/usr/sbin/diskutil", "eraseVolume", "ExFAT", "AGAIN", mine().bsd).code == 0 }
     why = desk.back(i)
     check("formatted once more: every file is back", why == nil && whole(), "\(String(describing: why)) \(difference())")
     desk.clear()
 
     // A large card as cameras format it: the partition begins far from the start, and macOS does not say whether something is hidden there.
-    run("/usr/sbin/diskutil", "partitionDisk", i.disk.bsd, "MBR", "ExFAT", "FIRST", "40m", "ExFAT", "CARD", "R")
+    i.byHand("MBR", "ExFAT", "FIRST", "40m", "ExFAT", "CARD", "R")
     run("/usr/sbin/diskutil", "eraseVolume", "free", "free", i.disk.partitions[0].bsd)
     save("photo", rootOf(i) + "/IMG_1.jpg")
     let card = told(rootOf(i))

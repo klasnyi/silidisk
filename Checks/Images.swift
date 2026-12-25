@@ -82,8 +82,9 @@ final class Image {
     func layout(_ arguments: String...) { layout(arguments) }
     /// With six images at work at the same time diskutil itself fails now and then with -69832, 5 times of 76. It gets another try
     /// only on a new image: after the app has worked on one, a failure may be the fault of the app.
-    func layout(_ arguments: [String]) {
-        let done = (1...(disk.table == .none ? 3 : 1)).contains { _ in
+    /// Or where a person would have formatted the disk by hand: `again`.
+    func layout(_ arguments: [String], again: Bool = false) {
+        let done = (1...(again || disk.table == .none ? 3 : 1)).contains { _ in
             let p = Process()
             p.executableURL = URL(fileURLWithPath: "/usr/sbin/diskutil")
             p.arguments = ["partitionDisk", disk.bsd] + arguments
@@ -94,6 +95,7 @@ final class Image {
         }
         precondition(done, "layout")
     }
+    func byHand(_ arguments: String...) { layout(arguments, again: true) }
     deinit {
         detach(force: true)
         try? FileManager.default.removeItem(atPath: file)

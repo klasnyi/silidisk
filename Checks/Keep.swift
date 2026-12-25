@@ -58,7 +58,7 @@ private func checkStay(_ folder: String, _ desk: Desk) {
         desk.clear()
         guard purpose == .mac else { continue }
         // It would be found only after formatting that APFS itself needs more than on a large disk.
-        i.layout("MBR", from, "FULL", "R")
+        i.byHand("MBR", from, "FULL", "R")
         close(open(file, O_CREAT | O_WRONLY, 0o644))
         check("room for a file a little larger", truncate(file, size - size / 50 - 100_000) == 0, quiet: true)
         let more = desk.attempt(i, purpose)

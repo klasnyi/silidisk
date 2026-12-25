@@ -21,7 +21,7 @@ struct Obstacle: Equatable {
 private let service: Set = [
     ".spotlight-v100", ".fseventsd", ".trashes", ".temporaryitems", ".documentrevisions-v100", "system volume information", "$recycle.bin",
 ]
-func isService(_ name: String) -> Bool { service.contains((name.hasPrefix("._") ? String(name.dropFirst(2)) : name).lowercased()) }
+func isService(_ name: String) -> Bool { service.contains(name.lowercased()) }
 /// What macOS puts on every file, and on those that somebody has opened.
 private let own: Set = ["com.apple.provenance", "com.apple.macl", "com.apple.lastuseddate#PS"]
 private let fromInternet = "Zone.Identifier"  // tells it to Windows
