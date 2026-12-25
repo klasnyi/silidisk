@@ -26,8 +26,14 @@ func makeDisks(in folder: String) {
             ])
         }
         list.append(["name": name, "table": table, "volumes": volumes, "free": i.disk.gaps.map(\.size)])
-        i.detach()
-        check("\(name): the raw disk", run("/usr/bin/hdiutil", "convert", i.file, "-quiet", "-format", "UDTO", "-o", "\(folder)/\(name)").code == 0)
+        // Somebody else may be reading the new files right now, Spotlight for one.
+        let free = (0..<20).contains { _ in
+            i.detach()
+            return i.connected == nil || sleep(1) != 0
+        }
+        check(
+            "\(name): the raw disk",
+            free && run("/usr/bin/hdiutil", "convert", i.file, "-quiet", "-format", "UDTO", "-o", "\(folder)/\(name)").code == 0, "disconnected: \(free)")
     }
     disk("mbr", "MBR", ["ExFAT", "ONE", "700m", "MS-DOS FAT32", "TWO", "700m", "ExFAT", "THREE", "R"]) { i, act, p in
         act(.delete(p("TWO")))
