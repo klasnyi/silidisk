@@ -52,6 +52,7 @@ def make(name, hard):
         put('Имена\\' + 'я' * 251 + '.txt', b'long', 'unreadable')
         deep = 'Глубоко\\' + '\\'.join(f'папка с длинным именем {i}' for i in range(45)) + '\\дно.txt'
         put(deep, b'deep'); items.pop(deep.replace('\\', '/'))  # a folder above it stands in the way first
+        put('Потоки\\длинный.txt', b'main', 'attributes', {'s' * 200: b'macOS does not show this one'})
         put('Признаки\\системный.txt', b's', 'special'); run('attrib', '+s', V + 'Признаки\\системный.txt')
         for kind, link, to in (([], 'символьная', 'Ссылки\\цель.txt'), (['/d'], 'символьная-папка', 'Обычные'),
                                (['/j'], 'соединение', 'Обычные'), ([], 'в никуда', 'нет такого')):

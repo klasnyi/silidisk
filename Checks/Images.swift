@@ -44,7 +44,7 @@ final class Image {
     }
     func attach(_ options: [String]) {
         // Right after it was pulled out macOS may still be busy with it.
-        for _ in 0..<15 {
+        for _ in 0..<40 {
             let p = Process()
             let pipe = Pipe()
             p.executableURL = URL(fileURLWithPath: "/usr/bin/hdiutil")

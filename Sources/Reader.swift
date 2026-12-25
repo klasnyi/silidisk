@@ -125,7 +125,9 @@ func readDisks() -> [Disk] {
             let main = volumes.filter { !serviceRoles.contains($0.role) }
             let apfs = p.content == "Apple_APFS" || p.content == "7C3457EF-0000-11AA-AA11-00306543ECAC"
             let container = apfs ? all.first { $0.above.contains(p.id) && $0.yes(kDADiskDescriptionMediaWholeKey) == true } : nil
-            return partition(p, main.isEmpty ? volumes : main, container?.bsd ?? "", volumes.compactMap(\.mount))
+            var new = partition(p, main.isEmpty ? volumes : main, container?.bsd ?? "", volumes.compactMap(\.mount))
+            new.everything = all.filter { ($0.id == p.id || $0.above.contains(p.id)) && $0.kind != nil && !$0.snapshot }.count
+            return new
         }
         let model = whole.text(kDADiskDescriptionDeviceModelKey)
         let vendor = whole.text(kDADiskDescriptionDeviceVendorKey)

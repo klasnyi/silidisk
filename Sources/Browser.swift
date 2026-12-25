@@ -117,7 +117,7 @@ final class Browser: NSSplitViewController {
                 return showConsent(now, job)
             }
             shown = now
-        case .kept: if let kept { return showKept(kept) }
+        case .kept: if let kept { return showKept(kept) }  // what was wrong is told once
         case .work: break
         }
         sidebar.update(disks, waiting, selected: now)

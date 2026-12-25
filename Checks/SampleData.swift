@@ -49,7 +49,7 @@ var fromWindows: Disk {
     d.partitions[0].mounted = ["/Volumes/sample"]
     return d
 }
-let left = Kept(serial: sampleDisks[0].serial, size: sampleDisks[0].size, start: nil, name: movies, files: 1204, bytes: 12_400_000_000, safe: true)
+let left = Kept(serial: sampleDisks[0].serial, size: sampleDisks[0].size, start: nil, name: movies, files: 1204, bytes: 12_400_000_000)
 /// The only partition has been deleted.
 var divided: Disk {
     var d = sampleDisks[0]

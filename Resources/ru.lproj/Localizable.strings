@@ -230,7 +230,6 @@
 "Show in Finder" = "Показать в Finder";
 "Some places of the disk cannot be read. Copy what you can to another disk before doing anything else." = "Часть диска не читается. Прежде всего скопируйте с него на другой диск всё, что получится.";
 "Stop" = "Остановить";
-"The app can return them to the disk. The copy goes away when every file has been checked there." = "Программа может вернуть их на диск. Копия удалится, когда каждый файл будет сверен там.";
 "The app copies them to this Mac, checks the copy, formats the disk, returns them and checks every file once more." = "Программа скопирует их на этот Mac, сверит копию, отформатирует диск, вернёт файлы и сверит каждый ещё раз.";
 "The disk is locked with a password, and in the new format anybody could open it. Copy the files yourself if this is what you want." = "Диск закрыт паролем, а в новом формате его откроет кто угодно. Если это вас устраивает, скопируйте файлы сами.";
 "The files cannot be kept yet when the new format is NTFS." = "Для NTFS сохранять файлы программа пока не умеет.";
@@ -248,3 +247,11 @@
 "macOS does not show this file" = "macOS не показывает этот файл";
 "wait for the disk" = "ждут диск";
 "The copy on this Mac came out different from the files on the disk. Start again." = "Копия на этом Mac не совпала с файлами на диске. Начните снова.";
+"FAT32 cannot take so many files in one folder" = "FAT32 не вмещает столько файлов в одной папке";
+"It has tags or other additions that cannot be carried over" = "У него метки или другие дополнения, которые не перенести";
+"“%@” on the disk is not the same as here: somebody has changed it, or the disk is failing. Remove it from the disk and try again." = "«%@» на диске не такой, как здесь: его кто-то изменил или диск сбоит. Удалите его с диска и попробуйте снова.";
+"“%@” cannot be returned: its copy on this Mac has been damaged since it was checked. The other files are on the disk." = "«%@» вернуть нельзя: копия на этом Mac повредилась после сверки. Остальные файлы на диске.";
+"There is something else on the disk, “%@”. If this is the right disk, move it away and try again." = "На диске есть что-то ещё: «%@». Если это тот самый диск, уберите лишнее и попробуйте снова.";
+"Several connected disks look the same. Leave only the one these files are from." = "Подключено несколько одинаковых дисков. Оставьте только тот, с которого эти файлы.";
+"The app can return them to this disk. The copy goes away when every file has been checked there." = "Программа может вернуть их на этот диск. Копия удалится, когда каждый файл будет сверен там.";
+"The disk has to be formatted first: there is nowhere to put the files yet. After that come back to this page." = "Сначала диск нужно отформатировать: пока файлы класть некуда. Потом вернитесь на эту страницу.";

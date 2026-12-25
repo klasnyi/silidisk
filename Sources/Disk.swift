@@ -61,6 +61,7 @@ struct Partition: Equatable {
     var id: UInt64 = 0  // of the record in IOKit
     var bsd = "", container = "", volumes: [String] = [], mounts: [String] = []  // container: the disk APFS makes for its volumes
     var mounted: [String] = []  // together with the volumes that are not shown, as those with the data of macOS
+    var everything = 1  // how many volumes there are, connected or not, shown or not
     var name: String { label.isEmpty ? L("Untitled") : label }
 }
 

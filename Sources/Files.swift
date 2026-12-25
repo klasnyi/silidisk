@@ -7,20 +7,21 @@ struct Item: Equatable {
     var kind: Kind, path: String, size: Int64 = 0
     var sum = ""  // SHA-256 of the content; for a link where it leads
     var attributes = ""  // SHA-256 of the names and the values, empty if there are none
-    var changed: Int64 = 0, made: Int64 = 0, marks: UInt32 = 0  // the dates in nanoseconds
+    var changed: Int64 = 0, made: Int64 = 0, marks: UInt32 = 0, mode: UInt32 = 0  // the dates in nanoseconds
+    var extra: Int64 = 0  // how much the attributes take; not kept in the list
 }
 
 /// Why a file cannot be carried over.
 struct Obstacle: Equatable {
-    enum Why { case packed, link, encrypted, unreadable, unseen, special, sameName, tooLarge, tooDeep }
+    enum Why { case packed, link, encrypted, unreadable, unseen, special, sameName, tooLarge, tooDeep, tooMany, attributes }
     var path: String, why: Why
 }
 
 /// What macOS and Windows make on every disk for themselves, and the trash.
 private let service: Set = [
     ".spotlight-v100", ".fseventsd", ".trashes", ".temporaryitems", ".documentrevisions-v100", "system volume information", "$recycle.bin",
-    "recycler",
 ]
+func isService(_ name: String) -> Bool { service.contains(name.lowercased()) }
 /// macOS puts the first one on every file, the second one tells Windows that a file is from the internet.
 private let foreign: Set = ["com.apple.provenance", "Zone.Identifier"]
 private let marksKept = UInt32(UF_HIDDEN | UF_IMMUTABLE)
@@ -30,10 +31,12 @@ private let block = 1 << 20
 func sameName(_ n: String) -> String { n.precomposedStringWithCanonicalMapping.uppercased().lowercased() }
 
 private func failed(_ code: Int32 = errno) -> POSIXError { POSIXError(POSIXErrorCode(rawValue: code) ?? .EIO) }
+/// A file could not be read, as against a failure to write.
+struct Unread: Error { var code = errno }
 
-private func names(in folder: String) throws -> [String] {
+func names(in folder: String) throws -> [String] {
     // FileManager leaves some names out and says nothing.
-    guard let d = opendir(folder) else { throw failed() }
+    guard let d = opendir(folder) else { throw Unread() }
     defer { closedir(d) }
     var all: [String] = []
     errno = 0
@@ -42,94 +45,131 @@ private func names(in folder: String) throws -> [String] {
         if n != ".", n != ".." { all.append(n) }
         errno = 0
     }
-    guard errno == 0 else { throw failed() }
+    guard errno == 0 else { throw Unread() }
     return all
 }
 
-/// Everything on the disk, folders before what is in them. Only one folder at a time is in memory. `each` gets what can be read, `no`
-/// what stands in the way. `look`: NTFS past macOS, which shows some files wrong without a word (seen 25.12.2026).
+/// Everything on the disk, a folder before what is in it. Of all files only the names of one folder are in memory. `each` gets what can
+/// be read, `no` what stands in the way. `look`: NTFS past macOS, which shows some files wrong without a word (seen 25.12.2026).
 /// `room`: how long the path of the copy is.
 func walk(_ root: String, _ look: Look?, for new: Purpose, room: Int, each: (Item, String) throws -> Void, no: (Obstacle) throws -> Void) throws {
     let doubles = try hasDoubles(root)
-    func folder(_ path: String, _ record: UInt64) throws {
-        let at = path.isEmpty ? root : root + "/" + path
-        var inside = try names(in: at).filter { !(path.isEmpty && service.contains($0.lowercased())) }
-        let all = Set(inside)
-        func isDouble(_ n: String) -> Bool { n.hasPrefix("._") && all.contains(String(n.dropFirst(2))) }
-        if doubles { inside.removeAll(where: isDouble) }
-        func inner(_ n: String) -> String { path.isEmpty ? n : path + "/" + n }
-        var known: [String: Look.Found] = [:]
-        var there: [String]?
-        if let look {
-            let mine = try look.list(record).filter { !(path.isEmpty && service.contains($0.name.lowercased())) }
-            for f in mine { known[f.name.precomposedStringWithCanonicalMapping] = f }
-            let seen = Set(inside.map(\.precomposedStringWithCanonicalMapping))
-            for f in mine where !seen.contains(f.name.precomposedStringWithCanonicalMapping) { try no(Obstacle(path: inner(f.name), why: .unseen)) }
-            there = mine.map(\.name)
-        }
-        // Of two files with one name macOS may show the first one twice.
-        var count: [String: Int] = [:]
-        for n in there ?? inside { count[sameName(n), default: 0] += 1 }
-        for n in Set(inside).sorted() {
-            let own = inner(n)
-            let full = root + "/" + own
-            if count[sameName(n), default: 0] > 1 {
-                try no(Obstacle(path: own, why: .sameName))
-                continue
+    var left: [(String, UInt64)] = [("", 0)]
+    while let (path, record) = left.popLast() {
+        try autoreleasepool {
+            let at = path.isEmpty ? root : root + "/" + path
+            func inner(_ n: String) -> String { path.isEmpty ? n : path + "/" + n }
+            var inside: [String]
+            do { inside = try names(in: at) } catch let e as Unread where !path.isEmpty && !e.isDisk {
+                return try no(Obstacle(path: path, why: .unreadable))
             }
-            let f = known[n.precomposedStringWithCanonicalMapping]
-            if look != nil {
-                guard let f else {
-                    try no(Obstacle(path: own, why: .unseen))
+            // «._name» beside «name»: on such a disk these are its attributes, if macOS itself has written them.
+            let pairs = Set(inside.filter { $0.hasPrefix("._") }).intersection(inside.map { "._" + $0 })
+            inside.removeAll { path.isEmpty && isService($0) || doubles && pairs.contains($0) && isAttributes(at + "/" + $0) }
+            var known: [String: Look.Found] = [:]
+            var count: [String: Int] = [:]
+            if let look {
+                let mine = try look.list(record).filter { !(path.isEmpty && isService($0.name)) }
+                let seen = Set(inside.map(\.precomposedStringWithCanonicalMapping))
+                for f in mine {
+                    let name = f.name.precomposedStringWithCanonicalMapping
+                    known[name] = f
+                    count[sameName(name), default: 0] += 1
+                    if !seen.contains(name) { try no(Obstacle(path: inner(f.name), why: .unseen)) }
+                }
+            } else {
+                for n in inside { count[sameName(n), default: 0] += 1 }
+            }
+            var lines = 0  // what the folder will take in FAT32
+            // Of two files with one name macOS may show the first one twice.
+            for n in Set(inside).sorted() {
+                let own = inner(n)
+                let f = known[n.precomposedStringWithCanonicalMapping]
+                let twice: Obstacle.Why? = count[sameName(n), default: 0] > 1 ? .sameName : nil
+                if let why = look != nil && f == nil ? .unseen : f.flatMap(obstacle) ?? twice {
+                    try no(Obstacle(path: own, why: why))
                     continue
                 }
-                if f.kind & 4 != 0 || f.kind & 2 != 0 {
-                    try no(Obstacle(path: own, why: f.kind & 4 != 0 ? .encrypted : f.size > 0 ? .packed : .link))
+                guard max(root.utf8.count, room) + 1 + own.utf8.count < Int(PATH_MAX) else {
+                    try no(Obstacle(path: own, why: .tooDeep))
                     continue
                 }
-            }
-            if max(root.utf8.count, room) + 1 + own.utf8.count >= Int(PATH_MAX) {
-                try no(Obstacle(path: own, why: .tooDeep))
-                continue
-            }
-            var s = stat()
-            guard lstat(full, &s) == 0 else {
-                if errno == EIO || errno == ENXIO { throw failed() }
-                try no(Obstacle(path: own, why: .unreadable))
-                continue
-            }
-            var item = Item(
-                kind: .file, path: own, changed: Int64(s.st_mtimespec.tv_sec) * 1_000_000_000 + Int64(s.st_mtimespec.tv_nsec),
-                made: Int64(s.st_birthtimespec.tv_sec) * 1_000_000_000 + Int64(s.st_birthtimespec.tv_nsec), marks: s.st_flags & marksKept)
-            switch s.st_mode & S_IFMT {
-            case S_IFDIR:
-                item.kind = .folder
-                if let f, f.kind & 1 == 0 { try no(Obstacle(path: own, why: .unreadable)) } else {
-                    try each(item, full)
-                    do { try folder(own, f?.record ?? 0) } catch let e as POSIXError where e.code == .EACCES || e.code == .EPERM {
-                        try no(Obstacle(path: own, why: .unreadable))
+                let full = root + "/" + own
+                let item: Item
+                do {
+                    item = try Item(own, full)
+                    if let why = try obstacle(item, n, full, f, for: new, pair: pairs.contains(n) ? at + "/" + n.dropFirst(2) : nil) {
+                        try no(Obstacle(path: own, why: why))
+                        continue
                     }
-                }
-            case S_IFREG:
-                item.size = Int64(s.st_size)
-                if let f, f.size != item.size || f.kind & 1 != 0 {
+                } catch let e as Unread where !e.isDisk {
                     try no(Obstacle(path: own, why: .unreadable))
-                } else if new == .tv, item.size >= 4 << 30 {
-                    try no(Obstacle(path: own, why: .tooLarge))
-                } else if new.format.hasDoubles, isDouble(n), try !attributes(of: (at as NSString).appendingPathComponent(String(n.dropFirst(2)))).isEmpty {
-                    // Both would lie in one file there.
-                    try no(Obstacle(path: own, why: .sameName))
-                } else {
-                    try each(item, full)
+                    continue
                 }
-            case S_IFLNK:
-                item.kind = .link
+                lines += (1 + (n.utf16.count + 12) / 13) * (item.extra > 0 ? 2 : 1)
                 try each(item, full)
-            default: try no(Obstacle(path: own, why: .special))
+                if item.kind == .folder { left.append((own, f?.record ?? 0)) }
             }
+            // The limit is 65,536; macOS needs a few for a while.
+            if new == .tv, lines > 65_000 { try no(Obstacle(path: path.isEmpty ? "/" : path, why: .tooMany)) }
         }
     }
-    try folder("", 0)
+}
+
+extension Unread {
+    /// The disk itself fails or is gone, not one file.
+    var isDisk: Bool { [EIO, ENXIO, ENODEV].contains(code) }
+}
+
+/// What the engine says of a file on NTFS.
+private func obstacle(_ f: Look.Found) -> Obstacle.Why? {
+    f.kind & 4 != 0 ? .encrypted : f.kind & 2 != 0 ? (f.size > 0 ? .packed : .link) : nil
+}
+
+/// `pair`: the file whose attributes would lie in this one.
+private func obstacle(_ i: Item, _ name: String, _ full: String, _ f: Look.Found?, for new: Purpose, pair: String?) throws -> Obstacle.Why? {
+    guard i.mode & special == 0 else { return .special }
+    if let f, (f.kind & 1 != 0) != (i.kind == .folder) || i.kind == .file && f.size != i.size { return .unreadable }
+    if new == .tv, i.size >= 4 << 30 { return .tooLarge }
+    let extra = try attributeNames(of: full)
+    // macOS does not show streams whose names are too long for it.
+    if let f, f.streams > extra.count { return .attributes }
+    if new.format.hasDoubles {
+        if !extra.isEmpty, name.hasPrefix("._") || name.utf16.count > 253 { return .attributes }
+        // Both would lie in one file; and a folder with such a name macOS throws away when «name» is renamed (seen 25.12.2026).
+        if let pair, try i.kind == .folder || !attributeNames(of: pair).isEmpty { return .sameName }
+    }
+    return i.extra > 64 << 20 ? .attributes : nil  // they are taken into memory whole
+}
+
+private let special: UInt32 = 1 << 31  // neither a file nor a folder nor a link
+
+extension Item {
+    fileprivate init(_ own: String, _ full: String) throws {
+        var s = stat()
+        guard lstat(full, &s) == 0 else { throw Unread() }
+        self.init(
+            kind: .file, path: own, changed: Int64(s.st_mtimespec.tv_sec) * 1_000_000_000 + Int64(s.st_mtimespec.tv_nsec),
+            made: Int64(s.st_birthtimespec.tv_sec) * 1_000_000_000 + Int64(s.st_birthtimespec.tv_nsec), marks: s.st_flags & marksKept,
+            mode: UInt32(s.st_mode & 0o777))
+        switch s.st_mode & S_IFMT {
+        case S_IFDIR: kind = .folder
+        case S_IFLNK: kind = .link
+        case S_IFREG: size = Int64(s.st_size)
+        default:
+            mode |= special
+            return
+        }
+        for name in try attributeNames(of: full) {
+            let n = getxattr(full, name, nil, 0, 0, XATTR_NOFOLLOW)
+            // macOS shows a stream with a long name and does not let it be read.
+            guard n >= 0 else {
+                extra = .max
+                return
+            }
+            extra += Int64(n + name.utf8.count)
+        }
+    }
 }
 
 extension Format {
@@ -138,20 +178,28 @@ extension Format {
 }
 func hasDoubles(_ root: String) throws -> Bool {
     var fs = statfs()
-    guard statfs(root, &fs) == 0 else { throw failed() }
+    guard statfs(root, &fs) == 0 else { throw Unread() }
     return ["msdos", "exfat"].contains(withUnsafeBytes(of: fs.f_fstypename) { String(cString: $0.bindMemory(to: CChar.self).baseAddress!) })
 }
 func double(of path: String) -> String { (path as NSString).deletingLastPathComponent + "/._" + (path as NSString).lastPathComponent }
+/// A file macOS has made for attributes, and not one that only has such a name.
+private func isAttributes(_ path: String) -> Bool {
+    let fd = open(path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK)
+    guard fd >= 0 else { return false }
+    defer { close(fd) }
+    var start: UInt32 = 0
+    return read(fd, &start, 4) == 4 && start.bigEndian == 0x0005_1607
+}
 
 // MARK: One file
 
-/// Copies the content and says what its sum is; nothing may lie at `to` yet.
+/// Copies the content and says how long it is and what its sum is; nothing may lie at `to` yet.
 func copyContent(_ from: String, _ to: String, _ moved: (Int) throws -> Void) throws -> (Int64, String) {
     let new = open(to, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0o644)
     guard new >= 0 else { throw failed() }
     defer { close(new) }
     _ = fcntl(new, F_NOCACHE, 1)  // what is read back later has to come from the disk
-    let done = try content(of: from) { bytes in
+    return try content(of: from) { bytes in
         var sent = 0
         while sent < bytes.count {
             let n = write(new, bytes.baseAddress! + sent, bytes.count - sent)
@@ -161,14 +209,12 @@ func copyContent(_ from: String, _ to: String, _ moved: (Int) throws -> Void) th
         }
         try moved(bytes.count)
     }
-    return done
 }
 
 /// Reads the whole file: how long it is and the sum.
-@discardableResult
 func content(of path: String, _ take: (UnsafeRawBufferPointer) throws -> Void) throws -> (Int64, String) {
     let fd = open(path, O_RDONLY | O_NOFOLLOW)
-    guard fd >= 0 else { throw failed() }
+    guard fd >= 0 else { throw Unread() }
     defer { close(fd) }
     _ = fcntl(fd, F_NOCACHE, 1)
     let room = UnsafeMutableRawBufferPointer.allocate(byteCount: block, alignment: 16384)
@@ -178,7 +224,7 @@ func content(of path: String, _ take: (UnsafeRawBufferPointer) throws -> Void) t
     while true {
         let n = read(fd, room.baseAddress, block)
         if n < 0 && errno == EINTR { continue }
-        guard n >= 0 else { throw failed() }
+        guard n >= 0 else { throw Unread() }
         if n == 0 { break }
         let part = UnsafeRawBufferPointer(rebasing: room[..<n])
         sum.update(bufferPointer: part)
@@ -191,27 +237,38 @@ func content(of path: String, _ take: (UnsafeRawBufferPointer) throws -> Void) t
 private func hex(_ d: SHA256.Digest) -> String { d.map { String(format: "%02x", $0) }.joined() }
 
 /// Tags, comments and whatever else programs keep beside the content.
-func attributes(of path: String) throws -> [(String, Data)] {
+private func attributeNames(of path: String) throws -> [String] {
     let n = listxattr(path, nil, 0, XATTR_NOFOLLOW)
-    guard n > 0 else { if n == 0 || errno == ENOTSUP || errno == EPERM && isDouble(path) { return [] } else { throw failed() } }
+    // macOS lets nobody ask a file «._name» for attributes where it keeps those of others.
+    // ENOATTR: beside it lies a file «._name» that is not from macOS.
+    if n == 0 || n < 0 && (errno == ENOTSUP || errno == ENOATTR || errno == EPERM && (path as NSString).lastPathComponent.hasPrefix("._")) { return [] }
+    guard n > 0 else { throw Unread() }
     var list = [CChar](repeating: 0, count: n)
     let got = listxattr(path, &list, n, XATTR_NOFOLLOW)
-    guard got >= 0 else { throw failed() }
-    return try list[..<got].split(separator: 0).map { String(decoding: $0.map(UInt8.init(bitPattern:)), as: UTF8.self) }.sorted().filter {
-        !foreign.contains($0)
-    }.map { name in
-        let size = getxattr(path, name, nil, 0, 0, XATTR_NOFOLLOW)
-        guard size >= 0 else { throw failed() }
-        guard size <= 64 << 20 else { throw failed(E2BIG) }  // it is taken into memory whole
-        var value = Data(count: size)
-        let read = value.withUnsafeMutableBytes { getxattr(path, name, $0.baseAddress, size, 0, XATTR_NOFOLLOW) }
-        guard read == size else { throw failed() }
-        return (name, value)
-    }.filter { $0.0 != "com.apple.FinderInfo" || !saysOnlyHidden($0.1) }
+    guard got >= 0 else { throw Unread() }
+    let all = list[..<got].split(separator: 0).map { String(decoding: $0.map(UInt8.init(bitPattern:)), as: UTF8.self) }
+    return try all.sorted().filter { try !foreign.contains($0) && ($0 != finder || !finderInfo(of: path).allSatisfy { $0 == 0 }) }
 }
-/// Where «hidden» is a mark of the file, macOS makes an attribute out of it as well.
-private func saysOnlyHidden(_ info: Data) -> Bool { info.enumerated().allSatisfy { $1 == 0 || $0 == 8 && $1 == 0x40 } }
-private func isDouble(_ path: String) -> Bool { (path as NSString).lastPathComponent.hasPrefix("._") }
+private let finder = "com.apple.FinderInfo"
+
+/// Where «hidden» is a mark of the file, macOS shows it here as well; the mark is carried over by itself.
+private func finderInfo(of path: String) throws -> Data {
+    var info = try value(of: finder, path)
+    if info.count > 8 { info[8] &= ~0x40 }
+    return info
+}
+
+private func value(of name: String, _ path: String) throws -> Data {
+    let size = getxattr(path, name, nil, 0, 0, XATTR_NOFOLLOW)
+    guard size >= 0 else { throw Unread() }
+    var value = Data(count: size)
+    guard value.withUnsafeMutableBytes({ getxattr(path, name, $0.baseAddress, size, 0, XATTR_NOFOLLOW) }) == size else { throw Unread() }
+    return value
+}
+
+func attributes(of path: String) throws -> [(String, Data)] {
+    try attributeNames(of: path).map { ($0, try $0 == finder ? finderInfo(of: path) : value(of: $0, path)) }
+}
 
 func sum(_ all: [(String, Data)]) -> String {
     guard !all.isEmpty else { return "" }
@@ -226,7 +283,7 @@ func sum(_ all: [(String, Data)]) -> String {
 func target(of link: String) throws -> String {
     var b = [CChar](repeating: 0, count: Int(PATH_MAX) + 1)
     let n = readlink(link, &b, Int(PATH_MAX))
-    guard n >= 0 else { throw failed() }
+    guard n >= 0 else { throw Unread() }
     return String(decoding: b[..<n].map(UInt8.init(bitPattern:)), as: UTF8.self)
 }
 
@@ -240,7 +297,9 @@ func setAttributes(_ all: [(String, Data)], on path: String) throws {
 /// A date the format cannot keep is no reason to stop.
 func setDates(_ i: Item, on path: String) {
     func time(_ n: Int64) -> timespec { timespec(tv_sec: Int(n / 1_000_000_000), tv_nsec: Int(n % 1_000_000_000)) }
-    var list = attrlist(bitmapcount: UInt16(ATTR_BIT_MAP_COUNT), reserved: 0, commonattr: UInt32(bitPattern: ATTR_CMN_CRTIME), volattr: 0, dirattr: 0, fileattr: 0, forkattr: 0)
+    var list = attrlist()
+    list.bitmapcount = UInt16(ATTR_BIT_MAP_COUNT)
+    list.commonattr = UInt32(bitPattern: ATTR_CMN_CRTIME)
     var made = time(i.made)
     setattrlist(path, &list, &made, MemoryLayout<timespec>.size, UInt32(FSOPT_NOFOLLOW))
     let changed = [time(i.changed), time(i.changed)]
@@ -251,7 +310,7 @@ func setDates(_ i: Item, on path: String) {
 
 final class Look {
     struct Found {
-        var name: String, record: UInt64, size: Int64, kind: Int32  // the bits are those of disks.h
+        var name: String, record: UInt64, size: Int64, kind: Int32, streams: Int  // the bits are those of disks.h
     }
     private let volume: UnsafeMutableRawPointer, fd: Int32
 
@@ -275,9 +334,9 @@ final class Look {
         let done = withUnsafeMutablePointer(to: &all) { all in
             disks_list_ntfs(
                 volume, folder, all,
-                { context, name, record, size, kind in
+                { context, name, record, size, kind, streams in
                     context!.assumingMemoryBound(to: [Found].self).pointee.append(
-                        Found(name: String(cString: name!), record: record, size: Int64(size), kind: kind))
+                        Found(name: String(cString: name!), record: record, size: Int64(size), kind: kind, streams: Int(streams)))
                 }, &why, why.count)
         }
         guard done == 0 else { throw Trouble.ntfs(String(cString: why)) }
