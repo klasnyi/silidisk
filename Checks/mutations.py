@@ -30,7 +30,7 @@ CASES = [ # file, what is there, what instead, the check that must notice
     (E, 'error as? Trouble == .failed(-69877) ? Trouble.busy([]) : error', 'error', 'another program keeps the disk itself open'),
     (E, 'error as? Trouble == .failed(-69877) ? Trouble.busy([]) : error', '{ if case Trouble.failed = error { Trouble.busy([]) } else { error } }()', 'another failure, though the partition table has not been reached'),
     (B, 'guard let d = disks.first(where: { $0.id == old.id }) else { return start() }', 'let d = old', 'taken out after formatting: its page is not shown'),
-    (P, 'return showFailed(d, job, trouble ?? .lost)', 'if let trouble { showFailed(d, job, trouble) } else { showDone(d, job, before: old) }; return', 'the disk is not found after the work'),
+    (P, 'return showFailed(old, job, trouble ?? .lost)', 'if let trouble { showFailed(old, job, trouble) } else { showDone(old, job, before: old, kept: kept) }; return', 'the disk is not found after the work'),
     (R, '"/dev/" + $0.bsd == root', '"/dev/" + $0.bsd == "/"', 'the disk macOS works from is locked'),
     (R, 'whole.yes(kDADiskDescriptionDeviceInternalKey) != false', 'whole.yes(kDADiskDescriptionDeviceInternalKey) == nil', 'the disk macOS works from is locked'),
     (B, 'page == .consent, now.partitions != shown?.partitions || now.gaps != shown?.gaps', 'page == .consent, false', 'the disk has changed: the page is new, without the tick'),
