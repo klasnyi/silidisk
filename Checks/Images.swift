@@ -368,9 +368,10 @@ private func checkTrouble(_ folder: String) {
         precondition(!pulled.keepers.isEmpty, "nobody to stop")
         let start = Date()
         let t = attempt(pulled, .both, "KINO", ownTools) { if $0 == steps[n] { pulled.pull() } }
-        // On a slow Mac the disk is still in the list when diskutil has failed already, or the work is over before the image is gone.
+        // On a slow Mac the disk is still in the list when diskutil has failed already, or the work is over before the image is gone:
+        // the window looks for the disk again itself. A disk that is there has to be what was asked for.
         let failed = if case .failed = t { n > 0 } else { false }
-        let done = t == nil && (n > 1 || pulled.connected?.partitions.first?.format == .exFAT)
+        let done = t == nil && pulled.connected.map { $0.partitions.first?.format == .exFAT } != false
         results.add("\(steps[n]): \(t.map { "\($0)" } ?? "done"), \(Int(Date().timeIntervalSince(start))) s", t == .lost || failed || done)
     }
     results.all.forEach { print("        \($0.0)") }
