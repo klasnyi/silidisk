@@ -1,6 +1,6 @@
 """Takes the protections out of a copy of the code one by one: the check of each must turn red. `guards` has no access to real disks, `real` only reads them.
 Run: ./build.sh guards [words]: with words, only those whose check has them in its name."""
-import concurrent.futures as cf, glob, os, shutil, subprocess as sp, sys, tempfile
+import concurrent.futures as cf, glob, os, shutil, subprocess as sp, sys, tempfile, threading
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ENGINE, HEADER = os.environ['SILIDISK_LIBRARY'], os.environ['SILIDISK_HEADER']
 E, B, R, P, C, J, T, D, F, K, A, W = (f'Sources/{n}.swift' for n in ('Eraser', 'Browser', 'Reader', 'Pages', 'Changer', 'Job', 'Table', 'Disk', 'Files', 'Keeper', 'Kept', 'KeepPages'))
@@ -96,7 +96,7 @@ CASES = [ # file, what is there, what instead, the check that must notice
 KEEP = [  # the same with the files kept; the last word is the part of `images` that must notice, a few at a time: they work with disks
     (F, 'count[sameName(n), default: 0] > 1 ? .sameName : nil', 'nil', 'two names that become one', 'refused'),
     (F, 'precomposedStringWithCanonicalMapping.uppercased().lowercased()', 'precomposedStringWithCanonicalMapping', 'two names that become one', 'refused'),
-    (F, 'guard i.mode & special == 0 else { return .special }', '', 'a file that is not a file', 'refused'),
+    (F, 'guard i.mode & special == 0 else { return .special }', '', 'did not come to the end', 'refused'),
     (F, 'if new == .tv, i.size >= 4 << 30 { return .tooLarge }', '', 'a file of 4 GB for FAT32', 'refused'),
     (F, 'if new == .tv, lines > 65_000 {', 'if false {', 'a folder too full for FAT32', 'refused'),
     (F, 'name.hasPrefix("._") || name.utf16.count > 253', 'false', 'a tag on a file with a very long name', 'refused'),
@@ -175,12 +175,14 @@ def run(case, part=None):
         os.mkdir(f'{t}/i')
         for words in [['images', f'{t}/i', part]] if part else [['guards', ''], ['real', '']]:
             p = sp.Popen([f'{t}/p', *words, '-AppleLanguages', '(ru)', '-AppleLocale', 'ru_RU'], stdout=sp.PIPE, stderr=sp.DEVNULL, text=True)
+            late = threading.Timer(420, p.kill); late.start()  # without a protection the app may wait for ever
             last = ''
             for last in p.stdout:
                 if last.startswith('  ERROR'): red.append(last[8:].strip())
                 if case and part and red and case[3] in red[-1]:  # noticed: the rest of the part would only take time
-                    p.kill(); p.wait(); eject(t); return red
-            if 'passed' not in last and 'failed' not in last: red.append('did not come to the end: ' + last.strip()[:200])
+                    p.kill(); p.wait(); late.cancel(); eject(t); return red
+            late.cancel()
+            if 'passed' not in last and 'failed' not in last: red.append('did not come to the end: ' + last.strip()[:200]); eject(t)
         return red
 
 def eject(folder):

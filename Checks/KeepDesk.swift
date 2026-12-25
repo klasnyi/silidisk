@@ -155,7 +155,8 @@ func told(_ root: String, modes: Bool = false) -> [String: String] {
         var words = ["\(s.st_mode & S_IFMT)", name.contains("/.") || name.hasPrefix(".") ? "" : "\(s.st_flags & UInt32(UF_HIDDEN))"]
         if modes { words.append(String(s.st_mode & 0o777, radix: 8)) }
         if s.st_mode & S_IFMT == S_IFREG {
-            words.append(((try? Data(contentsOf: URL(fileURLWithPath: path))).map { SHA256.hash(data: $0).description }) ?? "not read")
+            // The one of 4 GB is empty, and only its size matters.
+            words.append(s.st_size >= 4 << 30 ? "\(s.st_size)" : ((try? Data(contentsOf: URL(fileURLWithPath: path))).map { SHA256.hash(data: $0).description }) ?? "not read")
         }
         if s.st_mode & S_IFMT == S_IFLNK { words.append((try? FileManager.default.destinationOfSymbolicLink(atPath: path)) ?? "?") } else {
             var tag = [UInt8](repeating: 0, count: 100)
