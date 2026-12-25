@@ -29,16 +29,13 @@ jobs:
   mac:
     needs: source
     runs-on: macos-26
-    timeout-minutes: 40
+    timeout-minutes: 50
     strategy:
       fail-fast: false
-      max-parallel: 2  # a job that waits for a Mac longer than a quarter of an hour is cancelled
-      matrix:
+      matrix:  # no more than two: a job that waits for a Mac longer than a quarter of an hour is cancelled
         parts:
-          - guards-ru guards-en real formats trouble window mbr
-          - gpt partitions keep
-          - refused broken single
-          - returns ntfs
+          - guards-ru guards-en real formats trouble window mbr refused broken single
+          - gpt partitions keep returns ntfs
     env:
       SILIDISK_NTFS: ${{ github.workspace }}/ntfs
     steps:
