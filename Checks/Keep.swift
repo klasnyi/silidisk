@@ -188,6 +188,16 @@ func checkNTFS(_ folder: String) {
         check("NTFS → \(purpose.format.name): and nothing else", extra.isEmpty, "\(extra.sorted().prefix(5))")
     }
 
+    let (untouched, _) = disk("clean")
+    let desk = Desk(home: home)
+    let was = sum(untouched.file)
+    let died = desk.die(untouched, at: .format)
+    let waiting = desk.kept.count
+    let why = desk.back(untouched)
+    run("/usr/sbin/diskutil", "unmountDisk", untouched.bsd)
+    check("NTFS, killed right before formatting: all files are still there, and nothing more is needed", died && waiting == 1 && why == nil && desk.isEmpty && sum(untouched.file) == was, "\(died) \(waiting) \(String(describing: why)) \(desk.left)")
+    desk.clear()
+
     let (i, made) = disk("hard")
     let before = sum(i.file)
     var found: [Obstacle] = []

@@ -7,15 +7,7 @@ func checkBreaks(_ folder: String, _ desk: Desk) {
     fill(rootOf(i))
     let was = told(rootOf(i))
     for step in KeepStep.allCases {
-        let d = i.disk
-        for bsd in [d.bsd] + d.partitions.map(\.bsd) { chmod("/dev/r" + bsd, 0o600) }
-        let child = Process()
-        child.executableURL = URL(fileURLWithPath: CommandLine.arguments[0])
-        child.arguments = ["keep-and-die", d.bsd, desk.home.path, "\(step.rawValue)"]
-        try! child.run()
-        child.waitUntilExit()
-        let died = child.terminationReason == .uncaughtSignal
-        run("/usr/sbin/diskutil", "mountDisk", d.bsd)
+        let died = desk.die(i, at: step)
         let waiting = desk.kept.count
         let expected = step.rawValue < KeepStep.format.rawValue ? 0 : 1
         let trouble = waiting == 0 ? nil : desk.back(i)

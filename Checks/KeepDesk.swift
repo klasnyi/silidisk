@@ -24,6 +24,18 @@ struct Desk {
     func attempt(_ i: Image, _ p: Purpose, tools: Tools = ownTools, stop: Stop = Stop(), moved: @escaping Moved = { _, _ in }) -> Error? {
         attempt(i, .erase(p, "NEW"), tools: tools, stop: stop, moved: moved)
     }
+    /// The app is killed at this step.
+    func die(_ i: Image, at step: KeepStep) -> Bool {
+        let d = i.disk
+        for bsd in [d.bsd] + d.partitions.map(\.bsd) { chmod("/dev/r" + bsd, 0o600) }
+        let child = Process()
+        child.executableURL = URL(fileURLWithPath: CommandLine.arguments[0])
+        child.arguments = ["keep-and-die", d.bsd, home.path, "\(step.rawValue)"]
+        try! child.run()
+        child.waitUntilExit()
+        run("/usr/sbin/diskutil", "mountDisk", d.bsd)
+        return child.terminationReason == .uncaughtSignal
+    }
     func back(_ i: Image) -> KeepTrouble.Problem? {
         guard let k = kept.first else { return .other }
         do { try putBack(k, i.disk, ownTools, true) { _, _ in } } catch { return problem(error) }

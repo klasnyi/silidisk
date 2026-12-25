@@ -175,3 +175,71 @@ func checkStickPartitions(_ serial: String) {
     let asking = windows.compactMap { $0[kCGWindowOwnerName as String] as? String }.filter { ["UserNotificationCenter", "CoreServicesUIAgent", "Disk Utility"].contains($0) }
     check("macOS did not offer to initialise the disk", asking.isEmpty, "\(asking)")
 }
+
+/// Another format with the files kept, on the same real flash drive: nothing of the app is replaced, and the whole disk is changed by
+/// the buttons of the window.
+func checkStickKeeping(_ serial: String) {
+    func stick() -> Disk? {
+        let d = realDisks().filter { !serial.isEmpty && $0.serial == serial && !$0.locked }
+        return d.count == 1 ? d[0] : nil
+    }
+    guard (CGSessionCopyCurrentDictionary() as? [String: Any])?["CGSSessionScreenIsLocked"] == nil else {
+        return check("the screen is not locked", false)
+    }
+    guard let first = stick() else { return check("one external disk with this serial number", false) }
+    let others = { realDisks().filter { $0.id != first.id }.map(\.contents) }
+    let before = others()
+    let waiting = Kept.waiting().count
+    func root(_ n: Int = 0) -> String { stick()?.partitions.dropFirst(n).first?.mounts.first ?? "/nowhere" }
+    func fillMore(_ n: Int = 0, film: Int) {
+        fill(root(n))
+        let megabyte = Data((0..<(1 << 20)).map { _ in UInt8.random(in: 0...255) })
+        FileManager.default.createFile(atPath: root(n) + "/фильм.mov", contents: nil)
+        let f = FileHandle(forWritingAtPath: root(n) + "/фильм.mov")!
+        for i in 0..<film {
+            f.write(withUnsafeBytes(of: i) { Data($0) })
+            f.write(megabyte)
+        }
+        try! f.close()
+    }
+    do { try perform(.erase(.both, "ФАЙЛЫ"), first) { _ in } } catch { return check("the disk is prepared", false, "\(error)") }
+    fillMore(film: 500)
+    let was = told(root())
+    let s = Stage("", realDisks(), .real)
+    _ = DiskWatcher { s.browser.update($0) }
+    for (from, p, name) in [("exFAT", Purpose.tv, "FAILY"), ("FAT32", .mac, "Файлы"), ("APFS", .both, "Файлы 2")] {
+        let start = Date()
+        s.browser.showDisk(stick()!)
+        s.wait(0.1)
+        s.press(L("Format Disk…"))
+        s.press("\(p.title), \(p.format.name)")
+        s.type(name)
+        s.press(L("Next"))
+        s.press(L("Change Format"))
+        let ready = s.wait(for: L("The disk “\(name)” is ready"), 600)
+        let took = Date().timeIntervalSince(start)
+        let now = told(root())
+        check(
+            "\(from) → \(p.format.name): every file is there, \(was.count) of them, 0.5 GB, \(Int(took)) s",
+            ready && now == was && stick()?.partitions.first?.format == p.format, "\(s.texts) \(difference(was, now))")
+        s.press(L("Done"))
+    }
+
+    do {
+        try perform(.erase(.both, "Первый"), stick()!) { _ in }
+        // The second partition of an MBR needs the password, so it is made by diskutil.
+        try runDiskutil(["partitionDisk", stick()!.bsd, "2", "MBR", "ExFAT", "Первый", "10g", "ExFAT", "Второй", "R"]) { _ in }
+    } catch { return check("two partitions", false, "\(error)") }
+    fillMore(film: 100)
+    fillMore(1, film: 100)
+    let two = [told(root()), told(root(1))]
+    let start = Date()
+    var trouble: Error?
+    do { try performKeeping(.format(stick()!.partitions[1], .tv, "SECOND"), stick()!, said: { _ in }, moved: { _, _ in }, stop: Stop()) } catch { trouble = error }
+    let now = [told(root()), told(root(1))]
+    check(
+        "one partition of two: its files and those beside it are there, \(Int(Date().timeIntervalSince(start))) s",
+        trouble == nil && now == two && stick()?.partitions.map(\.format) == [.exFAT, .fat32], "\(String(describing: trouble)) \(difference(two[0], now[0])) \(difference(two[1], now[1]))")
+    check("nothing is left on this Mac", Kept.waiting().count == waiting)
+    check("the other disks are the same", others() == before)
+}
