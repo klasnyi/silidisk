@@ -40,7 +40,7 @@ To remove Silidisk, move it to the Trash. It keeps no settings.
 
 **Copy the files you need to another place first.** Erased files cannot be recovered, and this is a new program.
 
-It needs an Apple Silicon Mac with macOS 26 or later. So far it has been run only on a 14-inch MacBook Pro with M5 Max and macOS 27.3, with one USB flash drive and with disk images. Memory cards and Thunderbolt disks have not been tried. On macOS 26 only the checks have been run, with disk images on a virtual Mac: the window and the password have not been tried there.
+It needs an Apple Silicon Mac with macOS 26 or later. So far it has been run only on a 14-inch MacBook Pro with M5 Max and macOS 27.3, with one USB flash drive and with disk images. Memory cards and Thunderbolt disks have not been tried. On macOS 26 the checks pass, with disk images on a virtual Mac, and the app opens; the password has not been tried there.
 If something is wrong on your Mac, please open an issue with the version of macOS and the model of the disk.
 
 ## Privacy and cost
