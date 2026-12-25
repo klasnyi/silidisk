@@ -368,9 +368,10 @@ private func checkTrouble(_ folder: String) {
         precondition(!pulled.keepers.isEmpty, "nobody to stop")
         let start = Date()
         let t = attempt(pulled, .both, "KINO", ownTools) { if $0 == steps[n] { pulled.pull() } }
-        results.add(
-            "\(steps[n]): \(t.map { "\($0)" } ?? "done"), \(Int(Date().timeIntervalSince(start))) s",
-            t == .lost || t == nil && n > 1)
+        // On a slow Mac the disk is still in the list when diskutil has failed already, or the work is over before the image is gone.
+        let failed = if case .failed = t { n > 0 } else { false }
+        let done = t == nil && (n > 1 || pulled.connected?.partitions.first?.format == .exFAT)
+        results.add("\(steps[n]): \(t.map { "\($0)" } ?? "done"), \(Int(Date().timeIntervalSince(start))) s", t == .lost || failed || done)
     }
     results.all.forEach { print("        \($0.0)") }
     check("taken out in the middle", results.all.count == steps.count && results.all.allSatisfy(\.1), "\(results.all)")

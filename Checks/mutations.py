@@ -1,5 +1,5 @@
 """Takes the protections out of a copy of the code one by one: the check of each must turn red. `guards` has no access to real disks, `real` only reads them.
-Run: ./build.sh guards"""
+Run: ./build.sh guards [words]: with words, only those whose check has them in its name."""
 import concurrent.futures as cf, glob, os, shutil, subprocess as sp, sys, tempfile
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ENGINE, HEADER = os.environ['SILIDISK_LIBRARY'], os.environ['SILIDISK_HEADER']
@@ -207,6 +207,7 @@ def go(cases, at_once):
             print('  noticed ' if ok else '  MISSED  ', c[3], '' if ok else red, flush=True)
     return bad
 
-bad = go([('', '', '', 'the code as it is')] + CASES, 5)
-bad |= go([('', '', '', f'the code as it is: {p}', p) for p in dict.fromkeys(c[4] for c in KEEP)] + KEEP, 3)
+if words := ' '.join(sys.argv[1:]): CASES, KEEP = ([c for c in l if words in c[3]] for l in (CASES, KEEP))
+bad = go([('', '', '', 'the code as it is')] + CASES, 5) if CASES else False
+bad |= go([('', '', '', f'the code as it is: {p}', p) for p in dict.fromkeys(c[4] for c in KEEP)] + KEEP, 3) if KEEP else False
 print(f'{len(CASES) + len(KEEP)} protections'); sys.exit(bad)

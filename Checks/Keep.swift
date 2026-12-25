@@ -140,10 +140,10 @@ private func checkRefused(_ folder: String, _ desk: Desk) {
         refused("stopped at «\(step)»", i, .tv, stop: stop, moved: at(step) { stop.ask() }) { $0 as? KeepTrouble == .stopped }
     }
     // The kind that is not shown to the person.
-    run("/usr/sbin/diskutil", "apfs", "addVolume", i.disk.partitions[0].container, "APFS", "SECOND", "-role", "D")
-    let second = i.disk.partitions[0].volumes.last!
+    let second = "Data \(getpid())"
+    run("/usr/sbin/diskutil", "apfs", "addVolume", i.disk.partitions[0].container, "APFS", second, "-role", "D")
     run("/usr/sbin/diskutil", "unmount", second)
-    check("a second volume, though it is not connected: the files are not promised to stay", i.disk.partitions[0].everything == 2 && Job.erase(.both, "NEW").source(i.disk) == nil, "\(i.disk.partitions)")
+    check("a second volume, though it is not connected: the files are not promised to stay", i.disk.partitions[0].mounted.count == 1 && i.disk.partitions[0].mounts.count == 1 && i.disk.partitions[0].everything == 2 && Job.erase(.both, "NEW").source(i.disk) == nil, "\(i.disk.partitions)")
 
     let crowded = Image(folder, "300m")
     crowded.layout("GPT", "APFS", "OLD", "R")

@@ -32,6 +32,7 @@ jobs:
     timeout-minutes: 40
     strategy:
       fail-fast: false
+      max-parallel: 2  # a job that waits for a Mac longer than a quarter of an hour is cancelled
       matrix:
         parts:
           - guards-ru guards-en real formats trouble window mbr

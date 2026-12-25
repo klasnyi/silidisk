@@ -3,7 +3,7 @@
 All your flash drives and external disks in one window, on a Mac with Apple Silicon: what is on them, which app keeps them busy, partitions, and formatting for Windows, a Mac or a TV, NTFS included.
 Free and open source under the [MIT license](LICENSE), a 3 MB download.
 
-![Silidisk: a disk with two partitions and free space, and the page before a new partition is created](docs/silidisk.jpg)
+![Silidisk: a disk with two partitions and free space, and the page before a disk gets another format with its files kept](docs/silidisk.jpg)
 
 ## What it does
 

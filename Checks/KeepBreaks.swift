@@ -225,19 +225,19 @@ func checkReturns(_ folder: String, _ desk: Desk) {
     // From before 1970, as scanned photos may have.
     let old = rootOf(mac) + "/1965.txt"
     FileManager.default.createFile(atPath: old, contents: Data("old".utf8))
-    let then = [timespec(tv_sec: -150_000_001, tv_nsec: 0), timespec(tv_sec: -150_000_001, tv_nsec: 0)]
+    let then = [timespec(tv_sec: -150_000_001, tv_nsec: 250_000_000), timespec(tv_sec: -150_000_001, tv_nsec: 250_000_000)]
     utimensat(AT_FDCWD, old, then, 0)
-    func date() -> Int {
+    func date() -> [Int] {
         var s = stat()
-        return lstat(rootOf(mac) + "/1965.txt", &s) == 0 ? s.st_mtimespec.tv_sec : 0
+        return lstat(rootOf(mac) + "/1965.txt", &s) == 0 ? [s.st_mtimespec.tv_sec, s.st_mtimespec.tv_nsec] : []
     }
-    check("the date is set", date() == -150_000_001, "\(date())", quiet: true)
+    check("the date is set", date() == [-150_000_001, 250_000_000], "\(date())", quiet: true)
     let (before, rights) = (told(rootOf(mac), modes: true), marks())
     trouble = desk.attempt(mac, .mac, moved: at(.format) { ["closed", "locked"].forEach { flip(desk.copied($0 + "/2.txt")) } })
     check("two damaged files in closed folders: both are named", problem(trouble) == .files(["locked/2.txt", "closed/2.txt"].map { Unreturned(path: $0, why: .damaged) }, 2) && marks() == rights, "\(String(describing: trouble)) \(marks())")
     ["closed", "locked"].forEach { flip(desk.copied($0 + "/2.txt")) }
     var why = desk.back(mac)
-    check("it is whole again: it is back in the closed folder, and the rights are the same", why == nil && told(rootOf(mac), modes: true) == before && marks() == rights && date() == -150_000_001 && desk.isEmpty, "\(String(describing: why)) \(marks()) \(date()) \(difference(before, told(rootOf(mac), modes: true)))")
+    check("it is whole again: it is back in the closed folder, and the rights are the same", why == nil && told(rootOf(mac), modes: true) == before && marks() == rights && date() == [-150_000_001, 250_000_000] && desk.isEmpty, "\(String(describing: why)) \(marks()) \(date()) \(difference(before, told(rootOf(mac), modes: true)))")
 
     trouble = desk.attempt(mac, .mac, moved: at(.back, 0.1) { lchflags(rootOf(mac) + "/locked", UInt32(UF_IMMUTABLE)) })
     let there = told(rootOf(mac)).filter { !$0.key.hasPrefix(".silidisk-") }

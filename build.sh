@@ -4,7 +4,7 @@
 #   ./build.sh dmg         the same, and build/Silidisk-<version>.dmg
 #   ./build.sh check [n] [parts]   every condition of erasing on invented disks, both languages, the disks of this Mac by reading, real erasing on
 #                          own images; n parts at the same time, all of them if it is not given: with many images at work macOS itself fails now and then
-#   ./build.sh guards      proves that the checks notice when a protection is taken out of the code
+#   ./build.sh guards [words]   proves that the checks notice when a protection is taken out of the code; with words, only some of them
 #   ./build.sh names       the rules for names of disks against diskutil, on an own image
 #   ./build.sh disks <dir> disks divided by the app, for Checks/windows.py
 #   ./build.sh pictures    every page with invented disks, build/pictures/ru and build/pictures/en
@@ -67,7 +67,7 @@ PLIST
     exit
 fi
 
-[[ "$1" == guards ]] && exec python3 -B Checks/mutations.py
+[[ "$1" == guards ]] && exec python3 -B Checks/mutations.py "${@:2}"
 t=$(mktemp -d)
 # A check that has crashed leaves its images connected. Only those from its own folder are taken away.
 clean() { hdiutil info 2>/dev/null | awk -v t="$t" '/^image-path/ { mine = index($0, t) } mine && /^\/dev\/disk[0-9]+[ \t]/ { print $1 }' | while read d; do hdiutil detach "$d" -force >/dev/null 2>&1 || true; done; rm -rf "$t"; }
