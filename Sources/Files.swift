@@ -213,8 +213,16 @@ func copyContent(_ from: String, _ to: String, _ moved: (Int) throws -> Void) th
     }
 }
 
+#if CHECKS
+    /// Files in places a disk cannot read: an image has no such places.
+    var spoiled: Set<String> = []
+#endif
+
 /// Reads the whole file: how long it is and the sum.
 func content(of path: String, _ take: (UnsafeRawBufferPointer) throws -> Void) throws -> (Int64, String) {
+    #if CHECKS
+        if spoiled.contains(path) { throw Unread(code: EIO) }
+    #endif
     let fd = open(path, O_RDONLY | O_NOFOLLOW)
     guard fd >= 0 else { throw Unread() }
     defer { close(fd) }

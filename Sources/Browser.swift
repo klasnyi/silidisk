@@ -47,7 +47,7 @@ struct Work {
     }
     private static func long(_ work: @escaping () throws -> Void, _ done: @escaping (Error?, [Disk]) -> Void) {
         let awake = ProcessInfo.processInfo.beginActivity(
-            options: [.userInitiated, .idleSystemSleepDisabled], reason: "Working with a disk")
+            options: [.userInitiated, .idleSystemSleepDisabled, .idleDisplaySleepDisabled], reason: "Working with a disk")
         DispatchQueue.global(qos: .userInitiated).async {
             defer { ProcessInfo.processInfo.endActivity(awake) }
             var why: Error?

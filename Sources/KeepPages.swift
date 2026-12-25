@@ -195,13 +195,13 @@ extension Browser {
         var words = L("The work was interrupted. All files are here, \(k.files) of them, \(bytes(k.bytes)): the copy was checked before the disk was formatted.")
         switch problem {
         case .stranger(let file):
-            words = L("The disk has files already, and “\(file)” is not among them or is not the same as here. Nothing has been written to it. If this is another disk, connect the right one. If it is the right one, first copy everything from it to another place: the files there may be newer than here. Then format it and try again.")
-        case .closed: words = L("macOS does not connect the disk for writing. This happens when a disk was taken out in the middle of the work. All files are here, \(k.files) of them.")
+            words = L("The disk has files already, and “\(file)” is not among them or is not the same as here. Nothing has been written to it. If this is another disk, connect the right one. If it is the right one, first copy everything from it to another place: the files there may be newer than here. Then format it without the tick “Keep the files” and try again.")
+        case .closed: words = L("macOS does not connect the disk for writing. It may still be checking it: wait a few minutes and try again. If this does not help, the disk is damaged, and formatting on its own page makes it good again, but first look whether there is anything new on it. All files are here, \(k.files) of them.")
         case .noRoom: words = L("The files do not fit on the disk: something else takes the room, or the new format needs more of it. Free up some room and try again.")
         case .files, .notFormatted, .other, nil: break
         }
         // NTFS is only known to be of no use after an attempt: until the disk is formatted all files may still be on it.
-        let ready = homes.count == 1 && k.place(homes[0])?.format?.purpose != nil && problem != .notFormatted && problem != .closed
+        let ready = homes.count == 1 && k.place(homes[0])?.format?.purpose != nil && problem != .notFormatted
         let way = homes.count == 1 && !ready ? k.room(on: homes[0]) : nil
         let what =
             homes.isEmpty

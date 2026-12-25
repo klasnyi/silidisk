@@ -243,3 +243,32 @@ func checkStickKeeping(_ serial: String) {
     check("nothing is left on this Mac", Kept.waiting().count == waiting)
     check("the other disks are the same", others() == before)
 }
+
+/// Puts the disk Windows has made (Checks/ntfs.py, `clean`) on the real flash drive, so that the person can change its format in the
+/// app itself. macOS asks for the password: only the whole device is written.
+func putNTFSOnStick(_ serial: String) {
+    func stick() -> Disk? {
+        let d = realDisks().filter { !serial.isEmpty && $0.serial == serial && !$0.locked }
+        return d.count == 1 ? d[0] : nil
+    }
+    guard let first = stick() else { return check("one external disk with this serial number", false) }
+    guard let from = ProcessInfo.processInfo.environment["SILIDISK_NTFS"], let image = try? Data(contentsOf: URL(fileURLWithPath: from + "/clean.vhd"), options: .alwaysMapped)
+    else { return check("SILIDISK_NTFS: the folder with disks from Windows", false) }
+    do {
+        try runDiskutil(["unmountDisk", first.bsd]) { _ in }
+        let fd = try openWithPassword("/dev/r" + first.bsd)
+        defer { close(fd) }
+        guard let now = stick(), now.id == first.id, now.bsd == first.bsd, now.size == first.size else { return check("the same disk after the password", false) }
+        let whole = image.count / 512 * 512 - 512  // the last sector is about the file with the disk, not a part of it
+        var at = 0
+        while at < whole {
+            let part = image.subdata(in: at..<min(at + 1 << 20, whole))
+            let n = part.withUnsafeBytes { pwrite(fd, $0.baseAddress, part.count, off_t(at)) }
+            guard n == part.count else { return check("written", false, "\(errno) at \(at)") }
+            at += n
+        }
+        check("written, \(at >> 20) MB", fsync(fd) == 0 || errno == ENOTTY)
+    } catch { return check("the disk is open for writing", false, "\(error)") }
+    try? runDiskutil(["mountDisk", first.bsd]) { _ in }
+    check("macOS sees NTFS on it", stick()?.partitions.first?.format == .ntfs, "\(String(describing: stick()?.partitions))")
+}

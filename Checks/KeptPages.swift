@@ -72,7 +72,7 @@ func checkKeptPages() {
     twin.id = 77
     check("two disks look the same: nothing to press", buttons(page(whole, [stick, twin])).isEmpty && page(whole, [stick, twin]).texts.contains { $0.contains(L("Several connected disks look the same. Leave only the one these files are from.")) })
     for (what, problem, words) in [
-        ("files on the disk", KeepTrouble.Problem.stranger("a.txt"), L("The disk has files already, and “\("a.txt")” is not among them or is not the same as here. Nothing has been written to it. If this is another disk, connect the right one. If it is the right one, first copy everything from it to another place: the files there may be newer than here. Then format it and try again.")),
+        ("files on the disk", KeepTrouble.Problem.stranger("a.txt"), L("The disk has files already, and “\("a.txt")” is not among them or is not the same as here. Nothing has been written to it. If this is another disk, connect the right one. If it is the right one, first copy everything from it to another place: the files there may be newer than here. Then format it without the tick “Keep the files” and try again.")),
         ("no room", .noRoom, L("The files do not fit on the disk: something else takes the room, or the new format needs more of it. Free up some room and try again.")),
     ] {
         let s = page(whole, [stick], problem)
@@ -110,7 +110,7 @@ func checkKeptPages() {
     useless.wait(0.1)
     check("formatted by another program meanwhile: the files can go back", buttons(useless) == returned, "\(useless.texts)")
     let closed = page(whole, [stick], .closed)
-    check("macOS does not connect it for writing: it is to be formatted anew", buttons(closed) == [L("Format Disk…")], "\(closed.texts)")
+    check("macOS does not connect it for writing: one can try again, and no button leads to formatting", buttons(closed) == returned && closed.texts.contains { $0.hasPrefix(L("macOS does not connect the disk for writing. It may still be checking it: wait a few minutes and try again. If this does not help, the disk is damaged, and formatting on its own page makes it good again, but first look whether there is anything new on it. All files are here, \(whole.files) of them.")) }, "\(closed.texts)")
     let blank = with(stick) { $0.partitions[0].format = nil }
     check("the disk is not recognised: it is to be formatted", buttons(page(whole, [blank])) == [L("Format Disk…")])
 

@@ -101,6 +101,7 @@ private func performKeeping(
         guard let job = job.on(now), (try? isReadOnly(root)) == true else { throw Trouble.changed }
         moved(.format, 0)
         try stop.check()
+        try release(p, before, t)
         do { try perform(job, now, said, t, images: images) } catch {
             // Only what is known to have happened before anything was written lets the copy go.
             throw (error as? Trouble)?.touched == false ? error : KeepTrouble.waiting(kept, .other) as Error
@@ -167,6 +168,23 @@ private func isReadOnly(_ mount: String) throws -> Bool {
     var fs = statfs()
     guard statfs(mount, &fs) == 0 else { throw Unread() }
     return fs.f_flags & UInt32(MNT_RDONLY) != 0
+}
+
+/// While the screen is locked macOS does not let disks go, and after an hour of copying it may well be. A program that only looks at the
+/// disk, as Spotlight does, holds it for a moment.
+private func release(_ p: Partition, _ d: Disk, _ t: Tools) throws {
+    var tries = 0
+    while true {
+        do { return try t.diskutil(["unmount", p.volume]) { _ in } } catch {
+            guard case Trouble.busy = error, tries < 100 else {
+                var only = d
+                only.partitions = [p]
+                throw withHolders(error, only)
+            }
+            if !t.screenIsLocked() { tries += 1 }
+            t.wait()
+        }
+    }
 }
 
 private func copy(
@@ -263,8 +281,9 @@ private func copy(
     try kept.note()
 }
 
-/// Reads the item where it lies now and compares it with the list.
-private func same(_ i: Item, _ path: String, attributes extra: Bool = true, _ moved: (Int) throws -> Void) throws {
+/// Reads the item where it lies now and compares it with the list. `root`: while this disk is there, a place it cannot read is the matter
+/// of one file.
+private func same(_ i: Item, _ path: String, on root: String? = nil, attributes extra: Bool = true, _ moved: (Int) throws -> Void) throws {
     do {
         var s = stat()
         guard lstat(path, &s) == 0 else { throw Unread() }
@@ -278,9 +297,15 @@ private func same(_ i: Item, _ path: String, attributes extra: Bool = true, _ mo
             good = size == i.size && sum == i.sum
         }
         guard good, try !extra || sum(attributes(of: path)) == i.attributes else { throw Different() }
-    } catch let e as Unread where !e.isDisk { throw Different() }  // not there, or closed for us
+    } catch let e as Unread where !e.isDisk || e.code == EIO && root.map(isConnected) == true { throw Different() }
 }
 private struct Different: Error {}
+
+private func isConnected(_ root: String) -> Bool {
+    var fs = statfs()
+    // Taken out, the disk leaves an empty place or none, and then every file seems to be gone.
+    return statfs(root, &fs) == 0 && withUnsafeBytes(of: fs.f_mntonname) { String(cString: $0.bindMemory(to: CChar.self).baseAddress!) } == root
+}
 
 // MARK: Back to the disk
 
@@ -324,7 +349,7 @@ private func returned(_ kept: Kept, _ d: Disk, _ t: Tools, _ images: Bool, _ mov
             try List.each(kept.list) { i in
                 if isLoose(i) { return }
                 do {
-                    try same(i, root + "/" + i.path, attributes: !owned(i)) {
+                    try same(i, root + "/" + i.path, on: root, attributes: !owned(i)) {
                         done += Int64($0)
                         moved(.last, Double(done) / all)
                     }
@@ -335,6 +360,7 @@ private func returned(_ kept: Kept, _ d: Disk, _ t: Tools, _ images: Bool, _ mov
                 }
             }
         } catch is Enough {}
+        guard isConnected(root) else { throw Trouble.gone }
         return (some, count)
     }
 
@@ -346,12 +372,15 @@ private func returned(_ kept: Kept, _ d: Disk, _ t: Tools, _ images: Bool, _ mov
             if let other = try different(in: root, onlyFirst: true).0.first { throw KeepTrouble.Problem.stranger(other) }
             return root + mark
         }
-        guard try !isReadOnly(root) else { throw KeepTrouble.Problem.notFormatted }  // NTFS
+        guard try !isReadOnly(root) else {
+            throw try kept.place(verified(d, t, images))?.format == .ntfs ? KeepTrouble.Problem.notFormatted : .closed
+        }
         let fd = open(root + mark, O_CREAT | O_WRONLY, 0o600)
         guard fd >= 0 else { throw posix() }
         close(fd)
         try settle(root)  // taken out in a moment, the disk must not have files without it
     }
+    guard try !isReadOnly(root) else { throw KeepTrouble.Problem.closed }
     func isDouble(_ i: Item) -> Bool { doubles && i.kind != .folder && (i.path as NSString).lastPathComponent.hasPrefix("._") }
     /// macOS puts «._name» beside a file it has touched, with nothing but a mark of its own in it.
     func tidy(_ i: Item) { if doubles, i.attributes.isEmpty, !owned(i) { unlink(double(of: to + i.path)) } }
@@ -360,7 +389,7 @@ private func returned(_ kept: Kept, _ d: Disk, _ t: Tools, _ images: Bool, _ mov
         try List.each(kept.list) { i in
             guard isDouble(i) == last else { return }
             do {
-                try put(i, from + i.path, to + i.path, over: last, attributes: !owned(i)) {
+                try put(i, from + i.path, to + i.path, on: root, over: last, attributes: !owned(i)) {
                     done += Int64($0)
                     moved(.back, Double(done) / all)
                 }
@@ -388,7 +417,7 @@ private func returned(_ kept: Kept, _ d: Disk, _ t: Tools, _ images: Bool, _ mov
 
     // Connected once more, so that the files are read from the disk and not from memory.
     guard let p = kept.place(try verified(d, t, images)) else { throw Trouble.changed }
-    try t.diskutil(["unmount", p.volume]) { _ in }
+    try release(p, d, t)
     try t.diskutil(["mount", p.volume]) { _ in }
     let again = try home(of: kept, d, t, images)
     let (wrong, count) = try different(in: again)
@@ -404,7 +433,7 @@ private func hasFiles(_ root: String) throws -> Bool {
     try names(in: root).contains { !isService($0) && ![".DS_Store", ".apdisk"].contains($0) && !$0.hasPrefix("._") && !$0.hasPrefix(".com.apple.") }
 }
 
-/// Where the files belong, connected.
+/// Where the files belong, connected; only for reading if macOS does not agree to more.
 private func home(of kept: Kept, _ d: Disk, _ t: Tools, _ images: Bool) throws -> String {
     var tries = 0
     for _ in 0..<50 {
@@ -412,12 +441,12 @@ private func home(of kept: Kept, _ d: Disk, _ t: Tools, _ images: Bool) throws -
         guard kept.homes([now]).count == 1 else { throw Trouble.changed }
         // macOS needs a moment to look at a disk that has just been connected.
         if let p = kept.place(now), p.format?.purpose != nil {
+            // Killed right before formatting, the app has left the disk connected only for reading. And one that was taken out in the middle
+            // may stay damaged: macOS connects it only for reading or not at all.
             if let mount = p.mounts.first {
-                // Killed right before formatting, the app has left the disk connected only for reading.
-                guard p.format != .ntfs, try isReadOnly(mount) else { return mount }
+                guard tries < 3, p.format != .ntfs, try isReadOnly(mount) else { return mount }
                 try? t.diskutil(["unmount", p.volume]) { _ in }
             }
-            // A disk that was taken out in the middle may stay damaged: macOS connects it only for reading or not at all.
             guard tries < 3 else { throw KeepTrouble.Problem.closed }
             tries += 1
             try? t.diskutil(["mount", p.volume]) { _ in }
@@ -430,7 +459,7 @@ private func home(of kept: Kept, _ d: Disk, _ t: Tools, _ images: Bool) throws -
 private func chmod(_ path: String, _ i: Item) { if i.kind != .link { _ = Darwin.chmod(path, mode_t(i.mode)) } }
 
 /// `over`: what lies there may have been made by macOS.
-private func put(_ i: Item, _ from: String, _ to: String, over: Bool, attributes: Bool, _ moved: (Int) -> Void) throws {
+private func put(_ i: Item, _ from: String, _ to: String, on root: String, over: Bool, attributes: Bool, _ moved: (Int) -> Void) throws {
     var s = stat()
     let there = lstat(to, &s) == 0
     if there, isLoose(i) { return }
@@ -438,7 +467,7 @@ private func put(_ i: Item, _ from: String, _ to: String, over: Bool, attributes
     var whole = false
     if there {
         do {
-            try same(i, to, attributes: false, moved)
+            try same(i, to, on: root, attributes: false, moved)
             whole = true
             // Its rights and marks may be back as well, and in a closed folder nothing can be made.
             if i.kind != .link {

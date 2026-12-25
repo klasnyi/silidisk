@@ -81,7 +81,6 @@ CASES = [ # file, what is there, what instead, the check that must notice
     # Pages about files that are kept
     (W, 'if let p = place(d) { return (L("Format…"), .partition(p), nil) }', 'if place(d) != nil { return (L("Format Disk…"), .disk, nil) }', 'only it is formatted, never the whole disk'),
     (W, ' && problem != .notFormatted', '', 'NTFS with nothing on it'),
-    (W, ' && problem != .closed', '', 'macOS does not connect it for writing'),
     (W, 'way == nil\n', 'false\n', 'the place is too small to be shown'),
     (W, 'd.table == .mbr, d.entries > 1', 'false', 'a bootable drive'),
     (W, 'if case .files(let some, let count) = problem, homes.count == 1 {', 'if case .files(let some, let count) = problem, count < 0 {', 'some files are not back'),
@@ -109,7 +108,7 @@ KEEP = [  # the same with the files kept; the last word is the part of `images` 
     (F, 'if extra.contains(XATTR_RESOURCEFORK_NAME), ', 'if false, ', 'a short addition of a kind FAT does not take', 'refused'),
     (F, 'if extra.count > 250 { return .attributes }', '', 'more attributes than FAT takes', 'refused'),
     (F, '(name.hasPrefix("._") ? String(name.dropFirst(2)) : name).lowercased()', 'name.lowercased()', 'ExFAT → APFS: every file', 'keep'),
-    (F, 'min(max(t.tv_sec, -9_000_000_000), 9_000_000_000)', 't.tv_sec', 'NTFS → exFAT: done', 'ntfs'),
+    (F, 'min(max(t.tv_sec, -9_000_000_000), 9_000_000_000)', 't.tv_sec', 'did not come to the end', 'ntfs'),
     (F, '(n % 1_000_000_000 + 1_000_000_000) % 1_000_000_000', 'n % 1_000_000_000', 'it is back in the closed folder', 'returns'),
     (F, ', "com.apple.lastuseddate#PS"]', ']', 'somebody has opened a file meanwhile', 'returns'),
     (F, 'allNames(of: full).filter({ $0 != fromInternet }).count', 'extra.count', 'NTFS → exFAT: done', 'ntfs'),
@@ -135,7 +134,11 @@ KEEP = [  # the same with the files kept; the last word is the part of `images` 
     (K, '{ note(i, .refused) }', '{ throw e }', 'macOS does not let some files be written', 'returns'),
     (K, 'why: why[$0] ?? .changed', 'why: .changed', 'two damaged files in closed folders', 'returns'),
     (K, 'count += 1', 'count = 1', 'two damaged files in closed folders', 'returns'),
-    (K, '            guard tries < 3 else { throw KeepTrouble.Problem.closed }\n', '', 'macOS connects the disk only for reading', 'returns'),
+    (K, '            guard tries < 3 else { throw KeepTrouble.Problem.closed }\n', '', 'macOS does not connect it at all', 'returns'),
+    (K, 'guard tries < 3, p.format', 'guard p.format', 'macOS connects the disk only for reading', 'returns'),
+    (K, 'if !t.screenIsLocked() { tries += 1 }', 'tries += 1', 'the screen is locked at', 'returns'),
+    (K, ' || e.code == EIO && root.map(isConnected) == true', '', 'a place on the disk that cannot be read', 'returns'),
+    (F, '    setattrlist(path, &list, &made, MemoryLayout<timespec>.size, UInt32(FSOPT_NOFOLLOW))\n', '    setattrlist(path, &list, &made, MemoryLayout<timespec>.size, UInt32(FSOPT_NOFOLLOW))\n    utimensat(AT_FDCWD, path, changed, AT_SYMLINK_NOFOLLOW)\n', 'ExFAT → APFS: every file', 'keep'),
     (K, 'sum(extra) == i.attributes else { throw Unreturned.Why.damaged }', 'extra.count >= 0 else { throw Unreturned.Why.damaged }', 'a tag of the copy is lost', 'returns'),
     (K, '    guard let lock = Lock(kept.folder) else { throw KeepTrouble.Problem.other }\n    defer { lock.free() }\n', '', 'the return waits for the other copy of the app', 'returns'),
     (K, '                Darwin.chmod(to, 0o755)\n', '', 'it is back in the closed folder', 'returns'),
@@ -174,7 +177,7 @@ def run(case, part=None):
             last = ''
             for last in p.stdout:
                 if last.startswith('  ERROR'): red.append(last[8:].strip())
-                if part and red and case[3] in red[-1]:  # noticed: the rest of the part would only take time
+                if case and part and red and case[3] in red[-1]:  # noticed: the rest of the part would only take time
                     p.kill(); p.wait(); eject(t); return red
             if 'passed' not in last and 'failed' not in last: red.append('did not come to the end: ' + last.strip()[:200])
         return red

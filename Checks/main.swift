@@ -31,10 +31,11 @@ case "real": checkReal(folder)
 case "stick": checkStick(folder)
 case "stick-partitions": checkStickPartitions(folder)
 case "stick-keeping": checkStickKeeping(folder)
+case "stick-ntfs": putNTFSOnStick(folder)
 case "idle": stayIdle(Double(folder) ?? 60)
 default:
     print(
-        "snapshots <folder> | guards | images <folder> formats|trouble|window|partitions | names <folder> | disks <folder> | real <folder> | stick <serial number> | stick-partitions <serial number> | stick-keeping <serial number> | idle <seconds>"
+        "snapshots <folder> | guards | images <folder> formats|trouble|window|partitions | names <folder> | disks <folder> | real <folder> | stick <serial number> | stick-partitions <serial number> | stick-keeping <serial number> | stick-ntfs <serial number> | idle <seconds>"
     )
     exit(64)
 }

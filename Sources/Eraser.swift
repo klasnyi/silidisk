@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 
 /// Why the work did not happen.
@@ -83,6 +84,7 @@ struct Tools {
     }
     var encrypted: (String) throws -> Bool = isEncrypted
     var snapshots: (String) throws -> Int = countSnapshots
+    var screenIsLocked: () -> Bool = { (CGSessionCopyCurrentDictionary() as? [String: Any])?["CGSSessionScreenIsLocked"] != nil }
 }
 
 /// The whole disk. Called only from `perform`.

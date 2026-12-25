@@ -125,7 +125,12 @@ func checkReturns(_ folder: String, _ desk: Desk) {
     var closed = ownTools
     closed.diskutil = { arguments, line in try runDiskutil(arguments[0] == "mount" ? ["mount", "readOnly", arguments.last!] : arguments, line) }
     run("/usr/sbin/diskutil", "unmountDisk", i.disk.bsd)
-    check("macOS connects the disk only for reading: it is said so", desk.back(i, closed) == .closed)
+    check("macOS connects the disk only for reading: it is said so, and the disk stays connected", desk.back(i, closed) == .closed && rootOf(i) != "/nowhere")
+    run("/usr/sbin/diskutil", "unmountDisk", i.disk.bsd)
+    run("/usr/sbin/diskutil", "mountDisk", i.disk.bsd)
+    save("new", rootOf(i) + "/new.txt")
+    check("the same with files that are not from here: they are spoken of first", { if case .stranger = desk.back(i, closed) { true } else { false } }() && rootOf(i) != "/nowhere")
+    run("/usr/sbin/diskutil", "eraseDisk", "ExFAT", "AGAIN", "MBR", i.disk.bsd)
     closed.diskutil = { arguments, line in
         if arguments[0] == "mount" { throw Trouble.failed(-69842) }
         try runDiskutil(arguments, line)
@@ -134,6 +139,30 @@ func checkReturns(_ folder: String, _ desk: Desk) {
     let start = Date()
     check("macOS does not connect it at all: it is said so, and not after a minute", desk.back(i, closed) == .closed && Date().timeIntervalSince(start) < 20, tenths(start))
     check("macOS connects it again: all files are back", desk.back(i) == nil && whole(), difference(was, files()))
+
+    trouble = desk.attempt(i, .both, moved: at(.last) { spoiled = [rootOf(i) + "/" + other] })
+    check("a place on the disk that cannot be read: the file is named, the others are checked", problem(trouble) == only(other, .changed) && some(), "\(String(describing: trouble))")
+    check("tried again, it is named again", desk.back(i) == only(other, .changed))
+    spoiled = []
+    check("the disk reads it: all is well", desk.back(i) == nil && whole(), difference(was, files()))
+
+    // macOS lets no disk go while the screen is locked: «busy» from loginwindow, here for three seconds.
+    for step in [KeepStep.check, .last] {
+        var since: Date?
+        var asked = 0
+        var away = ownTools
+        away.screenIsLocked = { since.map { Date().timeIntervalSince($0) < 12 } == true }
+        away.diskutil = { arguments, line in
+            if arguments[0] == "unmount", away.screenIsLocked() {
+                asked += 1
+                throw Trouble.busy([])
+            }
+            try runDiskutil(arguments, line)
+        }
+        let locked = desk.attempt(i, .both, tools: away, moved: at(step == .check ? .check : .back) { since = Date() })
+        check("the screen is locked at «\(step)»: the work waits and is done", locked == nil && asked > 100 && whole(), "\(String(describing: locked)) \(asked)")
+        desk.clear()
+    }
 
     // Two cards in one reader have the same number, and in the root of both there is only this folder.
     let card = Image(folder, "1g")
