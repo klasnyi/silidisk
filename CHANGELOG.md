@@ -2,7 +2,7 @@
 
 ## 0.3.1
 
-- Before a whole disk gets another format with its files kept, the app says that its hidden partition is not carried over. A disk with the partition table GPT may have a loader there, and in 0.3 it was gone without a word. The files that you see on the disk are not affected
+- Before a whole disk gets another format with its files kept, the app says that a computer will not start from it any more and that a hidden partition is not carried over. In 0.3 it said so only for disks with the partition table MBR and a hidden partition, and a loader on a disk with GPT was gone without a word. The files that you see on the disk are not affected
 - The app also says that earlier versions of documents, which macOS keeps on the disk, are not carried over
 - Windows now checks the files on disks that have got another format
 

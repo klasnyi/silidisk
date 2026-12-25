@@ -22,7 +22,7 @@ A partition is closed first, and if an app has files open on it, nothing happens
 
 - **Write files to NTFS.** For now files on such a disk can be opened and copied, as macOS allows without the app. Writing from Finder is planned.
 - Change the size of a partition with files on it.
-- Keep the files when the new format is NTFS, or when a whole disk with several partitions gets one format: change its partitions one by one.
+- Keep the files when the new format is NTFS, when a whole disk has several partitions, seen or hidden, or when an APFS partition has several volumes. There is no “Keep the files” on the page then, and formatting erases them.
 - Format one partition for a Mac on a disk with the old partition table, MBR: macOS loses such a partition. The whole disk can be formatted for a Mac.
 - Create a partition before the first one on a disk with GPT, or change single partitions where Windows has made logical ones.
 - NTFS on disks with 4096-byte sectors, FAT32 larger than 2 TB, names other than Latin in FAT32.
@@ -38,7 +38,8 @@ A partition is closed first, and if an app has files open on it, nothing happens
 If the disk is taken out, the app is closed or formatting fails, the files wait on the Mac, in `~/Library/Application Support/Silidisk`. Open the app, connect the disk, and it will offer to return them. A disk with other files on it, even if it looks the same, is left alone; an empty one of the same size and with the same serial number cannot be told apart, and before anything is written you see which disk it is.
 
 macOS shows some files on NTFS wrong and says nothing: programs packed by Windows come out as zeros, links as empty files. So the app reads the list of files on such a disk by itself, and for that macOS asks for a password.
-The trash of the disk, earlier versions of documents, permissions of single users (ACL), the time when a file was last opened and the mark of Windows “from the internet” are not carried over. Neither is a hidden partition: if a computer starts from the disk, it will not any more. The app says so before the work.
+The trash of the disk, earlier versions of documents, the owner of a file and permissions of single users (ACL), the time when a file was last opened and the mark of Windows “from the internet” are not carried over. A file that lies in several folders at once (hard links) becomes several files.
+When a whole disk gets another format, a hidden partition of it is gone, and if a computer starts from this disk, it will not any more. The app says so before the work.
 
 ## Install
 

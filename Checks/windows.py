@@ -49,7 +49,7 @@ for d in json.load(open(F + '/disks.json', encoding='utf-8')):
                 try: text = open(root + '\\Файл Ёж.txt', encoding='utf-8').read()
                 except OSError as x: text = str(x)
                 check(f'{who}: the file from the Mac', text == v['text'], text)
-            if v['files']:
+            if v['files'] or name.startswith('kept'):
                 bad = []
                 for file, was in v['files'].items():
                     try: now = hashlib.sha256(open('\\\\?\\' + root + '\\' + file.replace('/', '\\'), 'rb').read()).hexdigest()

@@ -5,7 +5,7 @@ import Foundation
 func makeDisks(in folder: String) {
     var list: [[String: Any]] = []
     var kept: [String: String] = [:]  // the files before their disk got another format
-    func disk(_ name: String, _ table: String, _ parts: [String], _ work: (Image, (Job) -> Void, (String) -> Partition) -> Void) {
+    func disk(_ name: String, _ table: String, _ parts: [String], becomes: String? = nil, _ work: (Image, (Job) -> Void, (String) -> Partition) -> Void) {
         let i = Image(folder, "3g")
         i.layout([table] + parts)
         work(
@@ -26,7 +26,7 @@ func makeDisks(in folder: String) {
                 "text": text as Any? ?? NSNull(), "files": kept,
             ])
         }
-        list.append(["name": name, "table": i.disk.table == .gpt ? "GPT" : "MBR", "volumes": volumes, "free": i.disk.gaps.map(\.size)])
+        list.append(["name": name, "table": becomes ?? table, "volumes": volumes, "free": i.disk.gaps.map(\.size)])
         // Somebody else may be reading the new files right now, Spotlight for one.
         let free = (0..<20).contains { _ in
             i.detach()
@@ -57,11 +57,11 @@ func makeDisks(in folder: String) {
         }
     }
     for (name, purpose) in [("kept-exfat", Purpose.both), ("kept-fat32", .tv)] {
-        disk(name, "GPT", ["APFS", "OLD", "R"]) { i, _, _ in
+        disk(name, "GPT", ["APFS", "OLD", "R"], becomes: "MBR") { i, _, _ in
             fill(rootOf(i))
             kept = sums(rootOf(i))
             let trouble = Desk(home: URL(fileURLWithPath: folder + "/home")).attempt(i, purpose)
-            check("\(name): another format, the files stay", trouble == nil, "\(String(describing: trouble))")
+            check("\(name): another format, \(kept.count) files stay", trouble == nil && kept.count > 300, "\(String(describing: trouble))")
         }
     }
     try! JSONSerialization.data(withJSONObject: list, options: [.prettyPrinted]).write(to: URL(fileURLWithPath: folder + "/disks.json"))
