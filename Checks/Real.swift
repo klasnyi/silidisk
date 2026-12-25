@@ -25,7 +25,7 @@ func checkReal(_ folder: String) {
             check(
                 "\(p.bsd): size, format, name",
                 plist("info", "-plist", p.bsd)["Size"] as? Int64 == p.size
-                    && (v["FilesystemType"] as? String ?? "") == (p.format.map { "\($0)".lowercased() } ?? "")
+                    && (v["FilesystemType"] as? String ?? "") == (p.format.map { [.fat32, .fat].contains($0) ? "msdos" : "\($0)".lowercased() } ?? "")
                     && (v["VolumeName"] as? String ?? "") == p.label)
             check(
                 "\(p.bsd): free space, \(bytes(abs(p.size - (p.used ?? 0) - free))) apart",
