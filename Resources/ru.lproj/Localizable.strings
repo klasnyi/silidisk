@@ -249,9 +249,14 @@
 "The copy on this Mac came out different from the files on the disk. Start again." = "Копия на этом Mac не совпала с файлами на диске. Начните снова.";
 "FAT32 cannot take so many files in one folder" = "FAT32 не вмещает столько файлов в одной папке";
 "It has tags or other additions that cannot be carried over" = "У него метки или другие дополнения, которые не перенести";
-"“%@” on the disk is not the same as here: somebody has changed it, or the disk is failing. Remove it from the disk and try again." = "«%@» на диске не такой, как здесь: его кто-то изменил или диск сбоит. Удалите его с диска и попробуйте снова.";
+"“%@” on the disk is not the same as here: somebody has changed it, or the disk is failing. Move it to another place and try again." = "«%@» на диске отличается от копии: файл кто-то изменил, или диск сбоит. Перенесите его в другое место и попробуйте снова.";
 "“%@” cannot be returned: its copy on this Mac has been damaged since it was checked. The other files are on the disk." = "«%@» вернуть нельзя: копия на этом Mac повредилась после сверки. Остальные файлы на диске.";
 "There is something else on the disk, “%@”. If this is the right disk, move it away and try again." = "На диске есть что-то ещё: «%@». Если это тот самый диск, уберите лишнее и попробуйте снова.";
 "Several connected disks look the same. Leave only the one these files are from." = "Подключено несколько одинаковых дисков. Оставьте только тот, с которого эти файлы.";
 "The app can return them to this disk. The copy goes away when every file has been checked there." = "Программа может вернуть их на этот диск. Копия удалится, когда каждый файл будет сверен там.";
-"The disk has to be formatted first: there is nowhere to put the files yet. After that come back to this page." = "Сначала диск нужно отформатировать: пока файлы класть некуда. Потом вернитесь на эту страницу.";
+"There is nowhere on the disk to put the files yet. The button below opens the page for that: choose any format but NTFS. After that come back here." = "Вернуть файлы пока некуда. Кнопка ниже откроет нужную страницу: выберите любой формат, кроме NTFS. Потом вернитесь сюда.";
+"The files do not fit on the disk: something else takes the room, or the new format needs more of it. Free up some room and try again." = "Файлы не помещаются на диск: место занято чем-то ещё, или новому формату нужно больше места. Освободите место и попробуйте снова.";
+"The note about these files cannot be read, and the app does not know which disk they are from. Copy them from the folder yourself." = "Запись об этих файлах не читается, и программа не знает, с какого они диска. Заберите их из папки сами.";
+"This Mac does not take such a name" = "Mac не принимает такое имя";
+"When you need nothing more from here, throw the folder away in Finder." = "Когда здесь ничего не будет нужно, удалите папку в Finder.";
+"macOS does not let the app write “%@” to the disk. The other files are there. Take this one from the folder yourself." = "macOS не даёт записать на диск «%@». Остальные файлы уже там. Заберите этот файл из папки сами.";

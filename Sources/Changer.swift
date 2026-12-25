@@ -137,14 +137,7 @@ extension Purpose {
 /// Closes one partition and finds it once more. diskutil would delete it together with files that are open right now, without a
 /// word (seen 24.12.2026).
 private func release(_ p: Partition, _ d: Disk, _ t: Tools, _ images: Bool, _ said: (String) -> Void) throws -> Partition {
-    if t.known.mustRead(d) {
-        said(L("Waiting for the password in the macOS window"))
-        let fd = try t.openToRead("/dev/r" + d.bsd)
-        defer { close(fd) }
-        _ = try verified(d, t, images)
-        try t.read(fd, d)
-        t.known.add(d)
-    }
+    try readFirst(d, t, images, said)
     // The volumes of APFS lie on a disk of their own, and not all of them are shown to the person.
     if !p.mounted.isEmpty || !p.container.isEmpty {
         said(L("Closing the partition"))
@@ -160,6 +153,17 @@ private func release(_ p: Partition, _ d: Disk, _ t: Tools, _ images: Bool, _ sa
         let same = now.partitions.first(where: { $0.start == p.start && $0.size == p.size && $0.mounted.isEmpty })
     else { throw Trouble.changed }
     return same
+}
+
+/// The partition table, if there may be something in it that macOS does not show.
+func readFirst(_ d: Disk, _ t: Tools, _ images: Bool, _ said: (String) -> Void) throws {
+    guard t.known.mustRead(d) else { return }
+    said(L("Waiting for the password in the macOS window"))
+    let fd = try t.openToRead("/dev/r" + d.bsd)
+    defer { close(fd) }
+    _ = try verified(d, t, images)
+    try t.read(fd, d)
+    t.known.add(d)
 }
 
 private func create(

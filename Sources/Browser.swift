@@ -71,7 +71,7 @@ final class Browser: NSSplitViewController {
     let work: Work
     private var page = Page.empty, notice: Notice?, ejected: UInt64 = 0
     var shown: Disk?, consent: Job?, target = Target.disk
-    var keeps = true, kept: Kept?, waiting: [Kept]  // files of disks that are on this Mac
+    var keeps = true, kept: Kept?, problem: KeepTrouble.Problem?, waiting: [Kept]  // files of disks that are on this Mac
     var busy: Bool { page == .work }
 
     init(_ disks: [Disk], _ work: Work) {
@@ -117,7 +117,17 @@ final class Browser: NSSplitViewController {
                 return showConsent(now, job)
             }
             shown = now
-        case .kept: if let kept { return showKept(kept) }  // what was wrong is told once
+        case .kept:
+            guard let kept else { break }
+            // What was wrong is about this disk as it was.
+            func about(_ all: [Disk]) -> [Disk] {
+                kept.homes(all).map {
+                    var d = $0
+                    d.partitions = d.contents
+                    return d
+                }
+            }
+            return showKept(kept, about(new) == about(old) ? problem : nil)
         case .work: break
         }
         sidebar.update(disks, waiting, selected: now)

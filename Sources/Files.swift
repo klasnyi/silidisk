@@ -13,7 +13,7 @@ struct Item: Equatable {
 
 /// Why a file cannot be carried over.
 struct Obstacle: Equatable {
-    enum Why { case packed, link, encrypted, unreadable, unseen, special, sameName, tooLarge, tooDeep, tooMany, attributes }
+    enum Why { case packed, link, encrypted, unreadable, unseen, special, sameName, tooLarge, tooDeep, tooMany, attributes, name }
     var path: String, why: Why
 }
 
@@ -22,8 +22,9 @@ private let service: Set = [
     ".spotlight-v100", ".fseventsd", ".trashes", ".temporaryitems", ".documentrevisions-v100", "system volume information", "$recycle.bin",
 ]
 func isService(_ name: String) -> Bool { service.contains(name.lowercased()) }
-/// macOS puts the first one on every file, the second one tells Windows that a file is from the internet.
-private let foreign: Set = ["com.apple.provenance", "Zone.Identifier"]
+/// What macOS puts on every file, and on those that somebody has opened.
+private let own: Set = ["com.apple.provenance", "com.apple.macl", "com.apple.lastuseddate#PS"]
+private let fromInternet = "Zone.Identifier"  // tells it to Windows
 private let marksKept = UInt32(UF_HIDDEN | UF_IMMUTABLE)
 private let block = 1 << 20
 
@@ -63,9 +64,12 @@ func walk(_ root: String, _ look: Look?, for new: Purpose, room: Int, each: (Ite
             do { inside = try names(in: at) } catch let e as Unread where !path.isEmpty && !e.isDisk {
                 return try no(Obstacle(path: path, why: .unreadable))
             }
-            // «._name» beside «name»: on such a disk these are its attributes, if macOS itself has written them.
-            let pairs = Set(inside.filter { $0.hasPrefix("._") }).intersection(inside.map { "._" + $0 })
-            inside.removeAll { path.isEmpty && isService($0) || doubles && pairs.contains($0) && isAttributes(at + "/" + $0) }
+            // «._name» beside «name»: on such a disk these are its attributes, if macOS can read them. Large and small letters are the same.
+            let owners = Dictionary(inside.map { (sameName("._" + $0), $0) }) { a, _ in a }
+            func owner(_ n: String) -> String? { n.hasPrefix("._") ? owners[sameName(n)].map { at + "/" + $0 } : nil }
+            inside.removeAll {
+                path.isEmpty && isService($0) || doubles && owner($0).map { listxattr($0, nil, 0, XATTR_NOFOLLOW) > 0 } == true
+            }
             var known: [String: Look.Found] = [:]
             var count: [String: Int] = [:]
             if let look {
@@ -98,7 +102,7 @@ func walk(_ root: String, _ look: Look?, for new: Purpose, room: Int, each: (Ite
                 let item: Item
                 do {
                     item = try Item(own, full)
-                    if let why = try obstacle(item, n, full, f, for: new, pair: pairs.contains(n) ? at + "/" + n.dropFirst(2) : nil) {
+                    if let why = try obstacle(item, n, full, f, for: new, pair: owner(n)) {
                         try no(Obstacle(path: own, why: why))
                         continue
                     }
@@ -133,8 +137,10 @@ private func obstacle(_ i: Item, _ name: String, _ full: String, _ f: Look.Found
     if new == .tv, i.size >= 4 << 30 { return .tooLarge }
     let extra = try attributeNames(of: full)
     // macOS does not show streams whose names are too long for it.
-    if let f, f.streams > extra.count { return .attributes }
+    if let f, try f.streams > allNames(of: full).filter({ $0 != fromInternet }).count { return .attributes }
     if new.format.hasDoubles {
+        // Such a short one macOS does not take there (seen 25.12.2026).
+        if extra.contains(XATTR_RESOURCEFORK_NAME), getxattr(full, XATTR_RESOURCEFORK_NAME, nil, 0, 0, XATTR_NOFOLLOW) < 286 { return .attributes }
         if !extra.isEmpty, name.hasPrefix("._") || name.utf16.count > 253 { return .attributes }
         // Both would lie in one file; and a folder with such a name macOS throws away when «name» is renamed (seen 25.12.2026).
         if let pair, try i.kind == .folder || !attributeNames(of: pair).isEmpty { return .sameName }
@@ -182,14 +188,6 @@ func hasDoubles(_ root: String) throws -> Bool {
     return ["msdos", "exfat"].contains(withUnsafeBytes(of: fs.f_fstypename) { String(cString: $0.bindMemory(to: CChar.self).baseAddress!) })
 }
 func double(of path: String) -> String { (path as NSString).deletingLastPathComponent + "/._" + (path as NSString).lastPathComponent }
-/// A file macOS has made for attributes, and not one that only has such a name.
-private func isAttributes(_ path: String) -> Bool {
-    let fd = open(path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK)
-    guard fd >= 0 else { return false }
-    defer { close(fd) }
-    var start: UInt32 = 0
-    return read(fd, &start, 4) == 4 && start.bigEndian == 0x0005_1607
-}
 
 // MARK: One file
 
@@ -236,8 +234,7 @@ func content(of path: String, _ take: (UnsafeRawBufferPointer) throws -> Void) t
 
 private func hex(_ d: SHA256.Digest) -> String { d.map { String(format: "%02x", $0) }.joined() }
 
-/// Tags, comments and whatever else programs keep beside the content.
-private func attributeNames(of path: String) throws -> [String] {
+private func allNames(of path: String) throws -> [String] {
     let n = listxattr(path, nil, 0, XATTR_NOFOLLOW)
     // macOS lets nobody ask a file «._name» for attributes where it keeps those of others.
     // ENOATTR: beside it lies a file «._name» that is not from macOS.
@@ -246,10 +243,15 @@ private func attributeNames(of path: String) throws -> [String] {
     var list = [CChar](repeating: 0, count: n)
     let got = listxattr(path, &list, n, XATTR_NOFOLLOW)
     guard got >= 0 else { throw Unread() }
-    let all = list[..<got].split(separator: 0).map { String(decoding: $0.map(UInt8.init(bitPattern:)), as: UTF8.self) }
-    return try all.sorted().filter { try !foreign.contains($0) && ($0 != finder || !finderInfo(of: path).allSatisfy { $0 == 0 }) }
+    return list[..<got].split(separator: 0).map { String(decoding: $0.map(UInt8.init(bitPattern:)), as: UTF8.self) }
 }
-private let finder = "com.apple.FinderInfo"
+/// Tags, comments and whatever else programs keep beside the content.
+private func attributeNames(of path: String) throws -> [String] {
+    try allNames(of: path).sorted().filter {
+        try !own.contains($0) && $0 != fromInternet && ($0 != finder || !finderInfo(of: path).allSatisfy { $0 == 0 })
+    }
+}
+private let finder = XATTR_FINDERINFO_NAME
 
 /// Where «hidden» is a mark of the file, macOS shows it here as well; the mark is carried over by itself.
 private func finderInfo(of path: String) throws -> Data {
@@ -319,7 +321,8 @@ final class Look {
         var why = [CChar](repeating: 0, count: 256)
         guard let v = disks_open_ntfs(fd, UInt64(size), UInt32(sector), &why, why.count) else {
             close(fd)
-            throw Trouble.ntfs(String(cString: why))
+            // It is the app that cannot, the disk may be sound.
+            throw Trouble.unchanged(nil)
         }
         (volume, self.fd) = (v, fd)
     }

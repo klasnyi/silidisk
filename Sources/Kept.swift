@@ -18,15 +18,19 @@ struct Kept: Codable, Equatable {
         return all.compactMap { folder in
             // Another copy of the app may be at work with it right now.
             guard UUID(uuidString: folder.lastPathComponent) != nil, let lock = Lock(folder) else { return nil }
-            defer { lock.free() }
-            var k = Kept(serial: "", size: 0, start: nil, name: "")
+            var k = Kept(serial: "", size: 0, start: nil, name: L("Untitled"))
             k.folder = folder
-            if access(k.about.path, F_OK) != 0, errno == ENOENT {
-                DispatchQueue.global(qos: .utility).async { try? FileManager.default.removeItem(at: folder) }
+            // Without the files the person has thrown them away in Finder.
+            if [k.about, k.inside].contains(where: { access($0.path, F_OK) != 0 && errno == ENOENT }) {
+                DispatchQueue.global(qos: .utility).async {
+                    try? FileManager.default.removeItem(at: folder)
+                    lock.free()
+                }
                 return nil
             }
+            defer { lock.free() }
             // Whatever is wrong with the note, these may be the only files there are.
-            guard let data = try? Data(contentsOf: k.about), let told = try? PropertyListDecoder().decode(Kept.self, from: data) else { return nil }
+            guard let data = try? Data(contentsOf: k.about), let told = try? PropertyListDecoder().decode(Kept.self, from: data) else { return k }
             k = told
             k.folder = folder
             return k
@@ -44,7 +48,11 @@ struct Kept: Codable, Equatable {
 
     /// Cards in one reader and cheap flash drives may have the same number or none, so there may be several.
     func homes(_ disks: [Disk]) -> [Disk] { disks.filter { $0.serial == serial && $0.size == size && !$0.locked && !$0.raid } }
-    func place(_ d: Disk) -> Partition? { start == nil ? d.partitions.first : d.partitions.first { $0.start == start } }
+    /// The partition the files are from; it may have been deleted and made anew, a little aside.
+    func place(_ d: Disk) -> Partition? { start == nil ? d.partitions.first : d.partitions.first { covers($0.start, $0.size) } }
+    func covers(_ from: Int64, _ size: Int64) -> Bool { start.map { from - Gap.step <= $0 && $0 < from + size } ?? false }
+    /// The app can find the disk and return the files by itself.
+    var isReadable: Bool { size > 0 }
 }
 
 /// Whoever works with the folder holds it; it is let go even if the app is killed.

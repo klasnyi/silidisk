@@ -16,7 +16,7 @@ set -euo pipefail
 cd "${0:A:h}"
 [[ "${1:-}" == (|dmg|check|guards|names|disks|pictures|real|stick|idle) ]] || { echo "Unknown: $1"; exit 64; }
 version="0.3"; id="io.github.klasnyi.silidisk"; app="build/Silidisk.app"
-engine_page="https://github.com/klasnyi/rust-fs-ntfs"; engine_commit="4de97015d4d291ecb65b86f1f3ab257b5e8ca05d"
+engine_page="https://github.com/klasnyi/rust-fs-ntfs"; engine_commit="08c909a18ce65332b810f00de44a6ac9e1061934"
 mkdir -p build
 
 engine="${SILIDISK_ENGINE:-}"
@@ -82,9 +82,9 @@ case "$1" in
         part 1 guards "" $ru; part 2 guards "" $en; part 3 real "" $ru
         # The disks from Windows are made by Checks/ntfs.py; their folder is named in SILIDISK_NTFS.
         [[ -n "${SILIDISK_NTFS:-}" ]] && ntfs=(ntfs) || { ntfs=(); echo "SILIDISK_NTFS is not set: disks from Windows are not checked"; }
-        for n in formats trouble window mbr gpt partitions keep refused broken $ntfs; do mkdir "$t/$n"; part $n images "$t/$n" $n $ru; done
+        for n in formats trouble window mbr gpt partitions keep refused broken returns single $ntfs; do mkdir "$t/$n"; part $n images "$t/$n" $n $ru; done
         for p in $pids; do wait $p || bad=1; done
-        cat "$t"/[123].txt; for n in formats trouble window mbr gpt partitions keep refused broken $ntfs; do cat "$t/$n.txt"; done; exit $bad ;;
+        cat "$t"/[123].txt; for n in formats trouble window mbr gpt partitions keep refused broken returns single $ntfs; do cat "$t/$n.txt"; done; exit $bad ;;
     names) "$t/checks" names "$t" $ru ;;
     disks) mkdir -p "${2:?a folder for the disks}"; "$t/checks" disks "$2" $ru ;;
     real) "$t/checks" real "${2:-}" $ru ;;

@@ -4,6 +4,10 @@ import hashlib, json, os, subprocess as sp, sys, unicodedata as u
 
 FOLDER = os.path.abspath(sys.argv[1]); os.makedirs(FOLDER, exist_ok=True)
 V, X = 'T:\\', '\\\\?\\T:\\'  # the second one takes names Windows itself would not
+# What a Mac writes for the characters Windows does not take, and what macOS shows for it.
+SIGNS = {'\uf020': '"', '\uf021': '*', '\uf022': ':', '\uf023': '<', '\uf024': '>', '\uf025': '?', '\uf027': '|', '\uf02a': '\uf8ff'}
+EMPTY = b'AFP\0\0\0\1\0' + bytes(4) + b'\0\0\0\x80' + bytes(44)  # Finder leaves it on a server beside every file it has copied
+NOBODYS = {'Zone.Identifier', 'com.apple.provenance', 'com.apple.macl', 'AFP_AfpInfo', 'AFP_Resource'}
 
 def run(*a):
     r = sp.run(a, capture_output=True, text=True, errors='replace')
@@ -24,8 +28,9 @@ def make(name, hard):
         with open(X + path, 'wb') as f: f.write(data)
         for s, value in streams.items():
             with open(f'{X}{path}:{s}', 'wb') as f: f.write(value)
-        kept = {s: v.decode() for s, v in streams.items() if s != 'Zone.Identifier'}
-        items[path.replace('\\', '/')] = {'why': why, 'sum': hashlib.sha256(data).hexdigest(), 'streams': kept}
+        kept = {s: v.decode() for s, v in streams.items() if s not in NOBODYS}
+        shown = ''.join(chr(ord(c) - 0xF000) if '\uf001' <= c <= '\uf01f' else SIGNS.get(c, c) for c in path)
+        items[shown.replace('\\', '/')] = {'why': why, 'sum': hashlib.sha256(data).hexdigest(), 'streams': kept}
     put('Обычные\\фото.bin', noise); put('Обычные\\пустой.txt', b''); put('Обычные\\маленький.txt', b'abc')
     for n in range(60): put(f'Много\\{n}.bin', os.urandom(n * 411))
     put('Сжатые\\текст.txt', text); put('Сжатые\\шум.bin', noise); run('compact', '/c', '/s:T:\\Сжатые', '/i')
@@ -35,6 +40,9 @@ def make(name, hard):
     items['Разреженный.bin']['sum'] = hashlib.sha256(sparse).hexdigest()
     put('Потоки\\файл.txt', b'main', streams={'second': b'second stream' * 100})
     put('Потоки\\из интернета.txt', b'main', streams={'Zone.Identifier': b'[ZoneTransfer]\r\nZoneId=3\r\n'})
+    put('С Mac\\из другой программы.txt', b'main', streams={'com.apple.provenance': b'\1\2', 'com.apple.macl': bytes(72), 'com.apple.test': b'kept'})
+    put('С Mac\\с сервера.txt', b'main', streams={'AFP_AfpInfo': EMPTY, 'AFP_Resource': b''})
+    put('С Mac\\отчёт 12\uf02230\uf025.txt', b'signs'); put('С Mac\\папка\uf0221\\\uf02a.txt', b'inside')
     put('Имена\\CON', b'con'); put('Имена\\🎉👨‍👩‍👧.txt', b'emoji'); put('Имена\\' + u.normalize('NFC', 'Ёжик и йод') + '.txt', b'nfc')
     put('Имена\\._сирота', b'no pair'); put('Имена\\._пара.txt', b'like any other file'); put('Имена\\пара.txt', b'pair')
     put('Признаки\\скрытый.txt', b'hidden file'); run('attrib', '+h', '+r', V + 'Признаки\\скрытый.txt')
@@ -53,6 +61,9 @@ def make(name, hard):
         deep = 'Глубоко\\' + '\\'.join(f'папка с длинным именем {i}' for i in range(45)) + '\\дно.txt'
         put(deep, b'deep'); items.pop(deep.replace('\\', '/'))  # a folder above it stands in the way first
         put('Потоки\\длинный.txt', b'main', 'attributes', {'s' * 200: b'macOS does not show this one'})
+        # A colour of Finder: macOS does not show it on NTFS.
+        put('Потоки\\цветной.txt', b'main', 'attributes', {'AFP_AfpInfo': EMPTY[:25] + b'\x0c' + EMPTY[26:]})
+        put('Имена\\\ud7ff.txt', b'no such letter')  # a Mac does not take it, but this disk stays as it is for other reasons
         put('Признаки\\системный.txt', b's', 'special'); run('attrib', '+s', V + 'Признаки\\системный.txt')
         for kind, link, to in (([], 'символьная', 'Ссылки\\цель.txt'), (['/d'], 'символьная-папка', 'Обычные'),
                                (['/j'], 'соединение', 'Обычные'), ([], 'в никуда', 'нет такого')):

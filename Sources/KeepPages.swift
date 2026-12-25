@@ -35,7 +35,7 @@ extension Browser {
             heading(L("Another format for “\(p.name)”"), L("Check that this is the right disk.")), diskBox(d),
             sides(d, job, [told(p, named: d.partitions.count > 1)], will, kept: p.used), keep,
         ]
-        let reads = job.place != nil && Known.shared.mustRead(d)
+        let reads = Known.shared.mustRead(d)
         if p.format == .ntfs {
             let why = L("On an NTFS disk macOS shows some files wrong and says nothing. The app reads the list of files itself, so that none is lost.")
             body.append(passwordBox(why, twice: reads))
@@ -149,6 +149,7 @@ extension Browser {
             case .tooDeep: L("The path to it is too long")
             case .tooMany: L("FAT32 cannot take so many files in one folder")
             case .attributes: L("It has tags or other additions that cannot be carried over")
+            case .name: L("This Mac does not take such a name")
             }
         }
         let rows = all.map { o in
@@ -168,16 +169,27 @@ extension Browser {
 
     func showKept(_ k: Kept, _ problem: KeepTrouble.Problem? = nil) {
         turn(.kept, nil)
-        kept = k
+        (kept, self.problem) = (k, problem)
+        let reveal = button(L("Show in Finder")) { [unowned self] in work.reveal(k.inside) }
+        let title = L("The files of “\(k.name)” are on this Mac")
+        let away = L("When you need nothing more from here, throw the folder away in Finder.")
+        guard k.isReadable else {
+            let words = L("The note about these files cannot be read, and the app does not know which disk they are from. Copy them from the folder yourself.")
+            return message("tray.full.fill", .systemOrange, title, words + " " + away, [primary(reveal)])
+        }
         let homes = k.homes(disks)
         var words = L("The work was interrupted. All files are here, \(k.files) of them, \(bytes(k.bytes)): the copy was checked before the disk was formatted.")
         switch problem {
-        case .changed(let file): words = L("“\(file)” on the disk is not the same as here: somebody has changed it, or the disk is failing. Remove it from the disk and try again.")
-        case .damaged(let file): words = L("“\(file)” cannot be returned: its copy on this Mac has been damaged since it was checked. The other files are on the disk.")
+        case .changed(let file): words = L("“\(file)” on the disk is not the same as here: somebody has changed it, or the disk is failing. Move it to another place and try again.")
+        case .damaged(let file): words = L("“\(file)” cannot be returned: its copy on this Mac has been damaged since it was checked. The other files are on the disk.") + " " + away
+        case .refused(let file): words = L("macOS does not let the app write “\(file)” to the disk. The other files are there. Take this one from the folder yourself.") + " " + away
         case .stranger(let file): words = L("There is something else on the disk, “\(file)”. If this is the right disk, move it away and try again.")
+        case .noRoom: words = L("The files do not fit on the disk: something else takes the room, or the new format needs more of it. Free up some room and try again.")
         case .notFormatted, .other, nil: break
         }
-        let ready = homes.count == 1 && k.place(homes[0])?.format?.purpose != nil
+        // NTFS is only known to be of no use after an attempt: until the disk is formatted all files may still be on it.
+        let ready = homes.count == 1 && k.place(homes[0])?.format?.purpose != nil && problem != .notFormatted
+        let way = homes.count == 1 && !ready ? k.room(on: homes[0]) : nil
         let what =
             homes.isEmpty
             ? L("Connect the same disk, and the app will return them. The copy goes away when every file has been checked on the disk.")
@@ -185,17 +197,16 @@ extension Browser {
                 ? L("Several connected disks look the same. Leave only the one these files are from.")
                 : ready
                     ? L("The app can return them to this disk. The copy goes away when every file has been checked there.")
-                    : L("The disk has to be formatted first: there is nowhere to put the files yet. After that come back to this page.")
+                    : way?.problem ?? L("There is nowhere on the disk to put the files yet. The button below opens the page for that: choose any format but NTFS. After that come back here.")
         let act: ActionButton =
-            homes.count == 1 && !ready
-            ? button(L("Format Disk…")) { [unowned self] in showChoice(homes[0], .disk) }
-            : button(L("Return to the Disk")) { [unowned self] in showReturn(k, homes[0]) }
-        act.isEnabled = homes.count == 1
+            way.map { way in button(way.title) { [unowned self] in showChoice(homes[0], way.target) } }
+            ?? button(L("Return to the Disk")) { [unowned self] in showReturn(k, homes[0]) }
+        act.isEnabled = ready || way != nil && way!.problem == nil
         let which = homes.count == 1 ? diskBox(homes[0]) : nil
         which?.widthAnchor.constraint(equalToConstant: 420).isActive = true
         message(
-            "tray.full.fill", problem == nil ? .controlAccentColor : .systemOrange, L("The files of “\(k.name)” are on this Mac"), words + "\n\n" + what,
-            [button(L("Show in Finder")) { [unowned self] in work.reveal(k.inside) }, primary(act)], extra: which.map { [$0] } ?? [])
+            "tray.full.fill", problem == nil ? .controlAccentColor : .systemOrange, title, words + "\n\n" + what, [reveal, primary(act)],
+            extra: which.map { [$0] } ?? [])
     }
 
     private func showReturn(_ k: Kept, _ d: Disk) {
@@ -207,6 +218,7 @@ extension Browser {
             disks = now
             waiting = work.waiting()
             if let error {
+                guard waiting.contains(where: { $0.folder == k.folder }) else { return start() }  // thrown away in Finder
                 if case .waiting(_, let problem) = error as? KeepTrouble { return showKept(k, problem) }
                 return showKept(k, .other)
             }
@@ -216,5 +228,14 @@ extension Browser {
                 "checkmark.circle.fill", .systemGreen, L("All files are back on the disk"), L("Every one of them has been checked, \(k.files) in all."),
                 [primary(button(L("Done")) { [unowned self] in showDisk(shown ?? d) })])
         }
+    }
+}
+
+extension Kept {
+    /// What to do with the disk so that there is room for the files, and nothing else on it changes.
+    func room(on d: Disk) -> (title: String, target: Browser.Target, problem: String?)? {
+        if d.table == .none || start == nil && d.partitions.count < 2 { return (L("Format Disk…"), .disk, nil) }
+        if let p = place(d) { return (L("Format…"), .partition(p), nil) }
+        return d.gaps.first { covers($0.start, $0.size) }.map { (L("Create Partition…"), .gap($0), d.problem($0)) }
     }
 }

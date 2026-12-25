@@ -148,7 +148,7 @@ func checkImages(in folder: String, _ part: String) {
     case "trouble": checkTrouble(folder)
     case "mbr", "gpt": checkPartitions(folder, part.uppercased())
     case "partitions": checkPartitionTrouble(folder)
-    case "keep", "refused", "broken": checkKeep(folder, part)
+    case "keep", "refused", "broken", "returns", "single": checkKeep(folder, part)
     case "ntfs": checkNTFS(folder)
     default: checkWindowAndEvents(folder)
     }

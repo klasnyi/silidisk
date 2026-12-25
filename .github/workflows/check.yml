@@ -1,8 +1,9 @@
-# The app divides disks on a clean Mac, then Windows opens them: chkdsk, formats, files.
+# Windows makes disks with files that are hard to keep, the app works with them on a clean Mac and divides others, then Windows
+# opens those: chkdsk, formats, files.
 name: check
 on:
   push:
-    branches: [main, partitions]
+    branches: [main, keep-files]
   workflow_dispatch:
 permissions:
   contents: read
@@ -10,11 +11,33 @@ concurrency:
   group: check-${{ github.ref }}
   cancel-in-progress: true
 jobs:
-  mac:
-    runs-on: macos-26
-    timeout-minutes: 40
+  source:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    env:
+      PYTHONUTF8: "1"
     steps:
       - uses: actions/checkout@v4
+        with:
+          sparse-checkout: Checks
+      - run: python Checks/ntfs.py ntfs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ntfs
+          path: ntfs
+          retention-days: 3
+  mac:
+    needs: source
+    runs-on: macos-26
+    timeout-minutes: 60
+    env:
+      SILIDISK_NTFS: ${{ github.workspace }}/ntfs
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: ntfs
+          path: ntfs
       - run: ./build.sh
       - run: ./build.sh disks disks
       - uses: actions/upload-artifact@v4
