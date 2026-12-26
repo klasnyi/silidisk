@@ -88,6 +88,11 @@ func writeFiles(_ v: NTFS, _ count: Int = 1100, film: Int = 40_000_000) throws -
     all.files = all.files.filter { !$0.key.hasPrefix(ids[19].name + "/") }
     all.folders.remove(ids[19].name)
     // macOS shows no name longer than 255 bytes; the engine takes 255 letters, see its own tests.
+    // The list of such a folder was once left as an empty block, and macOS did not open it.
+    let empty = try v.create("Опустевшая", in: NTFS.root, isFolder: true)
+    all.folders.insert("Опустевшая")
+    for n in 0..<40 { _ = try v.create("Файл с именем подлиннее \(n)", in: empty) }
+    for i in try v.list(empty) { try v.remove(i.name, in: empty) }
     for name in ["время 12:30?.txt", "🎉👨‍👩‍👧.txt", "точка в конце.", String(repeating: "я", count: 125) + ".txt"] { _ = try put(name, ids[1].name, ids[1].id, dice.bytes(300)) }
     _ = try put("фильм.mkv", ids[2].name, ids[2].id, dice.bytes(film))
     return all
@@ -136,6 +141,8 @@ private func checkByMac(_ i: Image, _ w: Written, _ what: String) {
     let want = Dictionary(uniqueKeysWithValues: w.files.map { ($0.key.precomposedStringWithCanonicalMapping, "\(sum(Data($0.value.data))) \($0.value.made) \($0.value.changed)") })
     let wrong = want.filter { files[$0.key] != $0.value }.map { "\($0.key): \($0.value) | \(files[$0.key] ?? "-")" }
     check("\(what): macOS reads the same \(want.count) files, content and dates", root != "/nowhere" && wrong.isEmpty && files.count == want.count, "\(files.count), \(wrong.prefix(4))")
+    let closed = folders.filter { (try? names(in: root + "/" + $0)) == nil }
+    check("\(what): and opens every folder", closed.isEmpty, "\(closed)")
     check("\(what): and the same folders", folders == Set(w.folders.map(\.precomposedStringWithCanonicalMapping)), "\(folders)")
 }
 func sum(_ d: Data) -> String { SHA256.hash(data: d).map { String(format: "%02x", $0) }.joined() }
