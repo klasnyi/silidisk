@@ -67,13 +67,14 @@ final class Image {
     var connected: Disk? { readDisks().first { $0.id == id && $0.image } }
     var disk: Disk { connected! }
     /// The process that plays the part of this very image. To find it may take longer than to erase the image.
-    lazy var keepers: [pid_t] = {
+    lazy var keepers = findKeepers()
+    func findKeepers() -> [pid_t] {
         var own = false
         return run("/usr/bin/hdiutil", "info").out.split(separator: "\n").compactMap { line in
             if line.hasPrefix("image-path") { own = line.hasSuffix(file) }
             return own && line.hasPrefix("process ID") ? pid_t(line.split(separator: " ").last!) : nil
         }
-    }()
+    }
     /// As if the flash drive were pulled out.
     func pull() { keepers.forEach { kill($0, SIGKILL) } }
     func detach(force: Bool = false) {
@@ -153,6 +154,7 @@ func checkImages(in folder: String, _ part: String) {
     case "partitions": checkPartitionTrouble(folder)
     case "keep", "refused", "broken", "returns", "single": checkKeep(folder, part)
     case "ntfs": checkNTFS(folder)
+    case "writing", "pulled": checkWriting(folder, pulled: part == "pulled")
     default: checkWindowAndEvents(folder)
     }
     check("the disks of this Mac are the same as before", realDisks().map(\.contents) == before)

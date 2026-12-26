@@ -1,4 +1,3 @@
-import CryptoKit
 import Foundation
 
 /// Disks divided by the app, for Windows to look at: raw images, and a list of what has to be on them.
@@ -64,6 +63,22 @@ func makeDisks(in folder: String) {
             check("\(name): another format, \(kept.count) files stay", trouble == nil && kept.count > 300, "\(String(describing: trouble))")
         }
     }
+    disk("written", "MBR", ["ExFAT", "ONE", "R"]) { i, act, p in
+        act(.format(p("ONE"), .windows, "Записано с Mac"))
+        do {
+            let v = try openToWrite(i)
+            let w = try writeFiles(v)
+            try v.close()
+            // Windows shows what a Mac writes in place of the characters it does not take.
+            func there(_ path: String) -> String {
+                path.split(separator: "/").map { n in
+                    let n = n.replacing(":", with: "\u{F022}").replacing("?", with: "\u{F025}")
+                    return n.hasSuffix(".") ? n.dropLast() + "\u{F029}" : n
+                }.joined(separator: "/").precomposedStringWithCanonicalMapping
+            }
+            kept = Dictionary(uniqueKeysWithValues: w.files.map { (there($0.key), sum(Data($0.value.data))) })
+        } catch { check("written: the work goes on to the end", false, "\(error)") }
+    }
     try! JSONSerialization.data(withJSONObject: list, options: [.prettyPrinted]).write(to: URL(fileURLWithPath: folder + "/disks.json"))
 }
 
@@ -74,7 +89,7 @@ private func sums(_ root: String) -> [String: String] {
         let name = String(path.dropFirst(root.count + 1))
         var s = stat()
         guard lstat(path, &s) == 0, s.st_mode & S_IFMT == S_IFREG, !isService(String(name.split(separator: "/")[0])) else { continue }
-        all[name.precomposedStringWithCanonicalMapping] = SHA256.hash(data: try! Data(contentsOf: URL(fileURLWithPath: path))).map { String(format: "%02x", $0) }.joined()
+        all[name.precomposedStringWithCanonicalMapping] = sum(try! Data(contentsOf: URL(fileURLWithPath: path)))
     }
     return all
 }

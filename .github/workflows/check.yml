@@ -3,7 +3,7 @@
 name: check
 on:
   push:
-    branches: [main, keep-files]
+    branches: [main, ntfs-files]
   workflow_dispatch:
 permissions:
   contents: read
@@ -35,7 +35,7 @@ jobs:
       matrix:  # no more than two: a job that waits for a Mac longer than a quarter of an hour is cancelled
         parts:
           - guards-ru guards-en real formats trouble window mbr refused broken single
-          - gpt partitions keep returns ntfs
+          - gpt partitions keep returns writing pulled ntfs
     env:
       SILIDISK_NTFS: ${{ github.workspace }}/ntfs
     steps:

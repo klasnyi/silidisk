@@ -163,7 +163,7 @@ private func untouched(_ error: Error) -> Error {
     case let e as POSIXError: Trouble.unchanged(Int(e.code.rawValue))
     case Trouble.password: Trouble.noAccess
     case Trouble.failed(let code): Trouble.unchanged(code)
-    case Trouble.ntfs: KeepTrouble.unread
+    case is NTFS.Refused: KeepTrouble.unread
     case Trouble.lost: Trouble.gone
     case is Trouble, is KeepTrouble: error
     default: Trouble.unchanged(nil)
@@ -215,10 +215,12 @@ private func copy(
     _ kept: inout Kept, _ p: Partition, _ root: String, _ purpose: Purpose, _ size: Int64, _ d: Disk, _ said: (String) -> Void, _ moved: Moved,
     _ stop: Stop, _ t: Tools
 ) throws {
-    var look: Look?
+    var look: NTFS?
     if p.format == .ntfs {
         said(L("Waiting for the password in the macOS window"))
-        look = try Look(try t.openToRead("/dev/r" + p.bsd), p.size, d.sector)
+        let fd = try t.openToRead("/dev/r" + p.bsd)
+        // It is the app that cannot, the disk may be sound.
+        do { look = try NTFS(fd, p.size, d.sector, writable: false) } catch { throw Trouble.unchanged(nil) }
         said(" ")
     }
     // First without reading the files: whatever stands in the way is found in seconds, not after an hour of copying.

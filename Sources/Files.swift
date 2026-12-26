@@ -53,10 +53,10 @@ func names(in folder: String) throws -> [String] {
 /// Everything on the disk, a folder before what is in it. Of all files only the names of one folder are in memory. `each` gets what can
 /// be read, `no` what stands in the way. `look`: NTFS past macOS, which shows some files wrong without a word (seen 25.12.2026).
 /// `room`: how long the path of the copy is.
-func walk(_ root: String, _ look: Look?, for new: Purpose, room: Int, each: (Item, String) throws -> Void, no: (Obstacle) throws -> Void) throws {
+func walk(_ root: String, _ look: NTFS?, for new: Purpose, room: Int, each: (Item, String) throws -> Void, no: (Obstacle) throws -> Void) throws {
     let doubles = try hasDoubles(root)
-    var left: [(String, UInt64)] = [("", 0)]
-    while let (path, record) = left.popLast() {
+    var left: [(String, UInt64)] = [("", NTFS.root)]
+    while let (path, id) = left.popLast() {
         try autoreleasepool {
             let at = path.isEmpty ? root : root + "/" + path
             func inner(_ n: String) -> String { path.isEmpty ? n : path + "/" + n }
@@ -70,10 +70,10 @@ func walk(_ root: String, _ look: Look?, for new: Purpose, room: Int, each: (Ite
             inside.removeAll {
                 path.isEmpty && isService($0) || doubles && owner($0).map { listxattr($0, nil, 0, XATTR_NOFOLLOW) > 0 } == true
             }
-            var known: [String: Look.Found] = [:]
+            var known: [String: NTFS.Item] = [:]
             var count: [String: Int] = [:]
             if let look {
-                let mine = try look.list(record).filter { !(path.isEmpty && isService($0.name)) }
+                let mine = try look.list(id).filter { !(path.isEmpty && isService($0.name)) }
                 let seen = Set(inside.map(\.precomposedStringWithCanonicalMapping))
                 for f in mine {
                     let name = f.name.precomposedStringWithCanonicalMapping
@@ -112,7 +112,7 @@ func walk(_ root: String, _ look: Look?, for new: Purpose, room: Int, each: (Ite
                 }
                 lines += (1 + (n.utf16.count + 12) / 13) * (item.extra > 0 ? 2 : 1)
                 try each(item, full)
-                if item.kind == .folder { left.append((own, f?.record ?? 0)) }
+                if item.kind == .folder { left.append((own, f?.id ?? 0)) }
             }
             // The limit is 65,536; macOS needs a few for a while.
             if new == .tv, lines > 65_000 { try no(Obstacle(path: path.isEmpty ? "/" : path, why: .tooMany)) }
@@ -126,12 +126,12 @@ extension Unread {
 }
 
 /// What the engine says of a file on NTFS.
-private func obstacle(_ f: Look.Found) -> Obstacle.Why? {
+private func obstacle(_ f: NTFS.Item) -> Obstacle.Why? {
     f.kind & 4 != 0 ? .encrypted : f.kind & 2 != 0 ? (f.size > 0 ? .packed : .link) : nil
 }
 
 /// `pair`: the file whose attributes would lie in this one.
-private func obstacle(_ i: Item, _ name: String, _ full: String, _ f: Look.Found?, for new: Purpose, pair: String?) throws -> Obstacle.Why? {
+private func obstacle(_ i: Item, _ name: String, _ full: String, _ f: NTFS.Item?, for new: Purpose, pair: String?) throws -> Obstacle.Why? {
     guard i.mode & special == 0 else { return .special }
     if let f, (f.kind & 1 != 0) != (i.kind == .folder) || i.kind == .file && f.size != i.size { return .unreadable }
     if new == .tv, i.size >= 4 << 30 { return .tooLarge }
@@ -322,43 +322,4 @@ func setDates(_ i: Item, on path: String) {
     list.commonattr = UInt32(bitPattern: ATTR_CMN_CRTIME)
     var made = time(i.made)
     setattrlist(path, &list, &made, MemoryLayout<timespec>.size, UInt32(FSOPT_NOFOLLOW))
-}
-
-// MARK: NTFS past macOS
-
-final class Look {
-    struct Found {
-        var name: String, record: UInt64, size: Int64, kind: Int32, streams: Int  // the bits are those of disks.h
-    }
-    private let volume: UnsafeMutableRawPointer, fd: Int32
-
-    /// Takes the descriptor over.
-    init(_ fd: Int32, _ size: Int64, _ sector: Int) throws {
-        var why = [CChar](repeating: 0, count: 256)
-        guard let v = disks_open_ntfs(fd, UInt64(size), UInt32(sector), &why, why.count) else {
-            close(fd)
-            // It is the app that cannot, the disk may be sound.
-            throw Trouble.unchanged(nil)
-        }
-        (volume, self.fd) = (v, fd)
-    }
-    deinit {
-        disks_close_ntfs(volume)
-        close(fd)
-    }
-
-    func list(_ folder: UInt64) throws -> [Found] {
-        var all: [Found] = []
-        var why = [CChar](repeating: 0, count: 256)
-        let done = withUnsafeMutablePointer(to: &all) { all in
-            disks_list_ntfs(
-                volume, folder, all,
-                { context, name, record, size, kind, streams in
-                    context!.assumingMemoryBound(to: [Found].self).pointee.append(
-                        Found(name: String(cString: name!), record: record, size: Int64(size), kind: kind, streams: Int(streams)))
-                }, &why, why.count)
-        }
-        guard done == 0 else { throw Trouble.ntfs(String(cString: why)) }
-        return all
-    }
 }

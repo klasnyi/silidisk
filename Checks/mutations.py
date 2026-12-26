@@ -3,7 +3,7 @@ Run: ./build.sh guards [words]: with words, only those whose check has one of th
 import concurrent.futures as cf, glob, os, shutil, subprocess as sp, sys, tempfile, threading
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ENGINE, HEADER = os.environ['SILIDISK_LIBRARY'], os.environ['SILIDISK_HEADER']
-E, B, R, P, C, J, T, D, F, K, A, W = (f'Sources/{n}.swift' for n in ('Eraser', 'Browser', 'Reader', 'Pages', 'Changer', 'Job', 'Table', 'Disk', 'Files', 'Keeper', 'Kept', 'KeepPages'))
+E, B, R, P, C, J, T, D, F, K, A, W, N = (f'Sources/{n}.swift' for n in ('Eraser', 'Browser', 'Reader', 'Pages', 'Changer', 'Job', 'Table', 'Disk', 'Files', 'Keeper', 'Kept', 'KeepPages', 'NTFS'))
 CASES = [ # file, what is there, what instead, the check that must notice
     (E, 't.disks().first(where: { $0.id == d.id }) else { throw Trouble.gone }', 't.disks().first(where: { $0.bsd == d.bsd }) else { throw Trouble.gone }', 'connected again, another record in IOKit'),
     (E, '    guard now.serial == d.serial else { throw Trouble.changed }\n', '', 'another serial number'),
@@ -176,6 +176,13 @@ KEEP = [  # the same with the files kept; the last word is the part of `images` 
     (K, '    guard whole || !there || over else { throw Unreturned.Why.changed }\n', '', "somebody's other file with this name", 'returns'),
     (K, 'guard size == i.size, sum == i.sum else { throw Unread() }', 'guard size + Int64(sum.count) >= 0 else { throw Unread() }', 'a byte has changed on this Mac', 'returns'),
     (K, 'guard tries < 3, p.format != .ntfs, try isReadOnly(mount) else { return mount }', 'if true { return mount }', 'killed at «format»', 'broken'),
+    (N, 'disks_create_ntfs($0, folder, name.precomposedStringWithCanonicalMapping,', 'disks_create_ntfs($0, folder, name,', 'the work goes on to the end', 'writing'),
+    (N, 'other, new.precomposedStringWithCanonicalMapping,', 'other, new.decomposedStringWithCanonicalMapping,', 'at once: the engine reads', 'writing'),
+    (N, 'id, made, changed, $1', 'id, changed, made, $1', 'at once: the engine reads', 'writing'),
+    (N, 'replacing, $1', 'true, $1', 'a file in the way is not replaced unasked', 'writing'),
+    (N, 'try answer { disks_close_ntfs(v, $0, $1) }', '_ = v', 'the disk is marked as closed', 'writing'),
+    (N, 'UInt32(sector), writable,', 'UInt32(sector), true,', 'opened for reading it takes nothing', 'writing'),
+    (N, 'guard code == 0 else {', 'guard code != EIO else { return }; guard code == 0 else {', 'pull 0: it is told at once', 'pulled'),
 ]
 if not os.environ.get('SILIDISK_NTFS'): KEEP = [c for c in KEEP if c[4] != 'ntfs']; print('SILIDISK_NTFS is not set: what needs disks from Windows is left out')
 
