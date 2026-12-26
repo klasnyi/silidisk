@@ -2,7 +2,7 @@ import Foundation
 
 /// An NTFS partition past macOS, which only reads such disks and shows some files wrong. The work is done by the layer in Rust.
 /// One caller at a time. New names go to the disk in one form of «й», as Windows writes it; names of what is there are given back
-/// exactly as `list` gave them.
+/// exactly as `list` gave them. Whether the name is taken in the other form nobody checks here: compare by `sameName` with `list`.
 final class NTFS {
     struct Item: Equatable {
         var name: String, id: UInt64, size: Int64
@@ -17,7 +17,7 @@ final class NTFS {
     private var volume: UnsafeMutableRawPointer?
     private let fd: Int32
 
-    /// Takes the descriptor over. EPERM: Windows has not closed the disk, or sleeps and will come back to it.
+    /// Takes the descriptor over. EPERM: the disk may only be read, see disks.h.
     init(_ fd: Int32, _ size: Int64, _ sector: Int, writable: Bool) throws {
         self.fd = fd
         try answer { disks_open_ntfs(fd, UInt64(size), UInt32(sector), writable, &volume, $0, $1) }
@@ -44,7 +44,7 @@ final class NTFS {
                         let i = item!.pointee
                         context!.assumingMemoryBound(to: [Item].self).pointee.append(
                             Item(
-                                name: String(cString: i.name), id: i.id, size: Int64(i.size), kind: i.kind, streams: Int(i.streams),
+                                name: String(cString: i.name), id: i.id, size: Int64(clamping: i.size), kind: i.kind, streams: Int(i.streams),
                                 made: i.created, changed: i.modified))
                     }, why, room)
             }
@@ -61,7 +61,8 @@ final class NTFS {
     /// 0 at the end of the file.
     func read(_ file: UInt64, at: Int64, into buffer: UnsafeMutableRawBufferPointer) throws -> Int {
         var got = 0
-        try ask { disks_read_ntfs($0, file, UInt64(at), buffer.baseAddress!, buffer.count, &got, $1, $2) }
+        guard let to = buffer.baseAddress else { return 0 }
+        try ask { disks_read_ntfs($0, file, UInt64(at), to, buffer.count, &got, $1, $2) }
         return got
     }
 

@@ -5,7 +5,7 @@ import Foundation
 
 /// What has to be on the disk: the content and the date of every file, by its path.
 struct Written {
-    var files: [String: (data: [UInt8], changed: Int64)] = [:], folders: Set<String> = []
+    var files: [String: (data: [UInt8], made: Int64, changed: Int64)] = [:], folders: Set<String> = []
 }
 private struct Dice: RandomNumberGenerator {
     var state: UInt64
@@ -42,7 +42,7 @@ func writeFiles(_ v: NTFS, _ count: Int = 1100, film: Int = 40_000_000) throws -
             }
         }
         try v.setDates(file, made: day - 1_000_000_000, changed: day)
-        all.files[folder + "/" + name] = (data, day)
+        all.files[folder + "/" + name] = (data, day - 1_000_000_000, day)
         return file
     }
     var ids: [(name: String, id: UInt64)] = []
@@ -66,7 +66,8 @@ func writeFiles(_ v: NTFS, _ count: Int = 1100, film: Int = 40_000_000) throws -
             if data.count > 100 { try more.withUnsafeBytes { try v.write(file, at: 50, UnsafeRawBufferPointer(rebasing: $0[..<50])) } }
             all.files[path]!.data = data + more
             if data.count > 100 { all.files[path]!.data.replaceSubrange(50..<100, with: more[..<50]) }
-            try v.setDates(file, made: 0, changed: all.files[path]!.changed)
+            all.files[path]!.made = 1_000_000_000
+            try v.setDates(file, made: 1_000_000_000, changed: all.files[path]!.changed)
         }
     }
     func moved(_ name: String, _ from: Int, _ to: Int, _ new: String, replacing: Bool = false) throws {
@@ -113,7 +114,7 @@ private func checkByEngine(_ v: NTFS, _ w: Written, _ what: String) throws {
                 if n == 0 { break }
                 data += buffer[..<n]
             }
-            if let f = w.files[own], f.data == data, f.changed == i.changed, Int(i.size) == data.count { continue }
+            if let f = w.files[own], f.data == data, f.changed == i.changed, f.made == i.made, Int(i.size) == data.count { continue }
             bad.append(own)
         }
     }
@@ -130,9 +131,9 @@ private func checkByMac(_ i: Image, _ w: Written, _ what: String) {
         let name = String(path.dropFirst(root.count + 1)).precomposedStringWithCanonicalMapping
         var s = stat()
         guard lstat(path, &s) == 0, !isService(String(name.split(separator: "/")[0])) else { continue }
-        if s.st_mode & S_IFMT == S_IFDIR { folders.insert(name) } else { files[name] = "\((try? Data(contentsOf: URL(fileURLWithPath: path))).map(sum) ?? "-") \(nanoseconds(s.st_mtimespec))" }
+        if s.st_mode & S_IFMT == S_IFDIR { folders.insert(name) } else { files[name] = "\((try? Data(contentsOf: URL(fileURLWithPath: path))).map(sum) ?? "-") \(nanoseconds(s.st_birthtimespec)) \(nanoseconds(s.st_mtimespec))" }
     }
-    let want = Dictionary(uniqueKeysWithValues: w.files.map { ($0.key.precomposedStringWithCanonicalMapping, "\(sum(Data($0.value.data))) \($0.value.changed)") })
+    let want = Dictionary(uniqueKeysWithValues: w.files.map { ($0.key.precomposedStringWithCanonicalMapping, "\(sum(Data($0.value.data))) \($0.value.made) \($0.value.changed)") })
     let wrong = want.filter { files[$0.key] != $0.value }.map { "\($0.key): \($0.value) | \(files[$0.key] ?? "-")" }
     check("\(what): macOS reads the same \(want.count) files, content and dates", root != "/nowhere" && wrong.isEmpty && files.count == want.count, "\(files.count), \(wrong.prefix(4))")
     check("\(what): and the same folders", folders == Set(w.folders.map(\.precomposedStringWithCanonicalMapping)), "\(folders)")
@@ -179,7 +180,11 @@ private func checkWritten(_ folder: String) throws {
     let files = openFiles()
 
     print("Files go to NTFS from Swift")
-    check("a connected disk is not opened for writing", (try? ownTools.open("/dev/r" + i.disk.partitions[0].bsd)) == nil && !i.disk.partitions[0].mounts.isEmpty)
+    // Straight, with the rights: authopen says only that it has failed.
+    let raw = "/dev/r" + i.disk.partitions[0].bsd
+    chmod(raw, 0o600)
+    let taken = open(raw, O_RDWR | O_EXLOCK | O_NONBLOCK)
+    check("a connected disk is not opened for writing", taken < 0 && errno == EBUSY && !i.disk.partitions[0].mounts.isEmpty, "\(taken) \(errno)")
     var v: NTFS? = try openToWrite(i)
     check("nobody connects it meanwhile", autoreleasepool { run("/usr/sbin/diskutil", "mount", i.disk.partitions[0].bsd).code != 0 } && i.disk.partitions[0].mounts.isEmpty)
     let start = Date()
@@ -208,7 +213,7 @@ private func checkWritten(_ folder: String) throws {
     check("a name that is taken, in large letters too", refusal { _ = try v!.create(inside.name.uppercased(), in: one.id) } == EEXIST)
     check("a file in the way is not replaced unasked", refusal { try v!.move(inside.name, in: one.id, to: one.id, as: try v!.list(one.id)[1].name) } == EEXIST)
     check("a folder with files does not go", refusal { try v!.remove(one.name, in: NTFS.root) } == ENOTEMPTY)
-    check("a folder is not a file", refusal { try [1].withUnsafeBytes { try v!.write(one.id, at: 0, $0) } } != nil)
+    check("a folder is not a file", refusal { try [1].withUnsafeBytes { try v!.write(one.id, at: 0, $0) } } == ENOENT)
     check("a name nobody has", refusal { try v!.remove("нет такого", in: NTFS.root) } == ENOENT)
     let gone = try v!.create("на минуту", in: one.id)
     try v!.remove("на минуту", in: one.id)
@@ -234,10 +239,42 @@ private func checkWritten(_ folder: String) throws {
     }
     autoreleasepool { _ = run("/usr/sbin/diskutil", "unmount", p.bsd) }
     isMarked(i, turned: true)
-    let open = openFiles()
-    check("a disk Windows has not closed is not opened for writing, and nothing stays open", refusal { _ = try openToWrite(i) } == EPERM && isMarked(i) == true && openFiles() == open)
+    let held = openFiles()
+    check("a disk Windows has not closed is not opened for writing, and nothing stays open", refusal { _ = try openToWrite(i) } == EPERM && isMarked(i) == true && openFiles() == held)
     chmod("/dev/r" + p.bsd, 0o600)
     try checkByEngine(NTFS(ownTools.openToRead("/dev/r" + p.bsd), p.size, i.disk.sector, writable: false), w, "such a disk may be read")
+}
+
+/// A disk Windows has made, with two files whose names differ only in the size of letters.
+func checkWindowsDisk(_ folder: String, _ image: String) throws {
+    print("Files go to a disk Windows has made")
+    let i = Image(folder, copyOf: image)
+    var v: NTFS? = try openToWrite(i)
+    let twins = try v!.list(NTFS.root).first { $0.name == "Регистр" }!
+    func inside() throws -> [String: (UInt64, String)] {
+        try Dictionary(uniqueKeysWithValues: v!.list(twins.id).map { item in
+            var b = [UInt8](repeating: 0, count: 100)
+            let n = try b.withUnsafeMutableBytes { try v!.read(item.id, at: 0, into: $0) }
+            return (item.name, (item.id, String(decoding: b[..<n], as: UTF8.self)))
+        })
+    }
+    var want = ["Aa.txt": "first", "aA.txt": "second"]
+    check("both are there", try inside().mapValues(\.1) == want, "\(try inside())")
+    var done = 0
+    for (name, id) in try inside().mapValues(\.0) {
+        let code = refusal { try Array("12345".utf8).withUnsafeBytes { try v!.write(id, at: 0, $0) } }
+        if code == nil { want[name]!.replaceSubrange(..<want[name]!.index(want[name]!.startIndex, offsetBy: 5), with: "12345"); done += 1 }
+        check("a change to \(name) does not come to the other file", try (code == nil || code == EPERM) && inside().mapValues(\.1) == want, "\(String(describing: code)) \(try inside())")
+    }
+    check("one of them is changed", done == 1, "\(done)")
+    let new = try writeFiles(v!, 400, film: 3_000_000)
+    try v!.close()
+    v = nil
+    check("the disk is marked as closed", isMarked(i) == false)
+    run("/usr/sbin/diskutil", "mount", i.disk.partitions[0].bsd)
+    let root = rootOf(i)
+    let lost = new.files.filter { (try? Data(contentsOf: URL(fileURLWithPath: root + "/" + $0.key))) != Data($0.value.data) }
+    check("macOS reads all \(new.files.count) new files", lost.isEmpty, "\(lost.keys.prefix(5))")
 }
 
 private func checkPulled(_ folder: String) throws {

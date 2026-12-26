@@ -153,7 +153,9 @@ func checkImages(in folder: String, _ part: String) {
     case "mbr", "gpt": checkPartitions(folder, part.uppercased())
     case "partitions": checkPartitionTrouble(folder)
     case "keep", "refused", "broken", "returns", "single": checkKeep(folder, part)
-    case "ntfs": checkNTFS(folder)
+    case "ntfs":
+        checkNTFS(folder)
+        do { try checkWindowsDisk(folder, ProcessInfo.processInfo.environment["SILIDISK_NTFS"]! + "/hard.vhd") } catch { check("the work goes on to the end", false, "\(error)") }
     case "writing", "pulled": checkWriting(folder, pulled: part == "pulled")
     default: checkWindowAndEvents(folder)
     }

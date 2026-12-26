@@ -178,7 +178,7 @@ KEEP = [  # the same with the files kept; the last word is the part of `images` 
     (K, 'guard tries < 3, p.format != .ntfs, try isReadOnly(mount) else { return mount }', 'if true { return mount }', 'killed at «format»', 'broken'),
     (N, 'disks_create_ntfs($0, folder, name.precomposedStringWithCanonicalMapping,', 'disks_create_ntfs($0, folder, name,', 'the work goes on to the end', 'writing'),
     (N, 'other, new.precomposedStringWithCanonicalMapping,', 'other, new.decomposedStringWithCanonicalMapping,', 'at once: the engine reads', 'writing'),
-    (N, 'id, made, changed, $1', 'id, changed, made, $1', 'at once: the engine reads', 'writing'),
+    (N, 'id, made, changed, $1', 'id, changed, changed, $1', 'at once: the engine reads', 'writing'),
     (N, 'replacing, $1', 'true, $1', 'a file in the way is not replaced unasked', 'writing'),
     (N, 'try answer { disks_close_ntfs(v, $0, $1) }', '_ = v', 'the disk is marked as closed', 'writing'),
     (N, 'UInt32(sector), writable,', 'UInt32(sector), true,', 'opened for reading it takes nothing', 'writing'),

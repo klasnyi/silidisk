@@ -49,6 +49,17 @@ for d in json.load(open(F + '/disks.json', encoding='utf-8')):
                 try: text = open(root + '\\Файл Ёж.txt', encoding='utf-8').read()
                 except OSError as x: text = str(x)
                 check(f'{who}: the file from the Mac', text == v['text'], text)
+            if v['dates']:  # as Explorer shows them: from the folder, before anybody has opened the files
+                shown, left = {}, ['']
+                while left:
+                    at = left.pop()
+                    for e in os.scandir('\\\\?\\' + root + '\\' + at.replace('/', '\\')):
+                        own = at + '/' + e.name if at else e.name
+                        s = e.stat(follow_symlinks=False)
+                        if e.is_dir(follow_symlinks=False): left += [own] if e.name != 'System Volume Information' else []
+                        else: shown[own] = [s.st_birthtime_ns, s.st_mtime_ns]
+                bad = [(f, d, shown.get(f)) for f, d in v['dates'].items() if shown.get(f) != d]
+                check(f'{who}: the folders show the right dates of {len(v["dates"])} files', len(v['dates']) > 300 and not bad, bad[:3])
             if v['files'] or name.startswith('kept'):
                 bad = []
                 for file, was in v['files'].items():

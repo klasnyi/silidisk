@@ -4,6 +4,7 @@ import Foundation
 func makeDisks(in folder: String) {
     var list: [[String: Any]] = []
     var kept: [String: String] = [:]  // the files before their disk got another format
+    var dates: [String: [Int64]] = [:]  // when they were made and changed, for the disk written past macOS
     func disk(_ name: String, _ table: String, _ parts: [String], becomes: String? = nil, _ work: (Image, (Job) -> Void, (String) -> Partition) -> Void) {
         let i = Image(folder, "3g")
         i.layout([table] + parts)
@@ -22,7 +23,7 @@ func makeDisks(in folder: String) {
             }
             volumes.append([
                 "label": p.label.precomposedStringWithCanonicalMapping, "format": p.format!.name, "size": p.size, "start": p.start,
-                "text": text as Any? ?? NSNull(), "files": kept,
+                "text": text as Any? ?? NSNull(), "files": kept, "dates": dates,
             ])
         }
         list.append(["name": name, "table": becomes ?? table, "volumes": volumes, "free": i.disk.gaps.map(\.size)])
@@ -77,6 +78,7 @@ func makeDisks(in folder: String) {
                 }.joined(separator: "/").precomposedStringWithCanonicalMapping
             }
             kept = Dictionary(uniqueKeysWithValues: w.files.map { (there($0.key), sum(Data($0.value.data))) })
+            dates = Dictionary(uniqueKeysWithValues: w.files.map { (there($0.key), [$0.value.made, $0.value.changed]) })
         } catch { check("written: the work goes on to the end", false, "\(error)") }
     }
     try! JSONSerialization.data(withJSONObject: list, options: [.prettyPrinted]).write(to: URL(fileURLWithPath: folder + "/disks.json"))
