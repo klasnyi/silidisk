@@ -1,0 +1,262 @@
+import Foundation
+
+/// Files carried between this Mac and NTFS as the page does it, without the window. The judge is the driver of macOS.
+func checkCarrying(_ folder: String) {
+    do { try checkBothWays(folder); try checkTaken(folder); try checkTroubles(folder); try checkRemoving(folder) } catch { check("the work goes on to the end", false, "\(error)") }
+}
+
+private func shelf(_ i: Image) throws -> Shelf {
+    for bsd in i.disk.partitions.map(\.bsd) { chmod("/dev/r" + bsd, 0o600) }
+    return try Shelf(i.disk, i.disk.partitions[0], ownTools, images: true)
+}
+private func ntfs(_ folder: String, _ size: String) throws -> Image {
+    let i = Image(folder, size)
+    try performInChecks(.erase(.windows, "ПОЛКА"), i.disk, tools: ownTools, images: true)
+    return i
+}
+private func hidden(_ root: String) -> [String] { everyName(root).filter { $0.contains("/.silidisk") } }
+/// What the driver of macOS sees on the disk; `folder` is that of the image.
+private func byMac(_ i: Image, _ inner: String = "") -> [String: String] {
+    if rootOf(i) == "/nowhere" { insist("mount", i.disk.partitions[0].bsd) }
+    return told(rootOf(i) + inner)
+}
+private func put(_ s: Shelf, _ paths: [String], _ into: Thing = DiskPlace.root, _ set: (Carrier) -> Void = { _ in }) -> (Carrier, Error?) {
+    let c = Carrier()
+    c.isThere = s.isThere
+    set(c)
+    var error: Error?
+    do { try s.work { _ in try c.carry(MacPlace.things(paths), from: MacPlace(), to: s.place, into) } } catch let e { error = e }
+    return (c, error)
+}
+private func take(_ s: Shelf, _ names: [String], _ to: String, _ set: (Carrier) -> Void = { _ in }) -> (Carrier, Error?) {
+    let c = Carrier()
+    c.isThere = s.isThere
+    set(c)
+    var error: Error?
+    do {
+        try s.work { _ in
+            let all = try s.place.inside(DiskPlace.root).0.filter { names.isEmpty || names.contains($0.name) }
+            try c.carry(all, from: s.place, to: MacPlace(), Thing(name: "", path: "", isFolder: true, at: to))
+        }
+    } catch let e { error = e }
+    return (c, error)
+}
+private func find(_ s: Shelf, _ path: String...) throws -> Thing {
+    try path.reduce(DiskPlace.root) { at, name in
+        guard let t = try s.place.inside(at).0.first(where: { $0.name == name }) else { throw CarryTrouble.damaged("no \(name)") }
+        return t
+    }
+}
+
+private func checkBothWays(_ folder: String) throws {
+    print("Files go to NTFS and back")
+    let i = try ntfs(folder, "600m")
+    let mine = folder + "/мои"
+    let f = FileManager.default
+    try f.createDirectory(atPath: mine, withIntermediateDirectories: true)
+    fill(mine)
+    // What the page does not carry: links, attributes other than tags, the service files of macOS.
+    for n in ["ссылка", "в никуда", "._пара.txt", "._старый", "._один", ".Trashes"] { try f.removeItem(atPath: mine + "/" + n) }
+    for (n, name) in [(11, XATTR_RESOURCEFORK_NAME), (14, "com.apple.quarantine")] { removexattr(mine + "/Папка/\(n).bin", name, 0) }
+    removexattr(mine + "/CON", XATTR_FINDERINFO_NAME, 0)
+    lchflags(mine + "/CON", 0)
+    f.createFile(atPath: mine + "/.DS_Store", contents: Data("look".utf8))
+    f.createFile(atPath: mine + "/фильм.mkv", contents: Data((0..<40_000_000).map { UInt8(truncatingIfNeeded: $0 &* 2_654_435_761 >> 13) }))
+    let want = told(mine).filter { $0.key != ".DS_Store" }
+    let files = openFiles()
+
+    var s: Shelf? = try shelf(i)
+    check("nothing stands in the way of changes, and macOS has let the partition go", s!.onlyRead == nil && i.disk.partitions[0].mounts.isEmpty)
+    var last = Carrier.Progress()
+    var steady = true
+    let start = Date()
+    let (c, error) = put(s!, try names(in: mine).map { mine + "/" + $0 }) {
+        $0.moved = { p in
+            steady = steady && p.files >= last.files && p.bytes >= last.bytes && p.files <= p.all && p.bytes <= p.allBytes
+            last = p
+        }
+    }
+    let all = want.values.filter { $0.hasPrefix("\(S_IFREG)") }.count
+    check("\(all) files go to the disk, \(tenths(start)) s", error == nil && c.safe == all && c.left.isEmpty && c.skipped == 0, "\(String(describing: error)) \(c.safe) \(c.left.prefix(3))")
+    check("it is told how much is done, and at the end it is all", steady && c.now.files == all && c.now.all == all && c.now.bytes == c.now.allBytes && c.now.bytes > 40_000_000, "\(last)")
+    try s!.close()
+    s = nil
+    let there = byMac(i)
+    check("macOS sees every file, tag and date there", there == want, difference(want, there))
+    check("nothing of ours is left on the disk, and nothing stays open", hidden(rootOf(i)).isEmpty && openFiles() == files, "\(hidden(rootOf(i))) \(openFiles()) \(files)")
+
+    s = try shelf(i)
+    let back = folder + "/обратно"
+    try f.createDirectory(atPath: back, withIntermediateDirectories: true)
+    let (d, trouble) = take(s!, [], back)
+    check("and back to this Mac", trouble == nil && d.safe == all && d.left.isEmpty && told(back) == want && hidden(back).isEmpty, "\(String(describing: trouble)) \(d.left.prefix(3)) \(difference(want, told(back)))")
+    try s!.close()
+    s = nil
+    // A disk Windows has not closed: its files can still be taken.
+    insist("unmount", i.disk.partitions[0].bsd)
+    markNotClosed(i)
+    s = try shelf(i)
+    let third = folder + "/третий"
+    try f.createDirectory(atPath: third, withIntermediateDirectories: true)
+    check("a disk that is not closed gives its files", s!.onlyRead == .notClosed && take(s!, ["Папка"], third).1 == nil && told(third + "/Папка").count == told(mine + "/Папка").count)
+    f.createFile(atPath: folder + "/новый", contents: Data("new".utf8))
+    let (none, _) = put(s!, [folder + "/новый"])
+    check("and takes none", none.safe == 0 && none.left == [Obstacle(path: "новый", why: .unwritten)], "\(none.left)")
+    try s!.close()
+}
+
+private func checkTaken(_ folder: String) throws {
+    print("Names that are taken")
+    let i = try ntfs(folder, "200m")
+    let f = FileManager.default
+    let mine = folder + "/имена"
+    func save(_ path: String, _ text: String) throws {
+        try f.createDirectory(atPath: ((mine + "/" + path) as NSString).deletingLastPathComponent, withIntermediateDirectories: true)
+        f.createFile(atPath: mine + "/" + path, contents: Data(text.utf8))
+    }
+    func texts(_ root: String) -> [String: String] {
+        Dictionary(uniqueKeysWithValues: everyName(root).compactMap { p in
+            let n = String(p.dropFirst(root.count + 1)).precomposedStringWithCanonicalMapping
+            return isService(String(n.split(separator: "/")[0])) ? nil : f.contents(atPath: p).map { (n, String(decoding: $0, as: UTF8.self)) }
+        })
+    }
+    for (n, t) in [("Фото/лето.txt", "old"), ("Фото/Зима й.txt", "old"), ("Фото/осень.txt", "old"), ("Фото/только там.txt", "old"), ("папка или файл", "old")] { try save(n, t) }
+    let s = try shelf(i)
+    check("the first files", put(s, [mine + "/Фото", mine + "/папка или файл"]).1 == nil, quiet: true)
+    try f.removeItem(atPath: mine)
+    // The same names in other letters and with «й» in two pieces.
+    for (n, t) in [("Фото/ЛЕТО.txt", "new"), ("Фото/Зима й.txt".decomposedStringWithCanonicalMapping, "new"), ("Фото/осень.txt", "new"), ("Фото/весна.txt", "new"), ("папка или файл/внутри.txt", "new")] { try save(n, t) }
+    var asked: [String] = []
+    let (c, error) = put(s, [mine + "/Фото", mine + "/папка или файл"]) {
+        $0.ask = { q in
+            asked.append(q.new.name.precomposedStringWithCanonicalMapping + (q.mayReplace ? "" : " only beside"))
+            return (q.new.name.hasPrefix("ЛЕТО") ? .replace : q.new.name.hasPrefix("Зима") ? .both : q.new.name.hasPrefix("осень") ? .skip : .both, false)
+        }
+    }
+    check("folders with one name become one, and it is asked about every file", error == nil && asked.sorted() == ["Зима й.txt", "ЛЕТО.txt", "осень.txt", "папка или файл only beside"].sorted() && c.skipped == 1, "\(String(describing: error)) \(asked)")
+    let want = ["Фото/ЛЕТО.txt": "new", "Фото/Зима й.txt": "old", "Фото/Зима й 2.txt": "new", "Фото/осень.txt": "old", "Фото/весна.txt": "new", "Фото/только там.txt": "old", "папка или файл": "old", "папка или файл 2/внутри.txt": "new"]
+    try s.close()
+    _ = byMac(i)
+    check("replaced, kept beside and skipped as it was answered", texts(rootOf(i)) == want, "\(texts(rootOf(i)))")
+
+    let again = try shelf(i)
+    asked = []
+    var (d, e) = put(again, [mine + "/Фото"]) { $0.ask = { q in asked.append(q.new.name); return (.replace, true) } }
+    check("«for the others too» asks once", e == nil && asked.count == 1 && d.safe == 4, "\(asked) \(d.safe)")
+    (d, e) = put(again, [mine + "/Фото"]) { $0.ask = { _ in throw KeepTrouble.stopped } }
+    check("the question may stop the work", e as? KeepTrouble == .stopped && d.safe == 0)
+    // The other way: onto this Mac.
+    let here = folder + "/сюда"
+    try f.createDirectory(atPath: here + "/Фото", withIntermediateDirectories: true)
+    for (n, t) in [("Фото/ЛЕТО.txt", "mine"), ("Фото/весна.txt", "mine"), ("Фото/мой.txt", "mine")] { f.createFile(atPath: here + "/" + n, contents: Data(t.utf8)) }
+    (d, e) = take(again, ["Фото"], here) { $0.ask = { q in (q.new.name == "ЛЕТО.txt" ? .replace : .both, false) } }
+    let got = texts(here)
+    check("the same on this Mac", e == nil && got["Фото/ЛЕТО.txt"] == "new" && got["Фото/весна.txt"] == "mine" && got["Фото/весна 2.txt"] == "new" && got["Фото/мой.txt"] == "mine" && got["Фото/только там.txt"] == "old" && hidden(here).isEmpty, "\(String(describing: e)) \(got)")
+    try again.close()
+    let long = String(repeating: "я", count: 251) + ".txt"
+    check("a second name", Carrier.another("a.txt", false) { $0 == "a 2.txt" } == "a 3.txt" && Carrier.another("a.b", true) { _ in false } == "a.b 2" && Carrier.another(".x", false) { _ in false } == ".x 2" && Carrier.another(long, false) { _ in false }.utf16.count == 255)
+}
+
+private func checkTroubles(_ folder: String) throws {
+    print("What goes wrong on the way")
+    let i = try ntfs(folder, "120m")
+    let f = FileManager.default
+    let mine = folder + "/беды"
+    try f.createDirectory(atPath: mine + "/разное", withIntermediateDirectories: true)
+    symlink("a.txt", mine + "/разное/ссылка")
+    mkfifo(mine + "/разное/труба", 0o600)
+    f.createFile(atPath: mine + "/разное/a.txt", contents: Data("a".utf8))
+    f.createFile(atPath: mine + "/разное/closed.txt", contents: Data("b".utf8))
+    chmod(mine + "/разное/closed.txt", 0)
+    var s: Shelf? = try shelf(i)
+    let (c, error) = put(s!, [mine + "/разное"])
+    check("what cannot be carried is named, the others are there", error == nil && c.safe == 1 && c.left.sorted { $0.path < $1.path } == [Obstacle(path: "разное/closed.txt", why: .unreadable), Obstacle(path: "разное/ссылка", why: .link), Obstacle(path: "разное/труба", why: .special)], "\(String(describing: error)) \(c.left)")
+    // No room: before anything is written, and in the middle.
+    f.createFile(atPath: mine + "/большой", contents: nil)
+    truncate(mine + "/большой", 200 << 20)
+    let (d, full) = put(s!, [mine + "/большой"])
+    check("too large a file is refused before the work", { if case .noRoom(let n?) = full as? CarryTrouble { n > 80 << 20 } else { false } }() && d.safe == 0 && d.now.bytes == 0, "\(String(describing: full))")
+    truncate(mine + "/большой", 60 << 20)
+    check("one of them fits", put(s!, [mine + "/большой"]).1 == nil)
+    let (e, again) = put(s!, [mine + "/большой"]) { $0.ask = { _ in (.replace, true) } }
+    check("a file is not replaced when there is no room for both, and it stays", { if case .noRoom(let n?) = again as? CarryTrouble { n > 0 } else { false } }() && e.safe == 0 && (try? find(s!, "большой").size) == 60 << 20, "\(String(describing: again))")
+    // Stopped in the middle of a file.
+    f.createFile(atPath: mine + "/средний", contents: Data(count: 30 << 20))
+    f.createFile(atPath: mine + "/a.txt", contents: Data("a".utf8))
+    let (g, stopped) = put(s!, [mine + "/a.txt", mine + "/средний"]) { c in c.moved = { if $0.bytes > 10 << 20 { c.stop.ask() } } }
+    let names = try s!.place.volume.list(NTFS.root).map(\.name)
+    check("stopped: what is whole stays, nothing half done is left", stopped as? KeepTrouble == .stopped && g.safe == 1 && names.contains("a.txt") && !names.contains("средний") && !names.contains { $0.hasPrefix(".silidisk") }, "\(String(describing: stopped)) \(g.safe) \(names)")
+    // The source goes away in the middle of the work.
+    try f.createDirectory(atPath: mine + "/уйдёт", withIntermediateDirectories: true)
+    for n in 0..<5 { f.createFile(atPath: mine + "/уйдёт/\(n)", contents: Data(count: 100)) }
+    let (h, odd) = put(s!, [mine + "/уйдёт"]) { $0.moved = { if $0.files == 2 { try? f.removeItem(atPath: mine + "/уйдёт/4") } } }
+    check("a file thrown away meanwhile is named", odd == nil && h.safe == 4 && h.left == [Obstacle(path: "уйдёт/4", why: .unreadable)], "\(String(describing: odd)) \(h.left)")
+    try s!.close()
+    s = nil
+    let was = byMac(i)
+
+    // The disk is pulled out in the middle of a file.
+    for n in 0..<2 {
+        i.keepers = i.findKeepers()
+        precondition(!i.keepers.isEmpty, "nobody to stop")
+        s = try shelf(i)
+        let (p, gone) = put(s!, [mine + "/разное/a.txt", mine + "/средний"]) { c in
+            c.ask = { _ in (.both, true) }
+            c.moved = { if $0.bytes > 10 << 20 { i.pull() } }
+        }
+        check("pull \(n): it is told that the disk is gone", gone as? CarryTrouble == .gone, "\(String(describing: gone)) \(p.safe)")
+        try? s!.close()
+        s = nil
+        i.attach([])
+        // The layer writes everything that was sent; what was not whole lies aside and goes when the page is opened again.
+        s = try shelf(i)
+        let left = try s!.place.volume.list(NTFS.root).map(\.name)
+        check("pull \(n): opened again, nothing half done is left", !left.contains { $0.hasPrefix(".silidisk") } && !left.contains("средний"), "\(left)")
+        try s!.close()
+        s = nil
+    }
+    let now = byMac(i)
+    check("after two pulls all files are as they were", was.allSatisfy { now[$0.key] == $0.value }, difference(was, now))
+    // A folder of the person with a name like ours is not touched.
+    s = try shelf(i)
+    let v = s!.place.volume
+    for name in [".silidisk-files-моя", ".silidisk-files-" + UUID().uuidString] {
+        let id = try v.create(name, in: NTFS.root, isFolder: true)
+        _ = try v.create("важное.txt", in: id)
+    }
+    try s!.close()
+    s = try shelf(i)
+    let kept = try s!.place.volume.list(NTFS.root).filter { $0.name.hasPrefix(".silidisk") }
+    check("a folder of the person with a name like ours stays", try kept.count == 2 && kept.allSatisfy { try s!.place.volume.list($0.id).count == 1 })
+    try s!.close()
+}
+
+private func checkRemoving(_ folder: String) throws {
+    print("Folders and names on the disk")
+    let i = try ntfs(folder, "120m")
+    let s = try shelf(i)
+    let v = s.place.volume
+    let a = try s.work { try Carrier.makeFolder("Архив й".decomposedStringWithCanonicalMapping, in: DiskPlace.root, $0) }
+    check("a name that is taken, in other letters", { do { _ = try Carrier.makeFolder("АРХИВ Й", in: DiskPlace.root, v); return false } catch { return error as? CarryTrouble == .taken } }())
+    for bad in ["", "a/b", "..", String(repeating: "a", count: 256)] {
+        check("a bad name \(bad.prefix(5))", { do { _ = try Carrier.makeFolder(bad, in: DiskPlace.root, v); return false } catch { return error as? CarryTrouble == .badName } }(), quiet: true)
+    }
+    let b = try v.create("внутри", in: a, isFolder: true)
+    for n in 0..<30 { _ = try v.create("\(n)", in: n % 2 == 0 ? a : b) }
+    _ = try v.create("._скрытый", in: b)
+    _ = try v.create("останется.txt", in: NTFS.root)
+    try s.work { try Carrier.rename(find(s, "Архив й"), to: "архив й", in: DiskPlace.root, $0) }
+    try s.work { try Carrier.rename(find(s, "архив й"), to: "Время 12:30", in: DiskPlace.root, $0) }
+    check("renamed in the size of letters, and to a name Windows does not take", (try? find(s, "Время 12:30", "внутри")) != nil)
+    let all = [try find(s, "Время 12:30")]
+    check("it is told how many files go", Carrier.countAll(all, v) == 31)
+    let stopping = Carrier()
+    stopping.moved = { if $0.files == 5 { stopping.stop.ask() } }
+    check("removing may be stopped", { do { try s.work { try stopping.remove(all, in: DiskPlace.root, $0) }; return false } catch { return error as? KeepTrouble == .stopped } }() && Carrier.countAll(all, v) == 26)
+    let c = Carrier()
+    try s.work { try c.remove(all, in: DiskPlace.root, $0) }
+    check("a folder goes with all that is in it", try c.safe == 26 && c.left.isEmpty && s.place.inside(DiskPlace.root).0.map(\.name) == ["останется.txt"], "\(c.safe) \(c.left)")
+    try s.close()
+    let now = byMac(i)
+    check("macOS sees the same", Array(now.keys) == ["останется.txt"], "\(now.keys)")
+}

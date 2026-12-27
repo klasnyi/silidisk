@@ -81,7 +81,7 @@ case "$1" in
         part() { while (( at_once > 0 && ${#jobstates} >= at_once )); do sleep 0.2; done; local out="$t/$1.txt"; shift; "$t/checks" "$@" > "$out" 2>&1 & pids+=($!); }
         # The disks from Windows are made by Checks/ntfs.py; their folder is named in SILIDISK_NTFS.
         [[ -n "${SILIDISK_NTFS:-}" ]] && ntfs=(ntfs) || { ntfs=(); echo "SILIDISK_NTFS is not set: disks from Windows are not checked"; }
-        all=(guards-ru guards-en real formats trouble replaced window mbr gpt partitions keep refused broken returns single writing pulled $ntfs)
+        all=(guards-ru guards-en real formats trouble replaced window mbr gpt partitions keep refused broken returns single writing pulled carrying $ntfs)
         parts=("${@:3}"); (( ${#parts} )) || parts=($all)
         for n in $parts; do (( ${all[(Ie)$n]} )) || { echo "Unknown part: $n"; exit 64; }; done
         for n in $parts; do

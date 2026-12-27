@@ -13,7 +13,7 @@ struct Item: Equatable {
 
 /// Why a file cannot be carried over.
 struct Obstacle: Equatable {
-    enum Why { case packed, link, encrypted, unreadable, unseen, special, sameName, tooLarge, tooDeep, tooMany, attributes, name }
+    enum Why { case packed, link, encrypted, unreadable, unwritten, unseen, special, sameName, tooLarge, tooDeep, tooMany, attributes, name }
     var path: String, why: Why
 }
 

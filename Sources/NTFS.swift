@@ -12,44 +12,64 @@ final class NTFS {
     }
     /// The number from errno.h: ENOSPC, EEXIST and so on.
     struct Refused: Error, Equatable { var code: Int32, why: String }
+    /// Why the disk must not be written to; the numbers are those of disks.h.
+    enum OnlyRead: Int32 { case notClosed = 1, asleep, damaged, smallBlocks }
     static let root: UInt64 = 0
 
     private var volume: UnsafeMutableRawPointer?
-    private let fd: Int32
+    private var fd: Int32
+    /// Told if it was to be opened for writing: then it is open for reading.
+    private(set) var onlyRead: OnlyRead?
 
-    /// Takes the descriptor over. EPERM: the disk may only be read, see disks.h.
+    /// Takes the descriptor over.
     init(_ fd: Int32, _ size: Int64, _ sector: Int, writable: Bool) throws {
         self.fd = fd
-        try answer { disks_open_ntfs(fd, UInt64(size), UInt32(sector), writable, &volume, $0, $1) }
+        var why: Int32 = 0
+        try answer { disks_open_ntfs(fd, UInt64(size), UInt32(sector), writable, &volume, &why, $0, $1) }
+        if why != 0 { onlyRead = OnlyRead(rawValue: why) ?? .damaged }
     }
-    deinit {
-        try? close()
-        Darwin.close(fd)
-    }
+    deinit { try? close() }
 
-    /// Only after this the disk is marked as closed and may be taken out. The object is of no use any more.
+    /// The disk is marked as closed, and macOS may have it. The object is of no use any more.
     func close() throws {
+        defer {
+            if fd >= 0 { Darwin.close(fd) }
+            fd = -1
+        }
         guard let v = volume else { return }
         volume = nil
         try answer { disks_close_ntfs(v, $0, $1) }
     }
 
+    /// Everything is on the disk and it is marked as closed, as after `close`, but the work can go on: the next change marks it again.
+    func rest() throws { try ask { disks_rest_ntfs($0, $1, $2) } }
+
+    /// The whole folder or an error.
     func list(_ folder: UInt64) throws -> [Item] {
-        var all: [Item] = []
-        try withUnsafeMutablePointer(to: &all) { all in
-            try ask { v, why, room in
-                disks_list_ntfs(
-                    v, folder, all,
-                    { context, item in
-                        let i = item!.pointee
-                        context!.assumingMemoryBound(to: [Item].self).pointee.append(
-                            Item(
-                                name: String(cString: i.name), id: i.id, size: Int64(clamping: i.size), kind: i.kind, streams: Int(i.streams),
-                                made: i.created, changed: i.modified))
-                    }, why, room)
-            }
-        }
+        let (all, trouble) = look(folder)
+        if let trouble { throw trouble }
         return all
+    }
+
+    /// What can be read of a folder, and what is wrong if that may not be all. Only to show it: whoever decides by a list takes `list`.
+    func look(_ folder: UInt64) -> ([Item], Error?) {
+        var all: [Item] = []
+        do {
+            try withUnsafeMutablePointer(to: &all) { all in
+                try ask { v, why, room in
+                    disks_list_ntfs(
+                        v, folder, all,
+                        { context, item in
+                            let i = item!.pointee
+                            context!.assumingMemoryBound(to: [Item].self).pointee.append(
+                                Item(
+                                    name: String(cString: i.name), id: i.id, size: Int64(clamping: i.size), kind: i.kind, streams: Int(i.streams),
+                                    made: i.created, changed: i.modified))
+                        }, why, room)
+                }
+            }
+        } catch { return (all, error) }
+        return (all, nil)
     }
 
     func create(_ name: String, in folder: UInt64, isFolder: Bool = false) throws -> UInt64 {
@@ -72,6 +92,20 @@ final class NTFS {
     }
 
     func setDates(_ id: UInt64, made: Int64, changed: Int64) throws { try ask { disks_date_ntfs($0, id, made, changed, $1, $2) } }
+
+    /// An extended attribute as macOS knows it; nil if there is none, and for one too long to be a tag.
+    func attribute(_ name: String, of id: UInt64) throws -> Data? {
+        var data = Data(count: 1 << 16)
+        var got = 0
+        do {
+            try data.withUnsafeMutableBytes { b in try ask { disks_attribute_ntfs($0, id, name, b.baseAddress, b.count, &got, $1, $2) } }
+        } catch let e as Refused where e.code == ENOENT { return nil }
+        return got < data.count ? data.prefix(got) : nil
+    }
+
+    func setAttribute(_ name: String, of id: UInt64, _ value: Data) throws {
+        try value.withUnsafeBytes { b in try ask { disks_set_attribute_ntfs($0, id, name, b.baseAddress, b.count, $1, $2) } }
+    }
 
     /// A file or an empty folder.
     func remove(_ name: String, in folder: UInt64) throws { try ask { disks_remove_ntfs($0, folder, name, $1, $2) } }

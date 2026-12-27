@@ -246,6 +246,7 @@
 "macOS cannot read it" = "macOS не может его прочитать";
 "macOS did not let the app read some of the files. Allow Silidisk the removable volumes in System Settings → Privacy & Security → Files & Folders and start again." = "macOS не дала программе прочитать часть файлов. Разрешите Silidisk съёмные тома: Системные настройки → Конфиденциальность и безопасность → Файлы и папки, и начните снова.";
 "macOS does not show this file" = "macOS не показывает этот файл";
+"It could not be written" = "Не удалось записать";
 "wait for the disk" = "ждут диск";
 "The copy on this Mac came out different from the files on the disk. Start again." = "Копия на этом Mac не совпала с файлами на диске. Начните снова.";
 "FAT32 cannot take so many files in one folder" = "FAT32 не вмещает столько файлов в одной папке";

@@ -161,6 +161,7 @@ extension Browser {
             case .link: L("A link made by Windows, it would not work in another format")
             case .encrypted: L("Encrypted by Windows")
             case .unreadable: L("macOS cannot read it")
+            case .unwritten: L("It could not be written")
             case .unseen: L("macOS does not show this file")
             case .special: L("Not a file with content")
             case .sameName: L("In \(job.purpose!.format.name) this name is the same as another one in the folder")

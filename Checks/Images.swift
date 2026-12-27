@@ -164,6 +164,7 @@ func checkImages(in folder: String, _ part: String) {
         checkNTFS(folder)
         do { try checkWindowsDisk(folder, ProcessInfo.processInfo.environment["SILIDISK_NTFS"]! + "/hard.vhd") } catch { check("the work goes on to the end", false, "\(error)") }
     case "writing", "pulled": checkWriting(folder, pulled: part == "pulled")
+    case "carrying": checkCarrying(folder)
     default: checkWindowAndEvents(folder)
     }
     check("the disks of this Mac are the same as before", realDisks().map(\.contents) == before)

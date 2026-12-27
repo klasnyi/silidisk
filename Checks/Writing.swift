@@ -148,13 +148,13 @@ private func checkByMac(_ i: Image, _ w: Written, _ what: String) {
 func sum(_ d: Data) -> String { SHA256.hash(data: d).map { String(format: "%02x", $0) }.joined() }
 
 /// The mark Windows and the engine leave on a disk they work with, read here without the engine; nil: it is not where it always is.
-/// `turned`: and it is changed, as if somebody else had left the disk so.
+/// `turned`: and it is changed, as if somebody else had left the disk so. `held`: who works with the disk lets nobody else open it.
 @discardableResult
-private func isMarked(_ i: Image, turned: Bool = false) -> Bool? {
+private func isMarked(_ i: Image, turned: Bool = false, held: Int32? = nil) -> Bool? {
     let path = "/dev/r" + i.disk.partitions[0].bsd
     chmod(path, 0o600)
-    let fd = open(path, turned ? O_RDWR : O_RDONLY)
-    defer { close(fd) }
+    let fd = held ?? open(path, turned ? O_RDWR : O_RDONLY)
+    defer { if held == nil { close(fd) } }
     var b = [UInt8](repeating: 0, count: 4096)
     func number(_ at: Int, _ n: Int) -> Int { (0..<n).reduce(0) { $0 | Int(b[at + $1]) << ($1 * 8) } }
     guard fd >= 0, pread(fd, &b, 4096, 0) == 4096, number(3, 4) == 0x5346_544E else { return nil }
@@ -172,13 +172,20 @@ private func isMarked(_ i: Image, turned: Bool = false) -> Bool? {
     return b[mark] & 1 != 0
 }
 
+/// As Windows leaves a disk that was pulled out.
+func markNotClosed(_ i: Image) { isMarked(i, turned: true) }
+
 private func refusal(_ work: () throws -> Void) -> Int32? {
     do { try work() } catch let e as NTFS.Refused { return e.code } catch { return -1 }
     return nil
 }
 
 func checkWriting(_ folder: String, pulled: Bool) {
-    do { try pulled ? checkPulled(folder) : checkWritten(folder) } catch { check("the work goes on to the end", false, "\(error)") }
+    do {
+        if pulled { return try checkPulled(folder) }
+        try checkWritten(folder)
+        try checkResting(folder)
+    } catch { check("the work goes on to the end", false, "\(error)") }
 }
 
 private func checkWritten(_ folder: String) throws {
@@ -247,9 +254,94 @@ private func checkWritten(_ folder: String) throws {
     autoreleasepool { _ = run("/usr/sbin/diskutil", "unmount", p.bsd) }
     isMarked(i, turned: true)
     let held = openFiles()
-    check("a disk Windows has not closed is not opened for writing, and nothing stays open", refusal { _ = try openToWrite(i) } == EPERM && isMarked(i) == true && openFiles() == held)
+    do {
+        let v = try openToWrite(i)
+        check("a disk Windows has not closed is opened only for reading, and it is told why", v.onlyRead == .notClosed && refusal { _ = try v.create("a", in: NTFS.root) } == EPERM, "\(String(describing: v.onlyRead))")
+        try checkByEngine(v, w, "such a disk may be read")
+        try v.close()
+    }
+    check("it stays marked, and nothing stays open", isMarked(i) == true && openFiles() == held)
+}
+
+private let tags = "com.apple.metadata:_kMDItemUserTags"
+
+/// The window leaves the disk closed after everything it does, and goes on with the same descriptor.
+private func checkResting(_ folder: String) throws {
+    print("The disk is closed between two pieces of work")
+    let i = Image(folder, "200m")
+    try performInChecks(.erase(.windows, "ЗАПИСЬ"), i.disk, tools: ownTools, images: true)
+    let p = i.disk.partitions[0]
+    run("/usr/sbin/diskutil", "unmount", p.bsd)
     chmod("/dev/r" + p.bsd, 0o600)
-    try checkByEngine(NTFS(ownTools.openToRead("/dev/r" + p.bsd), p.size, i.disk.sector, writable: false), w, "such a disk may be read")
+    let fd = try ownTools.open("/dev/r" + p.bsd)
+    var v: NTFS? = try NTFS(fd, p.size, i.disk.sector, writable: true)
+    check("nothing stands in the way of writing", v!.onlyRead == nil)
+    var data: [String: [UInt8]] = [:]
+    var dice = Dice(state: 3)
+    let tag = try PropertyListSerialization.data(fromPropertyList: ["Важное", "Красный\n6"], format: .binary, options: 0)
+    var marks: [Bool?] = []
+    for n in 0..<4 {
+        let id = try v!.create("дело \(n)", in: NTFS.root, isFolder: n == 3)
+        if n < 3 {
+            data["дело \(n)"] = dice.bytes(200_000)
+            try data["дело \(n)"]!.withUnsafeBytes { try v!.write(id, at: 0, $0) }
+        }
+        try v!.setAttribute(tags, of: id, tag)
+        check("a tag comes back \(n)", try v!.attribute(tags, of: id) == tag && v!.attribute("test", of: id) == nil, quiet: true)
+        try v!.sync()
+        marks.append(isMarked(i, held: fd))
+        try v!.rest()
+        marks.append(isMarked(i, held: fd))
+    }
+    check("it is marked while files are written, and closed after each of them", marks == [true, false, true, false, true, false, true, false], "\(marks)")
+    // Taken out while nothing is done.
+    i.keepers = i.findKeepers()
+    precondition(!i.keepers.isEmpty, "nobody to stop")
+    i.pull()
+    sleep(1)
+    check("the disk is gone: it is told by the next piece of work", refusal { _ = try v!.create("поздно", in: NTFS.root) } == EIO)
+    v = nil
+    i.attach([])
+    check("taken out while nothing was done, it is closed", isMarked(i) == false, "\(String(describing: isMarked(i)))")
+    run("/usr/sbin/diskutil", "mount", i.disk.partitions[0].bsd)
+    let root = rootOf(i)
+    let lost = data.filter { (try? Data(contentsOf: URL(fileURLWithPath: root + "/" + $0.key))) != Data($0.value) }.keys
+    check("and macOS reads every file", root != "/nowhere" && lost.isEmpty && (try? names(in: root))?.contains("поздно") == false, "\(lost)")
+    let seen = (0..<4).map { n in try? URL(fileURLWithPath: root + "/дело \(n)").resourceValues(forKeys: [.tagNamesKey]).tagNames }
+    check("and its tags are those of Finder", seen == Array(repeating: ["Важное", "Красный"], count: 4), "\(seen)")
+
+    // A block of the list of a folder is damaged: the rest is shown, but nobody may take it for all there is.
+    v = try openToWrite(i)
+    let many = try v!.create("много", in: NTFS.root, isFolder: true)
+    for n in 0..<300 { _ = try v!.create("имя подлиннее, чтобы блоков было много \(n)", in: many) }
+    try v!.close()
+    v = nil
+    check("a block of the list is spoiled", spoilList(i, "имя подлиннее, чтобы блоков было много 150"), quiet: true)
+    v = try openToWrite(i)
+    let (part, trouble) = v!.look(many)
+    check("a damaged folder shows what can be read, and that it is not all", (1..<300).contains(part.count) && trouble != nil, "\(part.count) \(String(describing: trouble))")
+    check("and a list of it is refused", refusal { _ = try v!.list(many) } == EIO)
+    check("the other folders are whole", v!.look(NTFS.root).0.count == 5 && v!.look(NTFS.root).1 == nil)
+    try v!.close()
+}
+
+/// Finds the block of a folder's list with this name in it and spoils its first letters. Older copies of the block may lie about.
+private func spoilList(_ i: Image, _ name: String) -> Bool {
+    let path = "/dev/r" + i.disk.partitions[0].bsd
+    chmod(path, 0o600)
+    let fd = open(path, O_RDWR)
+    defer { close(fd) }
+    let want = Data(name.precomposedStringWithCanonicalMapping.utf16.flatMap { [UInt8($0 & 255), UInt8($0 >> 8)] })
+    var b = Data(count: 4096)
+    var done = false
+    for at in stride(from: off_t(0), to: off_t(i.disk.partitions[0].size), by: 4096) {
+        guard b.withUnsafeMutableBytes({ pread(fd, $0.baseAddress, 4096, at) }) == 4096 else { break }
+        guard b.prefix(4) == Data("INDX".utf8), b.range(of: want) != nil else { continue }
+        b[0] = 0
+        guard b.withUnsafeBytes({ pwrite(fd, $0.baseAddress, 4096, at) }) == 4096 else { return false }
+        done = true
+    }
+    return done
 }
 
 /// A disk Windows has made, with two files whose names differ only in the size of letters.
