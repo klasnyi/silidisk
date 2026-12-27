@@ -20,7 +20,7 @@ A partition is closed first, and if an app has files open on it, nothing happens
 
 ## What it cannot do yet
 
-- **Write files to NTFS.** For now files on such a disk can be opened and copied, as macOS allows without the app. Writing from Finder is planned.
+- **Write files to NTFS.** For now files on such a disk can be opened and copied, as macOS allows without the app. This is what comes next, first in the window of the app.
 - Change the size of a partition with files on it.
 - Keep the files when the new format is NTFS, when a whole disk has several partitions or more than one hidden, or when an APFS partition has several volumes. There is no “Keep the files” on the page then, and formatting erases them.
 - Format one partition for a Mac on a disk with the old partition table, MBR: macOS loses such a partition. The whole disk can be formatted for a Mac.
@@ -80,10 +80,11 @@ It downloads the NTFS engine, builds it and puts the app into `build/Silidisk.ap
 |---|---|
 | `Sources/Eraser.swift` | erasing a whole disk, the conditions for touching any disk, NTFS |
 | `Sources/Job.swift`, `Changer.swift` | what the person asks for, how the disk will look afterwards, and how it is done with one partition |
-| `Sources/Keeper.swift`, `Files.swift`, `Kept.swift` | another format with the files kept: the order of the work, one file with everything that belongs to it, the copy on this Mac |
+| `Sources/Keeper.swift`, `Returner.swift`, `Files.swift`, `Kept.swift` | another format with the files kept: the order of the work, one file with everything that belongs to it, the copy on this Mac |
 | `Sources/Table.swift` | a new line in the old partition table, MBR, which macOS cannot add |
 | `Sources/Reader.swift` | the disks as they are at this moment, and the events of the system |
 | `Sources/System.swift` | `diskutil`, ejecting, the password window, who keeps a disk busy |
+| `Sources/Watch.swift` | what happens when a disk is taken out in the middle: no other disk gets its number |
 | `Sources/Disk.swift` | formats, purposes, rules for names |
 | `Sources/Browser.swift`, `Pages.swift`, `KeepPages.swift`, `Layout.swift`, `Sidebar.swift`, `Views.swift` | the window |
 | `Checks/` | everything below |
@@ -91,7 +92,7 @@ It downloads the NTFS engine, builds it and puts the app into `build/Silidisk.ap
 `./build.sh check` tries every condition of erasing on invented disks, then really erases disk images of its own, pulling some of them out in the middle; macOS is the judge.
 Partitions are checked the same way, and Windows opens the disks they are on: formats, files, `chkdsk`.
 Keeping the files is checked on disks made by macOS and by Windows: the app is killed at every step, the disk is pulled out, formatting fails, bytes of the copy are changed, and all files have to be there in the end or be named.
-`./build.sh guards` takes 167 protections out of a copy of the code, one at a time, and makes sure the checks notice each.
+`./build.sh guards` takes 186 protections out of a copy of the code, one at a time, and makes sure the checks notice each. One of them is left out on your own Mac: without it macOS would erase whatever disk is connected in those seconds. On GitHub all of them run.
 
 ## Thanks
 

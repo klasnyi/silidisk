@@ -34,7 +34,7 @@ jobs:
       fail-fast: false
       matrix:  # no more than two: a job that waits for a Mac longer than a quarter of an hour is cancelled
         parts:
-          - guards-ru guards-en real formats trouble window mbr refused broken single
+          - guards-ru guards-en real formats trouble replaced window mbr refused broken single
           - gpt partitions keep returns writing pulled ntfs
     env:
       SILIDISK_NTFS: ${{ github.workspace }}/ntfs

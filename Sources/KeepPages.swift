@@ -44,12 +44,12 @@ extension Browser {
         } else if reads {
             body.append(passwordBox(L("The app first reads the partition table to see that nothing is hidden in the free space.")))
         }
+        // No Return key on purpose: pressed twice, it would leave this page unread.
+        let go = button(L("Change Format")) { [unowned self] in showKeepWork(d, job) }
+        go.bezelColor = .controlAccentColor
         show(
             body, left: [button(L("Back")) { [unowned self] in showChoice(shown ?? d, target, purpose, name: job.typed) }],
-            right: [
-                button(L("Cancel")) { [unowned self] in showDisk(shown ?? d) },
-                primary(button(L("Change Format")) { [unowned self] in showKeepWork(d, job) }),
-            ])
+            right: [button(L("Cancel")) { [unowned self] in showDisk(shown ?? d) }, go])
     }
 
     // MARK: The work
@@ -112,15 +112,18 @@ extension Browser {
         disks = now
         waiting = work.waiting()
         let here = now.first { $0.id == old.id }
-        guard let e = error as? KeepTrouble else { return finished((error as? Trouble) ?? error.map { _ in .failed(nil) }, old, job, kept: true) }
+        if error == nil, here == nil { return showBack(nil, L("Every one of them has been checked.")) }
         func refused(_ title: String, _ words: String) {
             turn(.result, here)
             let close = primary(button(L("Close")) { [unowned self] in if let here { showDisk(shown ?? here) } else { start() } })
-            message("exclamationmark.triangle.fill", .systemOrange, title, words + " " + L("Nothing on the disk has changed."), [close])
+            message("exclamationmark.triangle.fill", .systemOrange, title, words + " " + L("Nothing on the disk has changed.") + onlyRead(here, job), [close])
         }
+        if case Trouble.busy = error ?? Trouble.gone, !onlyRead(here, job).isEmpty { return refused(L("The format has not been changed"), L("Another program uses the disk.")) }
+        guard let e = error as? KeepTrouble else { return finished((error as? Trouble) ?? error.map { _ in .failed(nil) }, old, job, kept: true) }
         let title = L("The format has not been changed")
         switch e {
-        case .stopped: if let here { showDisk(here) } else { start() }
+        case .stopped:
+            if !onlyRead(here, job).isEmpty { refused(L("The format has not been changed"), L("The work has been stopped.")) } else if let here { showDisk(here) } else { start() }
         case .waiting(let kept, let problem): showKept(kept, problem)
         case .obstacles(let all, let count): showObstacles(here, all, count, job)
         case .noRoomHere(let n): refused(L("Not enough room on this Mac"), n > 0 ? L("Free up \(bytes(n)) more and start again.") : L("Free up some room and start again."))
@@ -136,8 +139,18 @@ extension Browser {
                 title,
                 L("The disk keeps snapshots, earlier states of the files, as Time Machine and other programs for backups make them. They cannot be carried over."))
         case .badCopy: refused(title, L("The copy on this Mac came out different from the files on the disk. Start again."))
+        case .badList:
+            refused(
+                title,
+                L("The whole list of files cannot be read: it is damaged, or the disk is failing. First copy what you can to another place. Then check the disk on a computer with Windows: This PC → Properties of the disk → Tools → Check."))
         case .unread: refused(title, L("Some places of the disk cannot be read. Copy what you can to another disk before doing anything else."))
         }
+    }
+
+    /// While a program holds the disk, it cannot be connected for writing again. NTFS is always like that.
+    private func onlyRead(_ d: Disk?, _ job: Job) -> String {
+        guard let p = d.flatMap(job.source), p.format != .ntfs, let mount = p.mounts.first, (try? isReadOnly(mount)) == true else { return "" }
+        return "\n\n" + L("For now the disk can only be read. Take it out and connect it again. If this does not help, the disk needs a check.")
     }
 
     private func showObstacles(_ d: Disk?, _ all: [Obstacle], _ count: Int, _ job: Job) {
@@ -162,7 +175,7 @@ extension Browser {
             [
                 heading(
                     L("Not all files can be kept"),
-                    L("Nothing on the disk has changed. Remove or rename these files, or copy them to another place, and start again."))
+                    L("Nothing on the disk has changed. Remove or rename these files, or copy them to another place, and start again.") + onlyRead(d, job))
             ] + rows(all.map { ($0.path, why($0)) }, count),
             right: [primary(button(L("Close")) { [unowned self] in if let d { showDisk(shown ?? d) } else { start() } })])
     }
@@ -196,6 +209,8 @@ extension Browser {
             words = L("The disk has files already, and “\(file)” is not among them or is not the same as here. Nothing has been written to it. If this is another disk, connect the right one. If it is the right one, first copy everything from it to another place: the files there may be newer than here. Then format it without the tick “Keep the files” and try again.")
         case .closed: words = L("macOS does not connect the disk for writing. It may still be checking it: wait a few minutes and try again. If this does not help, the disk is damaged, and formatting on its own page makes it good again, but first look whether there is anything new on it. All files are here, \(k.files) of them.")
         case .noRoom: words = L("The files do not fit on the disk: something else takes the room, or the new format needs more of it. Free up some room and try again.")
+        case .busy: words = L("Another program keeps the disk busy, and the app could not connect it once more to check the files. Close that program and try again.")
+        case .noPermission: words = L("macOS did not let the app read some of the files. Allow Silidisk the removable volumes in System Settings → Privacy & Security → Files & Folders and start again.")
         case .files, .notFormatted, .other, nil: break
         }
         // NTFS is only known to be of no use after an attempt: until the disk is formatted all files may still be on it.
@@ -253,12 +268,15 @@ extension Browser {
                 if case .waiting(_, let problem) = error as? KeepTrouble { return showKept(k, problem) }
                 return showKept(k, .other)
             }
-            guard let d = now.first(where: { $0.id == d.id }) else { return start() }
-            turn(.result, d)
-            message(
-                "checkmark.circle.fill", .systemGreen, L("All files are back on the disk"), L("Every one of them has been checked, \(k.files) in all."),
-                [primary(button(L("Done")) { [unowned self] in showDisk(shown ?? d) })])
+            showBack(now.first { $0.id == d.id }, L("Every one of them has been checked, \(k.files) in all."))
         }
+    }
+
+    /// The disk may have been taken out right after that.
+    private func showBack(_ d: Disk?, _ words: String) {
+        turn(.result, d)
+        let done = primary(button(L("Done")) { [unowned self] in if let d { showDisk(shown ?? d) } else { start() } })
+        message("checkmark.circle.fill", .systemGreen, L("All files are back on the disk"), words, [done])
     }
 }
 

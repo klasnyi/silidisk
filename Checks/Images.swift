@@ -77,6 +77,12 @@ final class Image {
     }
     /// As if the flash drive were pulled out.
     func pull() { keepers.forEach { kill($0, SIGKILL) } }
+    /// Connected once more, it has another one.
+    func attachAgain() {
+        attach([])
+        run("/usr/sbin/diskutil", "mountDisk", bsd)
+        keepers = findKeepers()
+    }
     func detach(force: Bool = false) {
         if connected != nil { run("/usr/bin/hdiutil", "detach", "/dev/" + bsd, force ? "-force" : "-quiet") }
     }
@@ -150,6 +156,7 @@ func checkImages(in folder: String, _ part: String) {
     switch part {
     case "formats": checkFormats(folder)
     case "trouble": checkTrouble(folder)
+    case "replaced": checkReplaced(folder)
     case "mbr", "gpt": checkPartitions(folder, part.uppercased())
     case "partitions": checkPartitionTrouble(folder)
     case "keep", "refused", "broken", "returns", "single": checkKeep(folder, part)
@@ -414,6 +421,39 @@ private func checkTrouble(_ folder: String) {
         "NTFS on sectors of 4096 bytes: refused, the disk is as it was",
         sectors.disk.sector == 4096 && attempt(sectors, .windows) == .unsuitable && sectors.disk.partitions[0].format == nil)
     check("exFAT on sectors of 4096 bytes", attempt(sectors, .both) == nil && sectors.disk.partitions[0].format == .exFAT)
+}
+
+/// Taken out, and another disk is connected while the service behind diskutil still works by the number.
+private func checkReplaced(_ folder: String) {
+    print("Another disk instead")
+    let (table, last) = (L("Creating the partition table"), L("Connecting the disk"))
+    for (step, later) in [(L("Closing the disk"), UInt32(1)), (table, 1), (table, 3), (L("Waiting for the new partition"), 1), (L("Creating \("exFAT")"), 1), (last, 1)] {
+        let (first, second) = (Image(folder, "1g"), Image(folder, "1g"))
+        first.layout("MBR", "ExFAT", "FIRST", "R")
+        second.layout("MBR", "ExFAT", "SECOND", "R")
+        save("film", rootOf(second) + "/film.txt")
+        second.detach()
+        precondition(!first.keepers.isEmpty, "nobody to stop")
+        let number = first.bsd
+        var there = false
+        let start = Date()
+        let trouble = attempt(first, .both, "KINO", ownTools) {
+            guard $0 == step, !there else { return }
+            there = true
+            first.pull()
+            sleep(later)
+            second.attach([])
+        }
+        let time = Int(Date().timeIntervalSince(start))
+        sleep(3)  // the service may still be at it
+        run("/usr/sbin/diskutil", "mountDisk", second.bsd)
+        let whole = second.disk.partitions.first?.label == "SECOND" && (try? String(contentsOfFile: rootOf(second) + "/film.txt", encoding: .utf8)) == "film"
+        // At the last step the work may have been over by then.
+        let told = trouble == .lost || step == last && trouble == nil
+        check(
+            "«\(step)», \(later) s later: the other disk has another number and stays as it was", there && whole && number != second.bsd && told && time < 30,
+            "\(number) \(second.bsd) \(there) \(whole) \(String(describing: trouble)) \(time) s")
+    }
 }
 
 private func checkWindowAndEvents(_ folder: String) {

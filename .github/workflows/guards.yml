@@ -1,0 +1,46 @@
+# Every protection is taken out of a copy of the code, one at a time, and a check has to notice it. Push a commit to the branch «guards».
+name: guards
+on:
+  push:
+    branches: [guards]
+permissions:
+  contents: read
+concurrency:
+  group: guards
+  cancel-in-progress: true
+jobs:
+  source:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    env:
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: Checks
+      - run: python Checks/ntfs.py ntfs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ntfs
+          path: ntfs
+          retention-days: 3
+  mac:
+    needs: source
+    runs-on: macos-26
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        share: [0/5, 1/5, 2/5, 3/5, 4/5]
+    env:
+      SILIDISK_NTFS: ${{ github.workspace }}/ntfs
+      SHARE: ${{ matrix.share }}
+      AT_ONCE: 3
+      DISKS_AT_ONCE: 1
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: ntfs
+          path: ntfs
+      - run: ./build.sh guards

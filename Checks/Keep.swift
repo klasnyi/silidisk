@@ -162,8 +162,9 @@ private func checkRefused(_ folder: String, _ desk: Desk) {
 
     let crowded = Image(folder, "300m")
     crowded.layout("GPT", "APFS", "OLD", "R")
+    let there = rootOf(crowded)
     for n in 0..<9500 {
-        let fd = open(rootOf(crowded) + "/\(n)", O_CREAT | O_WRONLY, 0o644)
+        let fd = open(there + "/\(n)", O_CREAT | O_WRONLY, 0o644)
         Darwin.write(fd, "x", 1)
         close(fd)
     }

@@ -444,6 +444,11 @@ private func checkPartitionPages() {
     sizes[0].stringValue = "5000"
     sizes[0].controlTextDidChange(Notification(name: NSControl.textDidChangeNotification))
     check("more than there is: the way is closed", t.find(L("Next"))?.isEnabled == false)
+    for word in ["nan", "-nan", "inf", "-inf", "-9999999999", "1e999"] {
+        sizes[0].stringValue = word
+        sizes[0].controlTextDidChange(Notification(name: NSControl.textDidChangeNotification))
+        check("a size nobody can mean, «\(word)»: the way is closed", t.find(L("Next"))?.isEnabled == false)
+    }
     sizes[0].stringValue = "120"
     sizes[0].controlTextDidChange(Notification(name: NSControl.textDidChangeNotification))
     sizes[1].stringValue = "VIDEO"

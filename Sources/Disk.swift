@@ -182,6 +182,8 @@ enum Purpose: CaseIterable {
             return L("Not for one partition of this disk: its partition table is MBR. The whole disk can be formatted for a Mac.")
         }
         if let size, self == .tv || self == .mac, size < Self.least { return L("The partition is too small for this.") }
+        // diskutil says so only when the table is written anew (measured 27.12.2026: no on 20 MB, yes on 34).
+        if size == nil, self == .tv || self == .mac, d.size < 36 << 20 { return L("The disk is too small for this.") }
         if self == .tv, size ?? d.size > Self.limit { return L("Not for this disk: FAT32 cannot be larger than 2 TB.") }
         if self == .windows, d.sector != 512 {
             return L("Not for this disk: its sectors are \(d.sector) bytes, the app can only do 512 so far.")

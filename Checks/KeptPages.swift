@@ -6,7 +6,7 @@ private let GB: Int64 = 1_000_000_000
 func checkKeptPages() {
     print("Another format with the files kept: what the person sees")
     let nothing = L("Nothing on the disk has changed.")
-    func ended(_ error: Error, _ after: [Disk]? = nil) -> Stage {
+    func ended(_ error: Error?, _ after: [Disk]? = nil) -> Stage {
         var work = sampleWork([fromWindows])
         work.keep = { _, _, _, _, _, done in done(error, after ?? [fromWindows]) }
         let s = Stage("", [fromWindows], work)
@@ -18,7 +18,7 @@ func checkKeptPages() {
     for (what, error, words) in [
         ("no room here", KeepTrouble.noRoomHere(5 * GB), L("Free up \(bytes(5 * GB)) more and start again.")), ("no room here, though it seemed enough", .noRoomHere(0), L("Free up some room and start again.")),
         ("no room there", .noRoomThere(3 * GB), bytes(3 * GB)), ("no permission", .noPermission, "Silidisk"), ("encrypted", .encrypted, L("The format has not been changed")),
-        ("snapshots", .snapshots, L("The format has not been changed")), ("a bad copy", .badCopy, L("The format has not been changed")), ("cannot be read", .unread, L("The format has not been changed")),
+        ("snapshots", .snapshots, L("The format has not been changed")), ("a damaged list", .badList, "Windows"), ("a bad copy", .badCopy, L("The format has not been changed")), ("cannot be read", .unread, L("The format has not been changed")),
     ] {
         let s = ended(error)
         check("\(what): it is said why, and that nothing has changed", s.texts.contains { $0.contains(words) } && s.texts.contains { $0.contains(nothing) }, "\(s.texts)")
@@ -30,6 +30,10 @@ func checkKeptPages() {
     let lost = Trouble.lost.words(.erase(.both, "X"))
     check("taken out while the files are copied: it is not said that they may be gone", !ended(Trouble.gone, []).texts.contains(lost) && ended(Trouble.gone, []).texts.contains(Trouble.gone.words(.erase(.both, "X"))))
 
+    let gladly = ended(nil, [])
+    check("taken out when all files were back and checked: it is said so, not that they may be gone", gladly.texts.contains(L("All files are back on the disk")) && !gladly.texts.contains(lost), "\(gladly.texts)")
+    gladly.press(L("Done"))
+
     var card = fromWindows
     card.partitions[0].format = .exFAT
     card.holes = true
@@ -37,6 +41,8 @@ func checkKeptPages() {
     far.press(L("Format Disk…"))
     far.press(L("Next"))
     check("a place before the partition that macOS does not explain: the files can stay, and the password is spoken of", far.find(L("Keep the files")) != nil && far.texts.contains(L("macOS will ask for a password")), "\(far.texts)")
+
+    check("this page is not agreed to by Return", far.find(L("Change Format"))?.keyEquivalent.isEmpty == true)
 
     let boot = L("Not carried over: the trash, earlier versions of documents, hidden partitions. A computer will not start from this disk.")
     check("the whole disk: it is said that a computer will not start from it any more", far.texts.contains(boot), "\(far.texts)")
@@ -74,6 +80,8 @@ func checkKeptPages() {
     check("two disks look the same: nothing to press", buttons(page(whole, [stick, twin])).isEmpty && page(whole, [stick, twin]).texts.contains { $0.contains(L("Several connected disks look the same. Leave only the one these files are from.")) })
     for (what, problem, words) in [
         ("files on the disk", KeepTrouble.Problem.stranger("a.txt"), L("The disk has files already, and “\("a.txt")” is not among them or is not the same as here. Nothing has been written to it. If this is another disk, connect the right one. If it is the right one, first copy everything from it to another place: the files there may be newer than here. Then format it without the tick “Keep the files” and try again.")),
+        ("another program holds the disk", .busy, L("Another program keeps the disk busy, and the app could not connect it once more to check the files. Close that program and try again.")),
+        ("no permission", .noPermission, L("macOS did not let the app read some of the files. Allow Silidisk the removable volumes in System Settings → Privacy & Security → Files & Folders and start again.")),
         ("no room", .noRoom, L("The files do not fit on the disk: something else takes the room, or the new format needs more of it. Free up some room and try again.")),
     ] {
         let s = page(whole, [stick], problem)
@@ -152,6 +160,13 @@ func checkKeptPages() {
     pressed = []
     silent.press(L("Show in Finder"))
     check("and shown in Finder", pressed == [unknown.inside], "\(pressed)")
+
+    var quick = sampleWork([stick])
+    quick.waiting = { [whole] }
+    quick.back = { _, _, _, done in done(nil, []) }
+    let taken = Stage("", [stick], quick)
+    taken.press(L("Return to the Disk"))
+    check("taken out right after the return: it is said that all files are back", taken.texts.contains(L("All files are back on the disk")), "\(taken.texts)")
 
     var asked = 0
     var thrown = sampleWork([stick])

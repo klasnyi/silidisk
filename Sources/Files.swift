@@ -65,7 +65,7 @@ func walk(_ root: String, _ look: NTFS?, for new: Purpose, room: Int, each: (Ite
                 return try no(Obstacle(path: path, why: .unreadable))
             }
             // «._name» beside «name»: on such a disk these are its attributes, if macOS can read them. Large and small letters are the same.
-            let owners = Dictionary(inside.map { (sameName("._" + $0), $0) }) { a, _ in a }
+            let owners = inside.contains { $0.hasPrefix("._") } ? Dictionary(inside.map { (sameName("._" + $0), $0) }) { a, _ in a } : [:]
             func owner(_ n: String) -> String? { n.hasPrefix("._") ? owners[sameName(n)].map { at + "/" + $0 } : nil }
             inside.removeAll {
                 path.isEmpty && isService($0) || doubles && owner($0).map { listxattr($0, nil, 0, XATTR_NOFOLLOW) > 0 } == true
@@ -87,32 +87,34 @@ func walk(_ root: String, _ look: NTFS?, for new: Purpose, room: Int, each: (Ite
             var lines = 0  // what the folder will take in FAT32
             // Of two files with one name macOS may show the first one twice.
             for n in Set(inside).sorted() {
-                let own = inner(n)
-                let f = known[n.precomposedStringWithCanonicalMapping]
-                let twice: Obstacle.Why? = count[sameName(n), default: 0] > 1 ? .sameName : nil
-                if let why = look != nil && f == nil ? .unseen : f.flatMap(obstacle) ?? twice {
-                    try no(Obstacle(path: own, why: why))
-                    continue
-                }
-                guard max(root.utf8.count, room) + 1 + own.utf8.count < Int(PATH_MAX) else {
-                    try no(Obstacle(path: own, why: .tooDeep))
-                    continue
-                }
-                let full = root + "/" + own
-                let item: Item
-                do {
-                    item = try Item(own, full)
-                    if let why = try obstacle(item, n, full, f, for: new, pair: owner(n)) {
+                try autoreleasepool {
+                    let own = inner(n)
+                    let f = known[n.precomposedStringWithCanonicalMapping]
+                    let twice: Obstacle.Why? = count[sameName(n), default: 0] > 1 ? .sameName : nil
+                    if let why = look != nil && f == nil ? .unseen : f.flatMap(obstacle) ?? twice {
                         try no(Obstacle(path: own, why: why))
-                        continue
+                        return
                     }
-                } catch let e as Unread where !e.isDisk {
-                    try no(Obstacle(path: own, why: .unreadable))
-                    continue
+                    guard max(root.utf8.count, room) + 1 + own.utf8.count < Int(PATH_MAX) else {
+                        try no(Obstacle(path: own, why: .tooDeep))
+                        return
+                    }
+                    let full = root + "/" + own
+                    let item: Item
+                    do {
+                        item = try Item(own, full)
+                        if let why = try obstacle(item, n, full, f, for: new, pair: owner(n)) {
+                            try no(Obstacle(path: own, why: why))
+                            return
+                        }
+                    } catch let e as Unread where !e.isDisk {
+                        try no(Obstacle(path: own, why: .unreadable))
+                        return
+                    }
+                    lines += (1 + (n.utf16.count + 12) / 13) * (item.extra > 0 ? 2 : 1)
+                    try each(item, full)
+                    if item.kind == .folder { left.append((own, f?.id ?? 0)) }
                 }
-                lines += (1 + (n.utf16.count + 12) / 13) * (item.extra > 0 ? 2 : 1)
-                try each(item, full)
-                if item.kind == .folder { left.append((own, f?.id ?? 0)) }
             }
             // The limit is 65,536; macOS needs a few for a while.
             if new == .tv, lines > 65_000 { try no(Obstacle(path: path.isEmpty ? "/" : path, why: .tooMany)) }

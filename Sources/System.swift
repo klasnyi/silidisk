@@ -25,8 +25,25 @@ private func succeeded(_ pid: pid_t) -> Bool {
     return status == 0
 }
 
+/// What a tool says; an error if it has failed.
+func output(_ tool: String, _ arguments: [String]) throws -> String {
+    let pipe = Pipe()
+    let pid = launch(tool, arguments, output: pipe.fileHandleForWriting.fileDescriptor, errors: FileHandle.nullDevice.fileDescriptor)
+    try pipe.fileHandleForWriting.close()
+    guard let pid else { throw Trouble.failed(nil) }
+    let said = pipe.fileHandleForReading.readDataToEndOfFile()
+    guard succeeded(pid) else { throw Trouble.failed(nil) }
+    return String(decoding: said, as: UTF8.self)
+}
+
 /// Runs diskutil and hands over its lines as they come.
 func runDiskutil(_ arguments: [String], _ line: (String) -> Void) throws {
+    // Not looked for by its form: the name of a volume may be «disk5» too.
+    let place = ["apfs": 2, "addPartition": 1, "partitionDisk": 1, "rename": 1][arguments[0]] ?? arguments.count - 1
+    let disk = String(arguments[place].firstMatch(of: #/^disk[0-9]+/#)?.output ?? "")
+    let watch = Watch(disk, keepsNumber: ["eraseDisk", "eraseVolume", "addPartition", "partitionDisk", "apfs", "rename"].contains(arguments[0]))
+    defer { watch.end() }
+    guard !watch.isGone else { throw Trouble.failed(nil) }  // whatever has this number a moment later is another disk
     let pipe = Pipe()
     let pid = launch(
         "/usr/sbin/diskutil", arguments, output: pipe.fileHandleForWriting.fileDescriptor, errors: pipe.fileHandleForWriting.fileDescriptor)
@@ -36,15 +53,12 @@ func runDiskutil(_ arguments: [String], _ line: (String) -> Void) throws {
     var read = 0
     var missing = 0
     let out = pipe.fileHandleForReading
-    // Not looked for by its form: the name of a volume may be «disk5» too.
-    let place = ["apfs": 2, "addPartition": 1, "partitionDisk": 1, "rename": 1][arguments[0]] ?? arguments.count - 1
-    let disk = "/dev/" + (arguments[place].firstMatch(of: #/^disk[0-9]+/#)?.output ?? "")
     while true {
         var ready = pollfd(fd: out.fileDescriptor, events: Int16(POLLIN), revents: 0)
         if poll(&ready, 1, 1000) == 0 {
-            // Taken out in the middle, a disk may leave diskutil waiting for ever.
-            missing = access(disk, F_OK) == 0 ? 0 : missing + 1
-            if missing == 5 { kill(pid, SIGKILL) }
+            // Taken out in the middle, a disk may leave diskutil waiting for ever. By itself it gives up after five seconds.
+            missing += watch.isGone ? 1 : 0
+            if missing == 15 { kill(pid, SIGKILL) }
             continue
         }
         let d = out.availableData

@@ -21,10 +21,57 @@ func checkBreaks(_ folder: String, _ desk: Desk) {
 
     var trouble = desk.attempt(i, .mac, moved: at(.back, 0.3) { i.pull() })
     check("taken out while the files go back: they are on this Mac", problem(trouble) == .other && desk.kept.count == 1, "\(String(describing: trouble))")
-    i.attach([])
-    run("/usr/sbin/diskutil", "mountDisk", i.bsd)
+    i.attachAgain()
     var why = desk.back(i)
     check("connected again: every file is back", why == nil && told(rootOf(i)) == was && desk.isEmpty, "\(String(describing: why)) \(difference(was, told(rootOf(i))))")
+
+    let calm = i.disk
+    var dying = ownTools
+    dying.disks = { spoiled.isEmpty ? readDisks() : [] }
+    trouble = desk.attempt(i, .tv, tools: dying, moved: at(.copy) { spoiled = Set((0..<300).map { rootOf(i) + "/Папка/\($0).bin" }) })
+    spoiled = []
+    check("the disk fails and is not there any more: it is said that it is gone, not that it is failing", trouble as? Trouble == .gone && desk.isEmpty, "\(String(describing: trouble))")
+    trouble = desk.attempt(i, .tv, moved: at(.copy, 0.3) { i.pull() })
+    check("taken out while the files are copied: it is said so, and not that the disk is failing", trouble as? Trouble == .gone && desk.isEmpty, "\(String(describing: trouble)) \(desk.left)")
+    i.attachAgain()
+    check("connected again: nothing has changed", i.disk.places == calm.places && told(rootOf(i)) == was)
+
+    let stop = Stop()
+    var (stopped, once) = (false, true)
+    var held = ownTools
+    held.diskutil = { arguments, line in
+        if stopped, once, arguments[0] == "unmount" {
+            once = false
+            throw Trouble.busy([])
+        }
+        try runDiskutil(arguments, line)
+    }
+    trouble = desk.attempt(i, .tv, tools: held, stop: stop) { step, _ in
+        if step == .check, !stopped {
+            stopped = true
+            stop.ask()
+        }
+    }
+    check("stopped, and somebody looks at the disk at that moment: it can be written to again", trouble as? KeepTrouble == .stopped && !once && writable(i), "\(String(describing: trouble)) \(once)")
+
+    // Another disk with the same name gets the same place at once.
+    let beside = Image(folder, "1g")
+    beside.layout("MBR", "ExFAT", "TWIN", "R")  // a name no other check has
+    save("theirs", rootOf(beside) + "/theirs.txt")
+    let (theirs, there) = (told(rootOf(beside)), rootOf(beside))
+    run("/usr/sbin/diskutil", "unmountDisk", beside.bsd)
+    beside.detach()
+    trouble = desk.attempt(i, .erase(.both, "TWIN"), moved: at(.back, 0.3) {
+        i.pull()
+        beside.attach([])
+        run("/usr/sbin/diskutil", "mountDisk", beside.bsd)
+    })
+    check("another disk in its place while the files go back: nothing is written to it", problem(trouble) == .other && rootOf(beside) == there && told(there) == theirs, "\(String(describing: trouble)) \(rootOf(beside)) \(there) \(difference(theirs, told(rootOf(beside))))")
+    beside.detach(force: true)
+    i.attachAgain()
+    why = desk.kept.isEmpty ? .other : desk.back(i)
+    check("the right one again: every file is back", why == nil && told(rootOf(i)) == was && desk.isEmpty, "\(String(describing: why)) \(difference(was, told(rootOf(i))))")
+    desk.clear()
 
     // diskutil fails, and there is really nothing on the disk after it.
     var failing = ownTools
@@ -77,8 +124,7 @@ func checkBreaks(_ folder: String, _ desk: Desk) {
             if step == .format { formatting = true }
         }
         check("taken out while \(what): the files are on this Mac", pulled && problem(trouble) == .other && desk.kept.count == 1, "\(pulled) \(String(describing: trouble)) \(desk.left)")
-        i.attach([])
-        run("/usr/sbin/diskutil", "mountDisk", i.bsd)
+        i.attachAgain()
         why = desk.kept.isEmpty ? .other : desk.back(i)
         check("connected again: every file is there", why == nil && told(rootOf(i)) == was && desk.isEmpty, "\(String(describing: why)) \(difference(was, told(rootOf(i))))")
         desk.clear()
@@ -251,9 +297,20 @@ func checkReturns(_ folder: String, _ desk: Desk) {
             place = at
             if at == (step == .check ? .check : .back) { now = true }
         }
-        check("the screen is locked at «\(step)»: the work waits and is done", locked == nil && asked > 50 && whole(), "\(String(describing: locked)) \(asked)")
+        check("the screen is locked at «\(step)»: the work waits, does not ask macOS all the time, and is done", locked == nil && (1...3).contains(asked) && whole(), "\(String(describing: locked)) \(asked)")
         desk.clear()
     }
+
+    var greedy = ownTools
+    var last = false
+    greedy.diskutil = { arguments, line in
+        if last, arguments[0] == "unmount" { throw Trouble.busy([1]) }
+        try runDiskutil(arguments, line)
+    }
+    greedy.wait = { if !last { usleep(100_000) } }
+    trouble = desk.attempt(i, .both, tools: greedy, moved: { step, part in last = step == .back && part > 0.99 })
+    check("a program does not let the disk go before the last look at the files: it is said so", problem(trouble) == .busy && some(), "\(String(describing: trouble))")
+    check("it has let it go: all is well", desk.back(i) == nil && whole(), difference(was, files()))
 
     // Never formatted, this very disk with all its files, and damaged since.
     let still = desk.die(i, at: .format)
@@ -297,6 +354,12 @@ func checkReturns(_ folder: String, _ desk: Desk) {
     // Rights are kept only from a disk of a Mac to a disk of a Mac.
     let mac = Image(folder, "1g")
     mac.layout("GPT", "APFS", "OLD", "R")
+    let shut = desk.die(mac, at: .format)
+    for word in ["unmountDisk", "mountDisk"] { run("/usr/sbin/diskutil", word, mac.disk.bsd) }
+    chmod(rootOf(mac), 0)
+    check("macOS does not let the app look at the disk: it is said so", shut && desk.back(mac) == .noPermission && desk.kept.count == 1)
+    chmod(rootOf(mac), 0o755)
+    desk.clear()
     for name in ["closed", "locked"] {
         mkdir(rootOf(mac) + "/" + name, 0o755)
         for n in 1...3 { FileManager.default.createFile(atPath: rootOf(mac) + "/\(name)/\(n).txt", contents: Data("file \(n)".utf8)) }
@@ -364,8 +427,7 @@ func checkOnePartition(_ folder: String, _ desk: Desk) {
 
     trouble = desk.attempt(i, .format(mine(), .both, "NEW"), moved: at(.back, 0.3) { i.pull() })
     check("taken out while the files go back: they are on this Mac", problem(trouble) == .other && desk.kept.count == 1, "\(String(describing: trouble))")
-    i.attach([])
-    run("/usr/sbin/diskutil", "mountDisk", i.bsd)
+    i.attachAgain()
     var why = desk.back(i)
     check("connected again: every file is back", why == nil && whole(), "\(String(describing: why)) \(difference())")
 
@@ -399,8 +461,7 @@ func checkOnePartition(_ folder: String, _ desk: Desk) {
     }
     trouble = desk.attempt(i, .format(mine(), .tv, "NEW"), tools: failing)
     i.detach(force: true)
-    i.attach([])
-    run("/usr/sbin/diskutil", "mountDisk", i.bsd)
+    i.attachAgain()
     let way = desk.kept.first?.room(on: i.disk)
     check("the partition is not recognised any more: it is the one to be formatted, and not the whole disk", problem(trouble) == .other && mine().format == nil && way?.target == .partition(mine()), "\(String(describing: trouble)) \(String(describing: way))")
     _ = (1...3).contains { _ in run("/usr/sbin/diskutil", "eraseVolume", "ExFAT", "AGAIN", mine().bsd).code == 0 }

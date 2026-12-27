@@ -15,8 +15,8 @@
 set -euo pipefail
 cd "${0:A:h}"
 [[ "${1:-}" == (|dmg|check|guards|names|disks|pictures|real|stick|idle) ]] || { echo "Unknown: $1"; exit 64; }
-version="0.3.2"; id="io.github.klasnyi.silidisk"; app="build/Silidisk.app"
-engine_page="https://github.com/klasnyi/rust-fs-ntfs"; engine_commit="9cd1c0f1e39e66a62ae35a07eeeb30a8b2a0ebda"
+version="0.3.3"; id="io.github.klasnyi.silidisk"; app="build/Silidisk.app"
+engine_page="https://github.com/klasnyi/rust-fs-ntfs"; engine_commit="106effecb764b5209077cf62de8935fd309d2138"
 mkdir -p build
 
 engine="${SILIDISK_ENGINE:-}"
@@ -81,7 +81,7 @@ case "$1" in
         part() { while (( at_once > 0 && ${#jobstates} >= at_once )); do sleep 0.2; done; local out="$t/$1.txt"; shift; "$t/checks" "$@" > "$out" 2>&1 & pids+=($!); }
         # The disks from Windows are made by Checks/ntfs.py; their folder is named in SILIDISK_NTFS.
         [[ -n "${SILIDISK_NTFS:-}" ]] && ntfs=(ntfs) || { ntfs=(); echo "SILIDISK_NTFS is not set: disks from Windows are not checked"; }
-        parts=("${@:3}"); (( ${#parts} )) || parts=(guards-ru guards-en real formats trouble window mbr gpt partitions keep refused broken returns single writing pulled $ntfs)
+        parts=("${@:3}"); (( ${#parts} )) || parts=(guards-ru guards-en real formats trouble replaced window mbr gpt partitions keep refused broken returns single writing pulled $ntfs)
         for n in $parts; do
             case $n in
                 guards-ru) part $n guards "" $ru ;;

@@ -1,5 +1,17 @@
 # Changes
 
+## 0.3.3
+
+- **A disk connected instead of another one is not erased.** If a disk was taken out while it was formatted and another one was connected within about five seconds, macOS gave it the same number and went on with it: the second disk was formatted. Now the app takes that number itself the moment the disk is gone, and the next one gets another. Files that go back to a disk are not written to another one either
+- If the disk was taken out and connected again within a few seconds, the app could wait for ever
+- On an NTFS disk with a damaged list of files the app does not change the format: some files could be missing from that list without a word
+- A size like “nan” typed for a partition closed the app
+- The page before the format changes is agreed to only with a click, not with the Return key
+- When the format has not been changed, the disk can be written to again, also if another program was looking at it at that moment. If that is not possible, the app says so
+- If the disk is taken out while its files are copied, the app says so and does not call the disk failing. If it is taken out right after all files are back, the app says that they are back
+- When the files cannot be returned because another program holds the disk or macOS does not let the app read it, the app says that
+- FAT32 and APFS are not offered for disks under 36 MB: they do not fit there
+
 ## 0.3.2
 
 - When the copy of the files is whole and the disk is taken out before it is formatted, the copy stays on this Mac. It goes only when every file has been seen on the disk again. Before, it was deleted, though the files were still on the disk that had been taken out

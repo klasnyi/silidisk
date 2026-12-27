@@ -258,7 +258,7 @@ final class SizeField: NSView {
     private func typed() {
         let n = Double(number.stringValue.replacingOccurrences(of: ",", with: ".").filter { !$0.isWhitespace })
         // «All of it» as it was written here is all of it, though the number is rounded.
-        let v = n.map { $0 == Double(shown(most)) ? most : Int64(min($0, 1e6) * 1e9) }
+        let v = n.map { $0 == Double(shown(most)) ? most : Int64(max(0, min($0, 1e6)) * 1e9) }
         size = v.flatMap { $0 >= Gap.least && $0 <= most ? fit($0) : nil }
         if let size { slider.doubleValue = Double(size) }
         changed()

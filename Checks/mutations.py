@@ -3,7 +3,7 @@ Run: ./build.sh guards [words]: with words, only those whose check has one of th
 import concurrent.futures as cf, glob, os, shutil, subprocess as sp, sys, tempfile, threading
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ENGINE, HEADER = os.environ['SILIDISK_LIBRARY'], os.environ['SILIDISK_HEADER']
-E, B, R, P, C, J, T, D, F, K, A, W, N = (f'Sources/{n}.swift' for n in ('Eraser', 'Browser', 'Reader', 'Pages', 'Changer', 'Job', 'Table', 'Disk', 'Files', 'Keeper', 'Kept', 'KeepPages', 'NTFS'))
+E, B, R, P, C, J, T, D, F, K, A, W, N, V, S, Q, H = (f'Sources/{n}.swift' for n in ('Eraser', 'Browser', 'Reader', 'Pages', 'Changer', 'Job', 'Table', 'Disk', 'Files', 'Keeper', 'Kept', 'KeepPages', 'NTFS', 'Views', 'System', 'Returner', 'Watch'))
 CASES = [ # file, what is there, what instead, the check that must notice
     (E, 't.disks().first(where: { $0.id == d.id }) else { throw Trouble.gone }', 't.disks().first(where: { $0.bsd == d.bsd }) else { throw Trouble.gone }', 'connected again, another record in IOKit'),
     (E, '    guard now.serial == d.serial else { throw Trouble.changed }\n', '', 'another serial number'),
@@ -47,6 +47,11 @@ CASES = [ # file, what is there, what instead, the check that must notice
     (B, 'page == .consent, now.partitions != shown?.partitions || now.gaps != shown?.gaps', 'page == .consent, false', 'the disk has changed: the page is new, without the tick'),
     (P, '.isEmpty ? chosen.anyName : field.stringValue', '.isEmpty ? field.stringValue : field.stringValue', 'did not come to the end'),
     (D, 'self == .tv ? "NEW VOLUME" : L("New Volume")', 'L("New Volume")', 'no name is typed, FAT32: the way is open'),
+    (D, '        if size == nil, self == .tv || self == .mac, d.size < 36 << 20 { return L("The disk is too small for this.") }\n', '', 'FAT32 on a card of 32 MB'),
+    (W, '        go.bezelColor = .controlAccentColor\n', '        _ = primary(go)\n', 'this page is not agreed to by Return'),
+    (V, 'Int64(max(0, min($0, 1e6)) * 1e9)', 'Int64(min($0, 1e6) * 1e9)', 'did not come to the end'),
+    (W, 'if error == nil, here == nil { return showBack(nil, L("Every one of them has been checked.")) }', '', 'taken out when all files were back and checked'),
+    (H, 'failures < 50', 'failures < 5', 'macOS refuses at first: it is taken'),
     # Partitions
     (C, 'now.places == d.places, now.table', 'now.table', 'one more partition'),
     (C, 'now.entries == d.entries, let job', 'let job', 'one more partition, a hidden one'),
@@ -108,6 +113,13 @@ CASES = [ # file, what is there, what instead, the check that must notice
     (A, 'covers($0.start, $0.size) } }', '$0.start == start } }', 'made anew from'),
 ]
 KEEP = [  # the same with the files kept; the last word is the part of `images` that must notice, a few at a time: they work with disks
+    (H, 'guard keepsNumber else { return }', 'guard keepsNumber, node.isEmpty else { return }', 'the other disk has another number and stays as it was', 'replaced'),
+    (Q, '            guard !watch.isGone else { throw Trouble.gone }\n            do {', '            do {', 'another disk in its place while the files go back', 'broken'),
+    (K, '            try? release(p, before, t)\n', '            try? t.diskutil(["unmount", p.volume]) { _ in }\n', 'stopped, and somebody looks at the disk at that moment', 'broken'),
+    (K, '        if !t.disks().contains(where: { $0.id == d.id }) { throw Trouble.gone }\n', '', 'the disk fails and is not there any more', 'broken'),
+    (Q, '    case Trouble.busy: .busy\n', '', 'a program does not let the disk go before the last look', 'returns'),
+    (Q, '    case let e as Unread where e.code == EPERM || e.code == EACCES: .noPermission\n', '', 'macOS does not let the app look at the disk', 'returns'),
+    (K, 'repeat { t.wait() } while t.screenIsLocked()', 't.wait()', 'does not ask macOS all the time', 'returns'),
     (K, 'said, moved, stop, t)\n        whole = true\n', 'said, moved, stop, t)\n', 'taken out while the copy is checked', 'broken'),
     (K, 'if whole, !areThere(kept, p, d, t) {', 'if whole, !t.disks().contains(where: { $0.id == d.id }) {', 'macOS does not connect it any more', 'broken'),
     (K, 's.st_size == i.size && nanoseconds(s.st_mtimespec) == i.changed)', 'true)', 'one file is written anew while the copy is checked', 'broken'),
@@ -144,26 +156,26 @@ KEEP = [  # the same with the files kept; the last word is the part of `images` 
     (K, ' catch POSIXError.EPERM { return no(Obstacle(path: i.path, why: .attributes)) }', ' catch POSIXError.EDOM {}', 'a folder with an addition this Mac does not take', 'refused'),
     (K, '        } catch POSIXError.EILSEQ {\n            return no(Obstacle(path: i.path, why: .name))\n', '', 'a name this Mac does not take', 'refused'),
     (K, 'catch POSIXError.ENOENT where troubles > 0 { return }', 'catch POSIXError.EDOM { return }', 'a name this Mac does not take', 'refused'),
-    (K, '            if let other = try different(in: root, onlyFirst: true).0.first { throw KeepTrouble.Problem.stranger(other) }\n', '', 'the disk has been used since', 'returns'),
-    (K, 'if access(root + mark, F_OK) != 0 {', 'if false {', 'the disk has been used since', 'returns'),
-    (K, '        guard !closed else { throw KeepTrouble.Problem.notFormatted }\n', '', 'formatted by hand to NTFS', 'broken'),
-    (K, 'for f in [mark, double(of: mark)] { unlink(f) }', '', 'every file, tag, link and date is there', 'keep'),
-    (K, '            } catch POSIXError.ENOSPC {\n                throw KeepTrouble.Problem.noRoom\n', '', 'formatted by hand, but too small', 'broken'),
-    (K, '{ note(i, .refused) }', '{ throw e }', 'macOS does not let some files be written', 'returns'),
-    (K, 'why: why[$0] ?? .changed', 'why: .changed', 'two damaged files in closed folders', 'returns'),
-    (K, '                if isLoose(i) { return }\n', '', 'Finder has opened the disk meanwhile', 'returns'),
-    (K, 'count += 1', 'count = 1', 'two damaged files in closed folders', 'returns'),
-    (K, '            guard tries < 3 else { throw KeepTrouble.Problem.closed }\n', '', 'macOS does not connect it at all', 'returns'),
-    (K, '        if closed, try kept.place(verified(d, t, images))?.format != .ntfs { throw KeepTrouble.Problem.closed }\n', '', 'all files are still on the disk, but macOS', 'returns'),
-    (K, 'guard tries < 3, p.format', 'guard p.format', 'macOS connects the disk only for reading', 'returns'),
+    (Q, '            if let other = try different(in: root, onlyFirst: true).0.first { throw KeepTrouble.Problem.stranger(other) }\n', '', 'the disk has been used since', 'returns'),
+    (Q, 'if access(root + mark, F_OK) != 0 {', 'if false {', 'the disk has been used since', 'returns'),
+    (Q, '        guard !closed else { throw KeepTrouble.Problem.notFormatted }\n', '', 'formatted by hand to NTFS', 'broken'),
+    (Q, 'for f in [mark, double(of: mark)] { unlink(f) }', '', 'every file, tag, link and date is there', 'keep'),
+    (Q, '            } catch POSIXError.ENOSPC {\n                throw KeepTrouble.Problem.noRoom\n', '', 'formatted by hand, but too small', 'broken'),
+    (Q, '{ note(i, .refused) }', '{ throw e }', 'macOS does not let some files be written', 'returns'),
+    (Q, 'why: why[$0] ?? .changed', 'why: .changed', 'two damaged files in closed folders', 'returns'),
+    (Q, '                if isLoose(i) { return }\n', '', 'Finder has opened the disk meanwhile', 'returns'),
+    (Q, 'count += 1', 'count = 1', 'two damaged files in closed folders', 'returns'),
+    (Q, '            guard tries < 3 else { throw KeepTrouble.Problem.closed }\n', '', 'macOS does not connect it at all', 'returns'),
+    (Q, '        if closed, try kept.place(verified(d, t, images))?.format != .ntfs { throw KeepTrouble.Problem.closed }\n', '', 'all files are still on the disk, but macOS', 'returns'),
+    (Q, 'guard tries < 3, p.format', 'guard p.format', 'macOS connects the disk only for reading', 'returns'),
     (K, 'if !t.screenIsLocked() { tries += 1 }', 'tries += 1', 'the screen is locked at', 'returns'),
     (K, ' || e.code == EIO && root.map(isConnected) == true', '', 'a place on the disk that cannot be read', 'returns'),
     (F, '    setattrlist(path, &list, &made, MemoryLayout<timespec>.size, UInt32(FSOPT_NOFOLLOW))\n', '    setattrlist(path, &list, &made, MemoryLayout<timespec>.size, UInt32(FSOPT_NOFOLLOW))\n    utimensat(AT_FDCWD, path, changed, AT_SYMLINK_NOFOLLOW)\n', 'ExFAT → APFS: every file', 'keep'),
-    (K, 'sum(extra) == i.attributes else { throw Unreturned.Why.damaged }', 'extra.count >= 0 else { throw Unreturned.Why.damaged }', 'a tag of the copy is lost', 'returns'),
-    (K, '    guard let lock = Lock(kept.folder) else { throw KeepTrouble.Problem.other }\n    defer { lock.free() }\n', '', 'the return waits for the other copy of the app', 'returns'),
-    (K, '                Darwin.chmod(to, 0o755)\n', '', 'it is back in the closed folder', 'returns'),
-    (K, '                lchflags(to, 0)\n', '', 'it is back in the closed folder', 'returns'),
-    (K, 'throw error is Unread ? Unreturned.Why.damaged : error', 'throw error', 'a file of the copy cannot be read', 'returns'),
+    (Q, 'sum(extra) == i.attributes else { throw Unreturned.Why.damaged }', 'extra.count >= 0 else { throw Unreturned.Why.damaged }', 'a tag of the copy is lost', 'returns'),
+    (Q, '    guard let lock = Lock(kept.folder) else { throw KeepTrouble.Problem.other }\n    defer { lock.free() }\n', '', 'the return waits for the other copy of the app', 'returns'),
+    (Q, '                Darwin.chmod(to, 0o755)\n', '', 'it is back in the closed folder', 'returns'),
+    (Q, '                lchflags(to, 0)\n', '', 'it is back in the closed folder', 'returns'),
+    (Q, 'throw error is Unread ? Unreturned.Why.damaged : error', 'throw error', 'a file of the copy cannot be read', 'returns'),
     (K, '    guard here + 2 << 30 <= free else { throw KeepTrouble.noRoomHere(here + 2 << 30 - free) }\n', '', 'no room on this Mac', 'refused'),
     (K, '        if try t.encrypted(p.volume) { throw KeepTrouble.encrypted }\n', '', 'a disk locked with a password', 'refused'),
     (K, '        throw untouched(error)', '        throw error', 'it is not said that files are lost', 'refused'),
@@ -171,11 +183,11 @@ KEEP = [  # the same with the files kept; the last word is the part of `images` 
     (K, '        try release(p, before, t)\n        do {', '        do {', 'the screen is locked at «check»', 'returns'),
     (K, '    } catch is Unread { throw KeepTrouble.badCopy }\n    try kept.note()', '    } catch {}\n    try kept.note()', 'the copy has changed before the disk is formatted', 'refused'),
     (K, 'case .lost, .password, .ntfs, .failed: true', 'case .lost, .password, .ntfs, .failed: false', 'macOS says only that it has failed', 'broken'),
-    (K, 'if doubles, i.attributes.isEmpty, !owned(i) { unlink(double(of: to + i.path)) }', '', 'no «._» files', 'keep'),
-    (K, 'guard count == 0 else {', 'guard count >= 0 else {', 'a byte has changed on the new disk', 'returns'),
-    (K, '    guard whole || !there || over else { throw Unreturned.Why.changed }\n', '', "somebody's other file with this name", 'returns'),
-    (K, 'guard size == i.size, sum == i.sum else { throw Unread() }', 'guard size + Int64(sum.count) >= 0 else { throw Unread() }', 'a byte has changed on this Mac', 'returns'),
-    (K, 'guard tries < 3, p.format != .ntfs, try isReadOnly(mount) else { return mount }', 'if true { return mount }', 'killed at «format»', 'broken'),
+    (Q, 'if doubles, i.attributes.isEmpty, !owned(i) { unlink(double(of: to + i.path)) }', '', 'no «._» files', 'keep'),
+    (Q, 'guard count == 0 else {', 'guard count >= 0 else {', 'a byte has changed on the new disk', 'returns'),
+    (Q, '    guard whole || !there || over else { throw Unreturned.Why.changed }\n', '', "somebody's other file with this name", 'returns'),
+    (Q, 'guard size == i.size, sum == i.sum else { throw Unread() }', 'guard size + Int64(sum.count) >= 0 else { throw Unread() }', 'a byte has changed on this Mac', 'returns'),
+    (Q, 'guard tries < 3, p.format != .ntfs, try isReadOnly(mount) else { return mount }', 'if true { return mount }', 'killed at «format»', 'broken'),
     (N, 'disks_create_ntfs($0, folder, name.precomposedStringWithCanonicalMapping,', 'disks_create_ntfs($0, folder, name,', 'the work goes on to the end', 'writing'),
     (N, 'other, new.precomposedStringWithCanonicalMapping,', 'other, new.decomposedStringWithCanonicalMapping,', 'at once: the engine reads', 'writing'),
     (N, 'id, made, changed, $1', 'id, changed, changed, $1', 'at once: the engine reads', 'writing'),
@@ -184,6 +196,8 @@ KEEP = [  # the same with the files kept; the last word is the part of `images` 
     (N, 'UInt32(sector), writable,', 'UInt32(sector), true,', 'opened for reading it takes nothing', 'writing'),
     (N, 'guard code == 0 else {', 'guard code != EIO else { return }; guard code == 0 else {', 'pull 0: it is told at once', 'pulled'),
 ]
+# Without this protection macOS erases whatever is connected in the next five seconds, a real disk as well: never on somebody's Mac.
+if not os.environ.get('CI'): KEEP = [c for c in KEEP if c[4] != 'replaced']; print('The case with another disk connected instead is only for a Mac of GitHub')
 if not os.environ.get('SILIDISK_NTFS'): KEEP = [c for c in KEEP if c[4] != 'ntfs']; print('SILIDISK_NTFS is not set: what needs disks from Windows is left out')
 
 def run(case, part=None):
@@ -236,6 +250,10 @@ def go(cases, at_once):
     return bad
 
 if words := ' '.join(sys.argv[1:]): CASES, KEEP = ([c for c in l if any(w in c[3] for w in words.split('|'))] for l in (CASES, KEEP))
-bad = go([('', '', '', 'the code as it is')] + CASES, 5) if CASES else False
-bad |= go([('', '', '', f'the code as it is: {p}', p) for p in dict.fromkeys(c[4] for c in KEEP)] + KEEP, 3) if KEEP else False
+if share := os.environ.get('SHARE'):  # «0/5»: the first of five parts, for as many machines
+    k, n = map(int, share.split('/')); CASES, KEEP = CASES[k::n], KEEP[k::n]
+# Those without disks mostly wait, so many go at the same time: AT_ONCE. Without one of the protections the disks of a neighbour are erased.
+works = [([('', '', '', 'the code as it is')] + CASES, int(os.environ.get('AT_ONCE', 5)))] if CASES else []
+works += [([('', '', '', f'the code as it is: {p}', p) for p in dict.fromkeys(c[4] for c in KEEP)] + KEEP, 1 if any(c[4] == 'replaced' for c in KEEP) else int(os.environ.get('DISKS_AT_ONCE', 4)))] if KEEP else []
+with cf.ThreadPoolExecutor(2) as pool: bad = any(list(pool.map(lambda w: go(*w), works)))
 print(f'{len(CASES) + len(KEEP)} protections'); sys.exit(bad)

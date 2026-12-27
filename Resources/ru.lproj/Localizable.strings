@@ -254,6 +254,13 @@
 "The app can return them to this disk. The copy goes away when every file has been checked there." = "Программа может вернуть их на этот диск. Копия удалится, когда каждый файл будет сверен там.";
 "There is nowhere on the disk to put the files yet. The button below opens the page for that: choose any format but NTFS. After that come back here." = "Вернуть файлы пока некуда. Кнопка ниже откроет нужную страницу: выберите любой формат, кроме NTFS. Потом вернитесь сюда.";
 "The files do not fit on the disk: something else takes the room, or the new format needs more of it. Free up some room and try again." = "Файлы не помещаются на диск: место занято чем-то ещё, или новому формату нужно больше места. Освободите место и попробуйте снова.";
+"Another program keeps the disk busy, and the app could not connect it once more to check the files. Close that program and try again." = "Диск держит другая программа, и подключить его ещё раз для сверки файлов не получилось. Закройте её и попробуйте снова.";
+"Every one of them has been checked." = "Каждый из них сверен.";
+"The disk is too small for this." = "Диск для этого слишком мал.";
+"The whole list of files cannot be read: it is damaged, or the disk is failing. First copy what you can to another place. Then check the disk on a computer with Windows: This PC → Properties of the disk → Tools → Check." = "Список файлов читается не весь: он повреждён, или сбоит сам диск. Сначала скопируйте всё, что получится, в другое место. Потом проверьте диск на компьютере с Windows: Этот компьютер → Свойства диска → Сервис → Проверить.";
+"For now the disk can only be read. Take it out and connect it again. If this does not help, the disk needs a check." = "Пока диск доступен только для чтения. Выньте его и подключите снова. Не поможет — диск нужно проверить.";
+"The work has been stopped." = "Работа остановлена.";
+"Another program uses the disk." = "Диск занят другой программой.";
 "This Mac does not take such a name" = "Mac не принимает такое имя";
 "the note cannot be read" = "запись не читается";
 "Not all files are back on “%@”" = "На «%@» вернулись не все файлы";

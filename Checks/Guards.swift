@@ -100,9 +100,26 @@ func checkGuards() {
     refused("a part of a RAID set", [with { $0.partitions[0].format = .raid }], .locked)
     refused("write-protected", [with { $0.writable = false }], .readOnly)
     refused("FAT32 on 3 TB", [three], .unsuitable, .tv, "KINO", three)
+    let tiny = with { $0.size = 32 << 20 }
+    refused("FAT32 on a card of 32 MB", [tiny], .unsuitable, .tv, "KINO", tiny)
     let big = with { $0.sector = 4096 }
     refused("NTFS on sectors of 4096 bytes", [big], .unsuitable, .windows, "KINO", big)
     refused("a name FAT32 does not take", [stick], .unsuitable, .tv, "КИНО")
+
+    print("The number of a disk that has gone")
+    for (what, lower, fails) in [("it is the lowest free one", 0, 0), ("ten lower ones are free", 10, 0), ("many are", 70, 0), ("macOS refuses at first", 3, 20)] {
+        var (made, refusals) = (0, fails)
+        let all = take(isFree: { made <= lower }) {
+            if made == lower, refusals > 0 {
+                refusals -= 1
+                return nil
+            }
+            made += 1
+            return Decoy(name: "", node: "")
+        }
+        check("\(what): it is taken", made == lower + 1 && all.count == made)
+    }
+    check("macOS makes no such disks: the work does not wait for ever", take(isFree: { true }) { nil }.isEmpty)
 
     print("What goes wrong on the way")
     func asked() -> Int { done.count { $0.hasPrefix("eraseDisk") } }
