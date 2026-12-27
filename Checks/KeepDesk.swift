@@ -62,6 +62,10 @@ func at(_ step: KeepStep, _ from: Double = 0, _ act: @escaping () -> Void) -> Mo
     }
 }
 let tagged = 6
+/// No other check has this name, not even in another copy of the checks: here two disks fight for one place.
+let twinName = "TWIN\(getpid())"
+/// macOS itself may hold a disk for a moment.
+func insist(_ arguments: String...) { _ = (0..<10).contains { _ in (try? runDiskutil(arguments) { _ in }) != nil || usleep(500_000) != 0 } }
 func tag(_ path: String, _ value: String) {
     precondition(setxattr(path, "com.apple.metadata:_kMDItemUserTags", value, value.utf8.count, 0, 0) == 0, "no tag on \(path)")
 }

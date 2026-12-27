@@ -114,7 +114,8 @@ CASES = [ # file, what is there, what instead, the check that must notice
 ]
 KEEP = [  # the same with the files kept; the last word is the part of `images` that must notice, a few at a time: they work with disks
     (H, 'guard keepsNumber else { return }', 'guard keepsNumber, node.isEmpty else { return }', 'the other disk has another number and stays as it was', 'replaced'),
-    (Q, '            guard !watch.isGone else { throw Trouble.gone }\n            do {', '            do {', 'another disk in its place while the files go back', 'broken'),
+    (Q, '            guard !watch.isGone, device(root) == ours else { throw Trouble.gone }\n            do {', '            guard device(root) == ours else { throw Trouble.gone }\n            do {', 'another disk in its place while the files go back', 'broken'),
+    (Q, '            guard !watch.isGone, device(root) == ours else { throw Trouble.gone }\n            do {', '            guard !watch.isGone else { throw Trouble.gone }\n            do {', 'in its place, without being taken out', 'broken'),
     (K, '            try? release(p, before, t)\n', '            try? t.diskutil(["unmount", p.volume]) { _ in }\n', 'stopped, and somebody looks at the disk at that moment', 'broken'),
     (K, '        if !t.disks().contains(where: { $0.id == d.id }) { throw Trouble.gone }\n', '', 'the disk fails and is not there any more', 'broken'),
     (Q, '    case Trouble.busy: .busy\n', '', 'a program does not let the disk go before the last look', 'returns'),
@@ -125,7 +126,7 @@ KEEP = [  # the same with the files kept; the last word is the part of `images` 
     (K, 's.st_size == i.size && nanoseconds(s.st_mtimespec) == i.changed)', 'true)', 'one file is written anew while the copy is checked', 'broken'),
     (K, 'return (try? List.each(kept.list) { i in', 'if true { return true }; return (try? List.each(kept.list) { i in', 'formatted by another program while the copy is checked', 'broken'),
     (K, 'job.source(late)?.mounts == [root], ', '', 'a volume made while the files were copied', 'broken'),
-    (K, 'job.source(late)?.mounts == [root], ', 'job.source(late) != nil, ', 'another disk with the same name has taken its place', 'refused'),
+    (K, 'job.source(late)?.mounts == [root], ', 'job.source(late) != nil, ', 'this is not the same disk any more', 'refused'),
     (K, 'late.entries == now.entries, ', '', 'a hidden partition made while the files were copied', 'broken'),
     (F, 'count[sameName(n), default: 0] > 1 ? .sameName : nil', 'nil', 'two names that become one', 'refused'),
     (F, 'precomposedStringWithCanonicalMapping.uppercased().lowercased()', 'precomposedStringWithCanonicalMapping', 'two names that become one', 'refused'),

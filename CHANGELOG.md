@@ -3,6 +3,7 @@
 ## Next
 
 - If the disk is connected again for writing while its copy is checked, and another disk with the same name takes its place in Finder, the disk is not formatted. Before, a file written to it at that moment was lost
+- The same while the files go back: if only the volume is disconnected, and another disk with the same name takes its place, nothing is written to that one. Before, its tags and files with names like “._name” could be changed
 
 ## 0.3.3
 

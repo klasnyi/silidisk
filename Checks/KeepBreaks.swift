@@ -56,12 +56,16 @@ func checkBreaks(_ folder: String, _ desk: Desk) {
 
     // Another disk with the same name gets the same place at once.
     let beside = Image(folder, "1g")
-    beside.layout("MBR", "ExFAT", "TWIN", "R")  // a name no other check has
+    beside.layout("MBR", "ExFAT", twinName, "R")
     save("theirs", rootOf(beside) + "/theirs.txt")
+    // The same names as on the disk of the person: a tag, and a file that looks like attributes.
+    mkdir(rootOf(beside) + "/Папка", 0o755)
+    tag(rootOf(beside) + "/Папка", "theirs")
+    FileManager.default.createFile(atPath: rootOf(beside) + "/._один", contents: Data("theirs".utf8))
     let (theirs, there) = (told(rootOf(beside)), rootOf(beside))
     run("/usr/sbin/diskutil", "unmountDisk", beside.bsd)
     beside.detach()
-    trouble = desk.attempt(i, .erase(.both, "TWIN"), moved: at(.back, 0.3) {
+    trouble = desk.attempt(i, .erase(.both, twinName), moved: at(.back, 0.3) {
         i.pull()
         beside.attach([])
         run("/usr/sbin/diskutil", "mountDisk", beside.bsd)
@@ -71,6 +75,21 @@ func checkBreaks(_ folder: String, _ desk: Desk) {
     i.attachAgain()
     why = desk.kept.isEmpty ? .other : desk.back(i)
     check("the right one again: every file is back", why == nil && told(rootOf(i)) == was && desk.isEmpty, "\(String(describing: why)) \(difference(was, told(rootOf(i))))")
+    desk.clear()
+
+    // Nobody takes the disk out, it is only disconnected, and its place goes to the other one.
+    var given = false
+    trouble = desk.attempt(i, .erase(.both, twinName), moved: at(.back, 0.3) {
+        insist("unmount", "force", i.disk.partitions[0].bsd)
+        beside.attach([])
+        insist("mountDisk", beside.bsd)
+        given = rootOf(beside) == there
+    })
+    check("the place of the disk goes to another one while the files go back", given, "\(rootOf(beside)) \(there)")
+    check("in its place, without being taken out: nothing on the other disk is changed", problem(trouble) == .other && told(rootOf(beside)) == theirs, "\(String(describing: trouble)) \(difference(theirs, told(rootOf(beside))))")
+    beside.detach(force: true)
+    why = desk.kept.isEmpty ? .other : desk.back(i)
+    check("the right one is connected: every file is back", why == nil && told(rootOf(i)) == was && desk.isEmpty, "\(String(describing: why)) \(difference(was, told(rootOf(i))))")
     desk.clear()
 
     // diskutil fails, and there is really nothing on the disk after it.

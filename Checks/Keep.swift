@@ -140,28 +140,27 @@ private func checkRefused(_ folder: String, _ desk: Desk) {
         run("/usr/sbin/diskutil", "unmount", i.disk.partitions[0].volumes[0])
         run("/usr/sbin/diskutil", "mount", i.disk.partitions[0].volumes[0])
     }) { $0 as? Trouble == .changed }
-    // No other check has this name: here two disks fight for one place.
     let (ours, twin) = (Image(folder, "300m"), Image(folder, "100m"))
-    ours.layout("GPT", "APFS", "TWIN", "R")
-    save("1", rootOf(ours) + "/a.txt")
-    let place = rootOf(ours)
-    run("/usr/sbin/diskutil", "unmount", ours.disk.partitions[0].volumes[0])
-    twin.layout("MBR", "ExFAT", "TWIN", "R")
-    run("/usr/sbin/diskutil", "unmountDisk", twin.bsd)
-    run("/usr/sbin/diskutil", "mount", ours.disk.partitions[0].volumes[0])
+    ours.layout("GPT", "APFS", twinName, "R")
+    FileManager.default.createFile(atPath: rootOf(ours) + "/a.txt", contents: Data("1".utf8))
+    let (place, volume) = (rootOf(ours), ours.disk.partitions[0].volumes[0])
+    insist("unmount", volume)
+    twin.layout("MBR", "ExFAT", twinName, "R")
+    insist("unmountDisk", twin.bsd)
+    insist("mount", volume)
     var taken = false
     let answer = desk.attempt(ours, .both, moved: at(.check) {
-        let volume = ours.disk.partitions[0].volumes[0]
-        run("/usr/sbin/diskutil", "unmount", volume)
-        run("/usr/sbin/diskutil", "mount", "readOnly", twin.disk.partitions[0].bsd)
-        run("/usr/sbin/diskutil", "mount", volume)
-        taken = rootOf(twin) == place && (try? isReadOnly(place)) == true
-        save("new", rootOf(ours) + "/new.txt")
+        insist("unmount", volume)
+        insist("mount", "readOnly", twin.disk.partitions[0].bsd)
+        insist("mount", volume)
+        taken = rootOf(twin) == place && (try? isReadOnly(place)) == true && rootOf(ours) != "/nowhere"
+        FileManager.default.createFile(atPath: rootOf(ours) + "/new.txt", contents: Data("new".utf8))
     })
+    check("the place of the disk is taken by another one with the same name", taken, "\(place) \(rootOf(ours)) \(rootOf(twin))")
     check(
-        "another disk with the same name has taken its place meanwhile: a new file stays",
-        taken && answer as? Trouble == .changed && FileManager.default.contents(atPath: rootOf(ours) + "/new.txt") == Data("new".utf8) && desk.isEmpty,
-        "\(taken) \(String(describing: answer)) \(rootOf(ours))")
+        "it is seen that this is not the same disk any more: a new file stays",
+        answer as? Trouble == .changed && FileManager.default.contents(atPath: rootOf(ours) + "/new.txt") == Data("new".utf8) && desk.isEmpty,
+        "\(String(describing: answer)) \(rootOf(ours))")
     var refusing = ownTools
     var asked = 0
     refusing.diskutil = { arguments, line in

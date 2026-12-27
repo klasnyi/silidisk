@@ -35,6 +35,7 @@ private func returned(_ kept: Kept, _ d: Disk, _ t: Tools, _ images: Bool, _ mov
     // Another disk with the same name put in its place at once is connected in the same place.
     let watch = Watch(try verified(d, t, images).bsd)
     defer { watch.end() }
+    let ours = device(root)
     let from = kept.inside.path + "/"
     let to = root + "/"
     let all = max(1, Double(kept.bytes))
@@ -94,7 +95,7 @@ private func returned(_ kept: Kept, _ d: Disk, _ t: Tools, _ images: Bool, _ mov
     for last in [false, true] {
         try List.each(kept.list) { i in
             guard isDouble(i) == last else { return }
-            guard !watch.isGone else { throw Trouble.gone }
+            guard !watch.isGone, device(root) == ours else { throw Trouble.gone }
             do {
                 try put(i, from + i.path, to + i.path, on: root, over: last, attributes: !owned(i)) {
                     done += Int64($0)
@@ -115,7 +116,7 @@ private func returned(_ kept: Kept, _ d: Disk, _ t: Tools, _ images: Bool, _ mov
     }
     // Anything done inside a folder changes its date.
     try List.foldersBackwards(kept.list) { i in
-        guard !watch.isGone else { throw Trouble.gone }
+        guard !watch.isGone, device(root) == ours else { throw Trouble.gone }
         chmod(to + i.path, i)
         setDates(i, on: to + i.path)
         if i.marks != 0 { lchflags(to + i.path, i.marks) }

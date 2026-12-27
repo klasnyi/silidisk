@@ -203,6 +203,12 @@ func isReadOnly(_ mount: String) throws -> Bool {
     return fs.f_flags & UInt32(MNT_RDONLY) != 0
 }
 
+/// Which disk is connected at this place. Another one with the same name may take it.
+func device(_ mount: String) -> String? {
+    var fs = statfs()
+    return statfs(mount, &fs) == 0 ? withUnsafeBytes(of: fs.f_mntfromname) { String(cString: $0.bindMemory(to: CChar.self).baseAddress!) } : nil
+}
+
 /// While the screen is locked macOS does not let disks go, and after an hour of copying it may well be. A program that only looks at the
 /// disk, as Spotlight does, holds it for a moment.
 func release(_ p: Partition, _ d: Disk, _ t: Tools) throws {
