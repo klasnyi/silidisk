@@ -48,6 +48,54 @@ private func find(_ s: Shelf, _ path: String...) throws -> Thing {
     }
 }
 
+/// Everything the page does with files, and once the disk is pulled out in the middle. Gives what has to be there after that.
+func workOnThePage(_ folder: String, _ i: Image) throws -> [String: String] {
+    let f = FileManager.default
+    let mine = folder + "/страница"
+    try f.createDirectory(atPath: mine, withIntermediateDirectories: true)
+    fill(mine)
+    var want: [String: String] = [:]
+    func note(_ from: String, _ to: String) throws {
+        for path in everyName(from) where !isMadeByMac(path) {
+            var s = stat()
+            guard lstat(path, &s) == 0, s.st_mode & S_IFMT == S_IFREG else { continue }
+            want[(to + path.dropFirst(from.count + 1)).precomposedStringWithCanonicalMapping] = try sum(Data(contentsOf: URL(fileURLWithPath: path)))
+        }
+    }
+    var s: Shelf? = try shelf(i)
+    let all = try names(in: mine).filter { !isService($0) }.map { mine + "/" + $0 }
+    check("the first time", put(s!, all).1 == nil, quiet: true)
+    try note(mine, "")
+    want = want.filter { !isService(String($0.key.split(separator: "/")[0])) }
+    // Every second of them has changed since.
+    for n in stride(from: 0, to: 300, by: 2) { f.createFile(atPath: mine + "/Папка/\(n).bin", contents: Data(repeating: UInt8(n % 251), count: 90 * n)) }
+    var n = 0
+    check("the second time", put(s!, [mine + "/Папка"]) { $0.ask = { q in n += 1; return (n % 3 == 0 ? .both : .replace, false) } }.1 == nil && n > 300, quiet: true)
+    // Beside «7 2.bin» stays the old «7.bin», any other is the new one.
+    let there = Set(try s!.place.inside(find(s!, "Папка")).0.filter { !$0.isFolder }.map(\.name))
+    for name in there where name.hasSuffix(" 2.bin") || !there.contains(name.replacing(".bin", with: " 2.bin")) {
+        want["Папка/" + name] = try sum(Data(contentsOf: URL(fileURLWithPath: mine + "/Папка/" + name.replacing(" 2.bin", with: ".bin"))))
+    }
+    let made = try s!.work { try Carrier.makeFolder("Новая", in: DiskPlace.root, $0) }
+    check("into the new folder", put(s!, [mine + "/фото.bin"], Thing(name: "Новая", path: "Новая", isFolder: true, id: made)).1 == nil, quiet: true)
+    want["Новая/фото.bin"] = want["фото.bin"]
+    try s!.work { try Carrier.rename(find(s!, "Новая"), to: "Переименованная й", in: DiskPlace.root, $0) }
+    want["Переименованная й/фото.bin"] = want.removeValue(forKey: "Новая/фото.bin")
+    let gone = Carrier()
+    try s!.work { try gone.remove([find(s!, "Recycler"), find(s!, "фото.bin")], in: DiskPlace.root, $0) }
+    want = want.filter { !$0.key.hasPrefix("Recycler/") && $0.key != "фото.bin" }
+    // Pulled out in the middle of a long file.
+    i.keepers = i.findKeepers()
+    f.createFile(atPath: mine + "/длинный.mov", contents: Data(count: 60 << 20))
+    check("pulled out", put(s!, [mine + "/длинный.mov"]) { $0.moved = { if $0.bytes > 20 << 20 { i.pull() } } }.1 as? CarryTrouble == .gone, quiet: true)
+    try? s!.close()
+    s = nil
+    i.attach([])
+    s = try shelf(i)
+    try s!.close()
+    return want
+}
+
 private func checkBothWays(_ folder: String) throws {
     print("Files go to NTFS and back")
     let i = try ntfs(folder, "600m")
@@ -56,7 +104,7 @@ private func checkBothWays(_ folder: String) throws {
     try f.createDirectory(atPath: mine, withIntermediateDirectories: true)
     fill(mine)
     // What the page does not carry: links, attributes other than tags, the service files of macOS.
-    for n in ["ссылка", "в никуда", "._пара.txt", "._старый", "._один", ".Trashes"] { try f.removeItem(atPath: mine + "/" + n) }
+    for n in ["ссылка", "в никуда", ".Trashes"] { try f.removeItem(atPath: mine + "/" + n) }
     for (n, name) in [(11, XATTR_RESOURCEFORK_NAME), (14, "com.apple.quarantine")] { removexattr(mine + "/Папка/\(n).bin", name, 0) }
     removexattr(mine + "/CON", XATTR_FINDERINFO_NAME, 0)
     lchflags(mine + "/CON", 0)

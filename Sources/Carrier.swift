@@ -44,7 +44,7 @@ protocol Place: AnyObject {
 /// The tags of Finder with their colours.
 private let tagsName = "com.apple.metadata:_kMDItemUserTags"
 /// What macOS leaves beside files: the look of a folder, and attributes where a disk has no other place for them.
-private func isLitter(_ name: String, _ head: () -> [UInt8]?) -> Bool { name == ".DS_Store" || name.hasPrefix("._") && head() == [0, 5, 0x16, 7] }
+private func isLitter(_ name: String, _ head: () -> [UInt8]?) -> Bool { name == ".DS_Store" || name.hasPrefix("._") && head() == [0, 5, 0x16, 7, 0, 2, 0, 0] }
 
 final class MacPlace: Place {
     static func thing(_ at: String, _ path: String) -> Thing {
@@ -67,7 +67,7 @@ final class MacPlace: Place {
     /// What the person has chosen in Finder.
     static func things(_ paths: [String]) -> [Thing] {
         paths.filter { at in
-            !isLitter((at as NSString).lastPathComponent) { try? FileHandle(forReadingFrom: URL(fileURLWithPath: at)).read(upToCount: 4).map { [UInt8]($0) } }
+            !isLitter((at as NSString).lastPathComponent) { try? FileHandle(forReadingFrom: URL(fileURLWithPath: at)).read(upToCount: 8).map { [UInt8]($0) } }
         }.map { thing($0, ($0 as NSString).lastPathComponent) }
     }
 
@@ -159,8 +159,8 @@ final class DiskPlace: Place {
         return (things, trouble == nil)
     }
     private func head(_ i: NTFS.Item) -> [UInt8]? {
-        var b = [UInt8](repeating: 0, count: 4)
-        return (try? b.withUnsafeMutableBytes { try volume.read(i.id, at: 0, into: $0) }) == 4 ? b : nil
+        var b = [UInt8](repeating: 0, count: 8)
+        return (try? b.withUnsafeMutableBytes { try volume.read(i.id, at: 0, into: $0) }) == 8 ? b : nil
     }
     func read(_ file: Thing, _ take: (UnsafeRawBufferPointer) throws -> Void) throws {
         let room = UnsafeMutableRawBufferPointer.allocate(byteCount: 1 << 20, alignment: 16384)

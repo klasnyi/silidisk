@@ -81,6 +81,16 @@ func makeDisks(in folder: String) {
             dates = Dictionary(uniqueKeysWithValues: w.files.map { (there($0.key), [$0.value.made, $0.value.changed]) })
         } catch { check("written: the work goes on to the end", false, "\(error)") }
     }
+    disk("carried", "MBR", ["ExFAT", "ONE", "R"]) { i, act, p in
+        act(.format(p("ONE"), .windows, "Со страницы"))
+        dates = [:]
+        do {
+            kept = try workOnThePage(folder, i)
+            if rootOf(i) == "/nowhere" { insist("mount", i.disk.partitions[0].bsd) }
+            let there = sums(rootOf(i))
+            check("carried: macOS sees what was carried, \(kept.count) files", there == kept && kept.count > 300, difference(kept, there))
+        } catch { check("carried: the work goes on to the end", false, "\(error)") }
+    }
     try! JSONSerialization.data(withJSONObject: list, options: [.prettyPrinted]).write(to: URL(fileURLWithPath: folder + "/disks.json"))
 }
 
