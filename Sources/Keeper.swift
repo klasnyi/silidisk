@@ -102,8 +102,9 @@ private func performKeeping(
         try copy(&kept, p, root, purpose, size, now, said, moved, stop, t)
         whole = true
         // Connected anew by somebody meanwhile, it may have other files by now; and so may a partition or a volume that was not there.
+        // Its old place may be taken by another disk with the same name.
         let late = try verified(before, t, images)
-        guard late.entries == now.entries, job.source(late) != nil, let job = job.on(now), (try? isReadOnly(root)) == true else { throw Trouble.changed }
+        guard late.entries == now.entries, job.source(late)?.mounts == [root], let job = job.on(now), (try? isReadOnly(root)) == true else { throw Trouble.changed }
         moved(.format, 0)
         try stop.check()
         try release(p, before, t)
@@ -213,7 +214,7 @@ func release(_ p: Partition, _ d: Disk, _ t: Tools) throws {
                 only.partitions = [p]
                 throw withHolders(error, only)
             }
-            if !t.screenIsLocked() { tries += 1 }
+            tries += 1
             repeat { t.wait() } while t.screenIsLocked()
         }
     }

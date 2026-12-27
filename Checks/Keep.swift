@@ -27,9 +27,14 @@ private func checkStay(_ folder: String, _ desk: Desk) {
         let modes = from == "JHFS+" && purpose == .mac  // the others keep no rights
         let was = told(rootOf(i), modes: modes)
         var steps: [KeepStep] = []
+        var planted = false
         let start = Date()
         let trouble = desk.attempt(i, purpose) { step, part in
             if steps.last != step { steps.append(step) }
+            // macOS puts such files on some Macs only, so here is one. Beside a folder: at a file macOS itself takes it away with `rename`.
+            if step == .back, purpose != .mac, !planted, access(rootOf(i) + "/Папка", F_OK) == 0 {
+                planted = FileManager.default.createFile(atPath: rootOf(i) + "/._Папка", contents: Data([0, 5, 0x16, 7, 0, 2, 0, 0] + [UInt8](repeating: 0, count: 18)))
+            }
             // As if another copy of the app were opened now: it must not take the unfinished copy for something left behind.
             if step == .copy || step == .check { check("\(from): two copies of the app do not disturb each other", desk.kept.isEmpty && desk.left == 1, "\(desk.left)", quiet: true) }
         }
@@ -39,6 +44,7 @@ private func checkStay(_ folder: String, _ desk: Desk) {
         check("\(what): every file, tag, link and date is there, \(was.count) of them, \(tenths(start)) s", was == now && was.count > 300, difference(was, now))
         check("\(what): all steps are told, nothing stays open or on this Mac", steps == KeepStep.allCases && openFiles() == files && desk.isEmpty, "\(steps) \(desk.left) \(openFiles()) instead of \(files)")
         let garbage = everyName(rootOf(i)).filter(isMadeByMac)
+        check("\(what): there was a «._» file to throw away", planted == (purpose != .mac), quiet: true)
         check("\(what): no «._» files but those with tags", garbage.count == (purpose == .mac ? 0 : tagged), "\(garbage)")
     }
 
@@ -47,7 +53,7 @@ private func checkStay(_ folder: String, _ desk: Desk) {
         let i = Image(folder, "600m")
         i.layout("MBR", from, "FULL", "R")
         let size = i.disk.size
-        let file = rootOf(i) + "/film.mov"
+        var file: String { rootOf(i) + "/film.mov" }  // formatted again, it may be «FULL 1»
         close(open(file, O_CREAT | O_WRONLY, 0o644))
         let most = size - (purpose == .mac ? 64 << 20 : size / 50) - 100_000
         check("room for the large file", truncate(file, most) == 0, quiet: true)
@@ -134,6 +140,28 @@ private func checkRefused(_ folder: String, _ desk: Desk) {
         run("/usr/sbin/diskutil", "unmount", i.disk.partitions[0].volumes[0])
         run("/usr/sbin/diskutil", "mount", i.disk.partitions[0].volumes[0])
     }) { $0 as? Trouble == .changed }
+    // No other check has this name: here two disks fight for one place.
+    let (ours, twin) = (Image(folder, "300m"), Image(folder, "100m"))
+    ours.layout("GPT", "APFS", "TWIN", "R")
+    save("1", rootOf(ours) + "/a.txt")
+    let place = rootOf(ours)
+    run("/usr/sbin/diskutil", "unmount", ours.disk.partitions[0].volumes[0])
+    twin.layout("MBR", "ExFAT", "TWIN", "R")
+    run("/usr/sbin/diskutil", "unmountDisk", twin.bsd)
+    run("/usr/sbin/diskutil", "mount", ours.disk.partitions[0].volumes[0])
+    var taken = false
+    let answer = desk.attempt(ours, .both, moved: at(.check) {
+        let volume = ours.disk.partitions[0].volumes[0]
+        run("/usr/sbin/diskutil", "unmount", volume)
+        run("/usr/sbin/diskutil", "mount", "readOnly", twin.disk.partitions[0].bsd)
+        run("/usr/sbin/diskutil", "mount", volume)
+        taken = rootOf(twin) == place && (try? isReadOnly(place)) == true
+        save("new", rootOf(ours) + "/new.txt")
+    })
+    check(
+        "another disk with the same name has taken its place meanwhile: a new file stays",
+        taken && answer as? Trouble == .changed && FileManager.default.contents(atPath: rootOf(ours) + "/new.txt") == Data("new".utf8) && desk.isEmpty,
+        "\(taken) \(String(describing: answer)) \(rootOf(ours))")
     var refusing = ownTools
     var asked = 0
     refusing.diskutil = { arguments, line in

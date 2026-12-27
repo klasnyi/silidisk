@@ -150,7 +150,8 @@ func told(_ root: String, modes: Bool = false) -> [String: String] {
         let name = String(path.dropFirst(root.count + 1)).precomposedStringWithCanonicalMapping
         if service.contains(String(name.split(separator: "/")[0])) || isMadeByMac(path) { continue }
         var s = stat()
-        lstat(path, &s)
+        // Some seconds after a disk is connected macOS throws away «.DS_Store» and «._.DS_Store». Any other name that cannot be opened is a loss.
+        guard lstat(path, &s) == 0 || ![".DS_Store", "._.DS_Store"].contains((path as NSString).lastPathComponent) else { continue }
         // On FAT macOS calls every name with a dot in front hidden.
         var words = ["\(s.st_mode & S_IFMT)", name.contains("/.") || name.hasPrefix(".") ? "" : "\(s.st_flags & UInt32(UF_HIDDEN))"]
         if modes { words.append(String(s.st_mode & 0o777, radix: 8)) }

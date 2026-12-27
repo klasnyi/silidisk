@@ -1,5 +1,9 @@
 # Changes
 
+## Next
+
+- If the disk is connected again for writing while its copy is checked, and another disk with the same name takes its place in Finder, the disk is not formatted. Before, a file written to it at that moment was lost
+
 ## 0.3.3
 
 - **A disk connected instead of another one is not erased.** If a disk was taken out while it was formatted and another one was connected within about five seconds, macOS gave it the same number and went on with it: the second disk was formatted. Now the app takes that number itself the moment the disk is gone, and the next one gets another. Files that go back to a disk are not written to another one either

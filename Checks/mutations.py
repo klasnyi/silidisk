@@ -124,7 +124,8 @@ KEEP = [  # the same with the files kept; the last word is the part of `images` 
     (K, 'if whole, !areThere(kept, p, d, t) {', 'if whole, !t.disks().contains(where: { $0.id == d.id }) {', 'macOS does not connect it any more', 'broken'),
     (K, 's.st_size == i.size && nanoseconds(s.st_mtimespec) == i.changed)', 'true)', 'one file is written anew while the copy is checked', 'broken'),
     (K, 'return (try? List.each(kept.list) { i in', 'if true { return true }; return (try? List.each(kept.list) { i in', 'formatted by another program while the copy is checked', 'broken'),
-    (K, 'job.source(late) != nil, ', '', 'a volume made while the files were copied', 'broken'),
+    (K, 'job.source(late)?.mounts == [root], ', '', 'a volume made while the files were copied', 'broken'),
+    (K, 'job.source(late)?.mounts == [root], ', 'job.source(late) != nil, ', 'another disk with the same name has taken its place', 'refused'),
     (K, 'late.entries == now.entries, ', '', 'a hidden partition made while the files were copied', 'broken'),
     (F, 'count[sameName(n), default: 0] > 1 ? .sameName : nil', 'nil', 'two names that become one', 'refused'),
     (F, 'precomposedStringWithCanonicalMapping.uppercased().lowercased()', 'precomposedStringWithCanonicalMapping', 'two names that become one', 'refused'),
@@ -168,7 +169,6 @@ KEEP = [  # the same with the files kept; the last word is the part of `images` 
     (Q, '            guard tries < 3 else { throw KeepTrouble.Problem.closed }\n', '', 'macOS does not connect it at all', 'returns'),
     (Q, '        if closed, try kept.place(verified(d, t, images))?.format != .ntfs { throw KeepTrouble.Problem.closed }\n', '', 'all files are still on the disk, but macOS', 'returns'),
     (Q, 'guard tries < 3, p.format', 'guard p.format', 'macOS connects the disk only for reading', 'returns'),
-    (K, 'if !t.screenIsLocked() { tries += 1 }', 'tries += 1', 'the screen is locked at', 'returns'),
     (K, ' || e.code == EIO && root.map(isConnected) == true', '', 'a place on the disk that cannot be read', 'returns'),
     (F, '    setattrlist(path, &list, &made, MemoryLayout<timespec>.size, UInt32(FSOPT_NOFOLLOW))\n', '    setattrlist(path, &list, &made, MemoryLayout<timespec>.size, UInt32(FSOPT_NOFOLLOW))\n    utimensat(AT_FDCWD, path, changed, AT_SYMLINK_NOFOLLOW)\n', 'ExFAT → APFS: every file', 'keep'),
     (Q, 'sum(extra) == i.attributes else { throw Unreturned.Why.damaged }', 'extra.count >= 0 else { throw Unreturned.Why.damaged }', 'a tag of the copy is lost', 'returns'),
@@ -249,9 +249,13 @@ def go(cases, at_once):
             print('  noticed ' if ok else '  MISSED  ', c[3], '' if ok else red, flush=True)
     return bad
 
-if words := ' '.join(sys.argv[1:]): CASES, KEEP = ([c for c in l if any(w in c[3] for w in words.split('|'))] for l in (CASES, KEEP))
+if words := ' '.join(sys.argv[1:]):
+    words = words.split('|')
+    if lost := [w for w in words if not any(w in c[3] for c in CASES + KEEP)]: sys.exit(f'There is no such protection: {lost}')
+    CASES, KEEP = ([c for c in l if any(w in c[3] for w in words)] for l in (CASES, KEEP))
 if share := os.environ.get('SHARE'):  # «0/5»: the first of five parts, for as many machines
     k, n = map(int, share.split('/')); CASES, KEEP = CASES[k::n], KEEP[k::n]
+if not CASES + KEEP: sys.exit('Nothing to check')
 # Those without disks mostly wait, so many go at the same time: AT_ONCE. Without one of the protections the disks of a neighbour are erased.
 works = [([('', '', '', 'the code as it is')] + CASES, int(os.environ.get('AT_ONCE', 5)))] if CASES else []
 works += [([('', '', '', f'the code as it is: {p}', p) for p in dict.fromkeys(c[4] for c in KEEP)] + KEEP, 1 if any(c[4] == 'replaced' for c in KEEP) else int(os.environ.get('DISKS_AT_ONCE', 4)))] if KEEP else []
