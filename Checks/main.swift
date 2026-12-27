@@ -23,6 +23,7 @@ case "guards":
     checkGuards()
     checkPartitionGuards()
     checkKeptPages()
+    checkFilesPages()
 case "images": checkImages(in: folder, CommandLine.arguments[3])
 case "keep-and-die": keepAndDie(folder, CommandLine.arguments[3], Int(CommandLine.arguments[4])!)
 case "names": checkNames(in: folder)

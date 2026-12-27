@@ -12,6 +12,8 @@ struct Work {
     var waiting: () -> [Kept]
     var room: () -> Int64
     var reveal: (URL) -> Void
+    /// An NTFS partition for the page of its files.
+    var files: (Disk, Partition, @escaping (Result<OpenFiles, Error>, [Disk]) -> Void) -> Void
 
     static let real = Work(
         open: { p, done in
@@ -29,7 +31,11 @@ struct Work {
             let told = rarely(moved)
             long({ try performKeeping(job, d, said: { s in DispatchQueue.main.async { said(s) } }, moved: told, stop: stop) }, done)
         }, back: { k, d, moved, done in long({ try putBack(k, d, Tools(), false, rarely(moved)) }, done) }, waiting: { Kept.waiting() },
-        room: { (try? Tools().free()) ?? 0 }, reveal: { NSWorkspace.shared.activateFileViewerSelecting([$0]) })
+        room: { (try? Tools().free()) ?? 0 }, reveal: { NSWorkspace.shared.activateFileViewerSelecting([$0]) },
+        files: { d, p, done in
+            var shelf: Shelf?
+            long({ shelf = try Shelf.open(d, p) }) { error, disks in done(shelf.map { .success(OpenFiles($0)) } ?? .failure(error ?? Trouble.changed), disks) }
+        })
 
     /// Every block of every file is too often for the window.
     private static func rarely(_ moved: @escaping Moved) -> Moved {
@@ -60,10 +66,10 @@ struct Work {
 
 /// The only window: disks on the left, one page on the right.
 final class Browser: NSSplitViewController {
-    enum Page { case empty, disk, choice, consent, work, result, kept }
+    enum Page { case empty, disk, choice, consent, work, result, kept, files }
     enum Notice {
         case held([Holder], changing: Bool)
-        case stays, closed
+        case stays, closed, noPassword, notClosed
     }
     var disks: [Disk]
     let sidebar = Sidebar()
@@ -73,6 +79,8 @@ final class Browser: NSSplitViewController {
     var shown: Disk?, consent: Job?, target = Target.disk
     var keeps = true, kept: Kept?, problem: KeepTrouble.Problem?, waiting: [Kept]  // files of disks that are on this Mac
     var busy: Bool { page == .work }
+    var filesPage: FilesPage?
+    var asked: ((@escaping (Bool) -> Void) -> Void)?  // the checks answer here instead of the person
 
     init(_ disks: [Disk], _ work: Work) {
         self.disks = disks
@@ -91,8 +99,8 @@ final class Browser: NSSplitViewController {
         left.canCollapse = false
         addSplitViewItem(left)
         addSplitViewItem(NSSplitViewItem(viewController: pages))
-        sidebar.picked = { [unowned self] in showDisk($0) }
-        sidebar.pickedKept = { [unowned self] in showKept($0) }
+        sidebar.picked = { [unowned self] d in filesPage == nil ? showDisk(d) : closeFiles { [unowned self] in showDisk(d) } }
+        sidebar.pickedKept = { [unowned self] k in filesPage == nil ? showKept(k) : closeFiles { [unowned self] in showKept(k) } }
         if let first = waiting.first { showKept(first) } else { start() }
     }
 
@@ -128,6 +136,13 @@ final class Browser: NSSplitViewController {
                 }
             }
             return showKept(kept, about(new) == about(old) ? problem : nil)
+        case .files:
+            guard let now else {  // taken out between two pieces of work: nothing is lost
+                filesPage?.files.close { _, _ in }
+                filesPage = nil
+                return start()
+            }
+            shown = now
         case .work: break
         }
         sidebar.update(disks, waiting, selected: now)
@@ -247,6 +262,20 @@ final class Browser: NSSplitViewController {
                     text(L("It may be locked with a password or damaged. Open Disk Utility and check the disk there.")),
                 ], spacing: 6)
             buttons = []
+        case .noPassword:
+            words = column(
+                [
+                    label(L("The files have not been opened"), 13, .semibold),
+                    text(L("macOS lets the app write to NTFS only with the password of an administrator of this Mac.")),
+                ], spacing: 6)
+            buttons = []
+        case .notClosed:
+            words = column(
+                [
+                    label(L("The disk could not be closed properly"), 13, .semibold),
+                    text(L("Eject it, connect it again and look whether everything is there. If macOS or Windows offers to check it, agree.")),
+                ], spacing: 6)
+            buttons = []
         case .stays:
             words = column(
                 [
@@ -300,7 +329,11 @@ final class Browser: NSSplitViewController {
         case .raid: words = [label(L("A part of a RAID set"), 13, .semibold), text(Format.raid.note)]
         case let format?:
             let space = p.used.map { L("\(bytes($0)) used, \(bytes(p.size - $0)) available") } ?? L("Not connected, the space used is unknown")
-            words = [label(p.name, 13, .semibold), text(space, 13, .labelColor), text(format.note)]
+            let name = label(p.name, 13, .semibold)
+            let changes = !d.locked && d.writable && format == .ntfs
+            words = [
+                changes ? row([name, spacer(), button(L("Change Files…")) { [unowned self] in openFiles(d, p) }]) : name, text(space, 13, .labelColor), text(format.note),
+            ]
         }
         var buttons: [NSView] = []
         if p.format != nil, p.format != .raid { buttons.append(button(L("Open")) { [unowned self] in open(p) }) }

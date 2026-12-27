@@ -89,7 +89,7 @@ struct Stage {
                 })
             {
                 effect.isHidden = true
-                NSColor.controlAccentColor.setFill()
+                (window.firstResponder === table ? NSColor.controlAccentColor : .unemphasizedSelectedContentBackgroundColor).setFill()
                 NSBezierPath(roundedRect: effect.convert(effect.bounds, to: frame), xRadius: 10, yRadius: 10).fill()
             }
             for v in [table] + [.closeButton, .miniaturizeButton, .zoomButton].map({ window.standardWindowButton($0)! }) {

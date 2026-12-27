@@ -104,5 +104,19 @@ func sampleWork(
         back: { _, _, moved, done in
             moved(.back, 0.4)
             after(2) { done(nil, disks) }
-        }, waiting: { [] }, room: { 731 * GB }, reveal: { _ in })
+        }, waiting: { [] }, room: { 731 * GB }, reveal: { _ in },
+        files: { _, _, done in done(.success(sampleFiles()), disks) })
+}
+
+private func day(_ d: Int, _ month: Int) -> Int64 { Int64(1_797_000_000 + (month * 31 + d - 380) * 86_400) * 1_000_000_000 }
+let sampleThings = [
+    Thing(name: t("Закаты", "Sunsets"), path: "", isFolder: true, changed: day(12, 12), id: 1), Thing(name: "IMG_0412.jpg", path: "", size: 4_100_000, changed: day(14, 12), id: 2),
+    Thing(name: "IMG_0413.jpg", path: "", size: 3_800_000, changed: day(14, 12), id: 3), Thing(name: t("Водопад.mov", "Waterfall.mov"), path: "", size: 1_200_000_000, changed: day(15, 12), id: 4),
+    Thing(name: t("Список на поездку 12:30.docx", "What to take 12:30.docx"), path: "", size: 48_000, changed: day(2, 11), id: 5), Thing(name: t("Зашифрованный.pdf", "Encrypted.pdf"), path: "", size: 910_000, changed: day(3, 10), id: 6, why: .encrypted),
+]
+/// The page of files with invented answers. `act`: what the work comes to.
+func sampleFiles(_ onlyRead: NTFS.OnlyRead? = nil, whole: Bool = true, _ things: [Thing] = sampleThings, _ act: @escaping (Errand, Carrier, @escaping (Error?) -> Void) -> Void = { _, _, done in done(nil) }) -> OpenFiles {
+    OpenFiles(
+        onlyRead: onlyRead, look: { folder, done in done(.success(.init(things: things, whole: whole, free: 188 * GB))) }, count: { _, done in done(214) }, run: act,
+        close: { done in done(nil, sampleDisks) })
 }

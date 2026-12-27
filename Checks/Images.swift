@@ -165,6 +165,7 @@ func checkImages(in folder: String, _ part: String) {
         do { try checkWindowsDisk(folder, ProcessInfo.processInfo.environment["SILIDISK_NTFS"]! + "/hard.vhd") } catch { check("the work goes on to the end", false, "\(error)") }
     case "writing", "pulled": checkWriting(folder, pulled: part == "pulled")
     case "carrying": checkCarrying(folder)
+    case "page": checkFilesWindow(folder)
     default: checkWindowAndEvents(folder)
     }
     check("the disks of this Mac are the same as before", realDisks().map(\.contents) == before)
@@ -490,7 +491,7 @@ private func checkWindowAndEvents(_ folder: String) {
                 let now = mine()
                 DispatchQueue.main.async { done(why, now) }
             }
-        }, back: { _, _, _, _ in }, waiting: { [] }, room: { 1 << 40 }, reveal: { _ in })
+        }, back: { _, _, _, _ in }, waiting: { [] }, room: { 1 << 40 }, reveal: { _ in }, files: { _, _, _ in })
     let s = Stage("", [], work)
     _ = DiskWatcher(mine) {
         seen = $0

@@ -182,7 +182,7 @@ extension Browser {
     }
 
     /// Files with the reasons, and how many more there are.
-    private func rows(_ some: [(String, String)], _ count: Int) -> [NSView] {
+    func rows(_ some: [(String, String)], _ count: Int) -> [NSView] {
         let rows = some.map { path, why in
             row([firstLine(symbol("exclamationmark.triangle.fill", 15, .systemOrange, width: 24)), column([label(path, 13, .medium), text(why, 12)], spacing: 1)], .top)
         }

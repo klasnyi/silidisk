@@ -46,7 +46,7 @@ enum Format: Equatable {
         case .exFAT: L("Format: exFAT. Opens both in Windows and on a Mac.")
         case .fat32: L("Format: FAT32. Opens almost everywhere. One file can be 4 GB at most.")
         case .apfs: L("Format: APFS. Opens only on a Mac.")
-        case .ntfs: L("Format: NTFS. On a Mac you can only open and copy files for now. Changing them will come in one of the next versions.")
+        case .ntfs: L("Format: NTFS. macOS only reads such disks; here files can be added, renamed and deleted.")
         case .fat: L("Format: FAT. Opens almost everywhere.")
         case .hfs: L("Format: Mac OS Extended. Opens only on a Mac.")
         case .raid: L("One volume lies on several disks at once. Erase it in Disk Utility, or the files on the others will be lost too.")
@@ -164,7 +164,7 @@ enum Purpose: CaseIterable {
         case .both: L("The usual choice. Files can be of any size.")
         case .tv: L("Opens almost everywhere. One file can be 4 GB at most.")
         case .mac: L("Windows will not open such a disk.")
-        case .windows: L("On a Mac you can only open and copy files for now.")
+        case .windows: L("macOS only reads it, files are changed in this app.")
         }
     }
     func gpt(_ size: Int64) -> Bool { self == .mac || size > Self.limit }

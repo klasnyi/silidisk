@@ -1,0 +1,163 @@
+import AppKit
+
+/// What the page of files asks of the open partition. The answers come back on the main thread. The pictures put invented answers here.
+struct OpenFiles {
+    struct Look: Equatable { var things: [Thing], whole: Bool, free: Int64 }
+    var onlyRead: NTFS.OnlyRead?
+    var look: (Thing, @escaping (Result<Look, Error>) -> Void) -> Void
+    var count: ([Thing], @escaping (Int) -> Void) -> Void
+    var run: (Errand, Carrier, @escaping (Error?) -> Void) -> Void
+    /// macOS gets the partition back; an error: the disk is not marked as closed.
+    var close: (@escaping (Error?, [Disk]) -> Void) -> Void
+    /// Until nothing goes on there.
+    var wait: () -> Void = {}
+}
+enum Errand {
+    case put([String], Thing), take([Thing], String), remove([Thing], Thing), folder(String, Thing), rename(Thing, String, Thing)
+}
+
+extension OpenFiles {
+    init(_ shelf: Shelf, _ disks: @escaping () -> [Disk] = realDisks) {
+        let queue = DispatchQueue(label: "files", qos: .userInitiated)
+        func aside<T>(_ work: @escaping () -> T, _ done: @escaping (T) -> Void) {
+            queue.async {
+                let answer = work()
+                DispatchQueue.main.async { done(answer) }
+            }
+        }
+        onlyRead = shelf.onlyRead
+        look = { folder, done in
+            aside({ Result { let (all, whole) = try shelf.place.inside(folder); return Look(things: all, whole: whole, free: try shelf.place.free(folder)) } }, done)
+        }
+        count = { things, done in aside({ Carrier.countAll(things, shelf.place.volume) }, done) }
+        run = { errand, c, done in
+            let awake = ProcessInfo.processInfo.beginActivity(
+                options: [.userInitiated, .idleSystemSleepDisabled, .idleDisplaySleepDisabled], reason: "Working with files on a disk")
+            c.isThere = shelf.isThere
+            aside(
+                {
+                    defer { ProcessInfo.processInfo.endActivity(awake) }
+                    do {
+                        try shelf.work { v in
+                            switch errand {
+                            case .put(let paths, let to): try c.carry(MacPlace.things(paths), from: MacPlace(), to: shelf.place, to)
+                            case .take(let all, let to): try c.carry(all, from: shelf.place, to: MacPlace(), Thing(name: "", path: to, isFolder: true, at: to))
+                            case .remove(let all, let folder): try c.remove(all, in: folder, v)
+                            case .folder(let name, let folder): _ = try Carrier.makeFolder(name, in: folder, v)
+                            case .rename(let t, let name, let folder): try Carrier.rename(t, to: name, in: folder, v)
+                            }
+                        }
+                        return nil as Error?
+                    } catch { return error }
+                }, done)
+        }
+        wait = { queue.sync {} }
+        close = { done in
+            aside(
+                { () -> (Error?, [Disk]) in
+                    var why: Error?
+                    do { try shelf.close() } catch { why = error }
+                    return (why, disks())
+                }, { done($0.0, $0.1) })
+        }
+    }
+}
+
+extension Browser {
+    /// Asks for the password and opens the page.
+    func openFiles(_ d: Disk, _ p: Partition) {
+        turn(.work, d)
+        message("key.fill", .controlAccentColor, L("Opening the files of “\(p.name)”"), L("Type the password of an administrator of this Mac in the macOS window: only an administrator may write to NTFS. The app does not see the password."), [])
+        work.files(d, p) { [unowned self] answer, now in
+            disks = now
+            let here = now.first { $0.id == d.id }
+            switch answer {
+            case .success(let f):
+                guard let here else { return f.close { [unowned self] _, now in disks = now; start() } }
+                let page = FilesPage(here, p, f, self)
+                filesPage = page
+                turn(.work, here)
+                page.read()
+            case .failure(let error):
+                guard let here else { return start() }
+                if case Trouble.busy(let pids) = error {
+                    var held = here
+                    held.partitions.removeAll { $0.start != p.start }
+                    return showDisk(here, .held(work.holders(held, pids), changing: true))
+                }
+                showDisk(here, error as? Trouble == .password ? .noPassword : .closed)
+            }
+        }
+    }
+
+    /// The partition goes back to Finder. `then`: what to do instead of showing the disk.
+    func closeFiles(_ then: (() -> Void)? = nil) {
+        guard let page = filesPage, page.carrier == nil else { return }
+        let d = page.disk
+        turn(.work, shown ?? d)
+        message("externaldrive.fill", .controlAccentColor, L("Returning “\(page.partition.name)” to Finder"), nil, [])
+        page.files.close { [unowned self] error, now in
+            filesPage = nil
+            disks = now
+            if let then { return then() }
+            guard let here = now.first(where: { $0.id == d.id }) else { return start() }
+            showDisk(here, error == nil ? nil : .notClosed)
+        }
+    }
+
+    /// The person quits. Files that go on being copied are asked about, and the partition is never left without macOS.
+    func leave(_ reply: @escaping (Bool) -> Void) -> NSApplication.TerminateReply {
+        guard let page = filesPage else { return busy ? .terminateCancel : .terminateNow }
+        func close() { page.stop { [unowned self] in closeFiles { reply(true) } } }
+        guard page.carrier != nil else {
+            close()
+            return .terminateLater
+        }
+        confirm(L("Files are being copied or deleted. Stop and quit?"), L("What is done already stays."), L("Stop and Quit")) { yes in yes ? close() : reply(false) }
+        return .terminateLater
+    }
+    private func confirm(_ title: String, _ note: String, _ yes: String, _ answer: @escaping (Bool) -> Void) {
+        if let asked { return asked(answer) }
+        guard let window = view.window else { return answer(false) }
+        let a = NSAlert()
+        (a.messageText, a.informativeText) = (title, note)
+        a.addButton(withTitle: yes)
+        a.addButton(withTitle: L("Go On")).keyEquivalent = "\u{1b}"
+        a.beginSheetModal(for: window) { answer($0 == .alertFirstButtonReturn) }
+    }
+    /// After sleep the disk may be another one; if it is not there any more, `update` tells.
+    func wakeUp() { if let page = filesPage, page.carrier == nil, busy == false { page.read() } }
+
+    /// The disk has gone or fails in the middle of the work.
+    func lostFiles(_ page: FilesPage, _ c: Carrier) {
+        turn(.work, shown ?? page.disk)
+        page.files.close { [unowned self] _, now in
+            filesPage = nil
+            disks = now
+            turn(.result, now.first { $0.id == page.disk.id })
+            let safe = c.now.all > 0 ? L("Files done: \(c.safe) of \(c.now.all).") + " " : ""
+            message(
+                "exclamationmark.triangle.fill", .systemOrange, L("The disk has stopped responding"),
+                safe + L("The files that were there before are not touched. Connect the disk again; if macOS or Windows offers to check it, agree."),
+                [primary(button(L("Close")) { [unowned self] in start() })])
+        }
+    }
+
+    /// What could not be carried, and why.
+    func showLeft(_ title: String, _ note: String, _ some: [Obstacle], _ count: Int, _ back: @escaping () -> Void) {
+        func why(_ w: Obstacle.Why) -> String {
+            switch w {
+            case .packed: L("Windows keeps it in a way of its own, and it cannot be read on a Mac")
+            case .link: L("A link to another place: links are not copied")
+            case .encrypted: L("Encrypted by Windows")
+            case .unreadable: L("It cannot be read")
+            case .unseen: L("A part of this folder cannot be read")
+            case .special: L("Not a file with content")
+            case .name: L("Such a name is not possible there")
+            case .unwritten, .sameName, .tooLarge, .tooDeep, .tooMany, .attributes: L("It could not be written")
+            }
+        }
+        turn(.files, shown)
+        show([heading(title, note)] + rows(some.map { ($0.path, why($0.why)) }, count), right: [primary(button(L("Back to the Files"), back))])
+    }
+}

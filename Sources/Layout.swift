@@ -57,6 +57,20 @@ extension Browser {
         put(v)
     }
 
+    /// One of the views takes all the height that is left.
+    func fill(_ body: [NSView]) {
+        let v = NSView()
+        let c = column(body, spacing: 11)
+        c.distribution = .fill
+        c.translatesAutoresizingMaskIntoConstraints = false
+        v.addSubview(c)
+        NSLayoutConstraint.activate([
+            c.topAnchor.constraint(equalTo: v.safeAreaLayoutGuide.topAnchor, constant: 18), c.leadingAnchor.constraint(equalTo: v.leadingAnchor, constant: 28),
+            c.trailingAnchor.constraint(equalTo: v.trailingAnchor, constant: -28), c.bottomAnchor.constraint(equalTo: v.bottomAnchor, constant: -18),
+        ])
+        put(v)
+    }
+
     func message(_ icon: String, _ color: NSColor, _ title: String, _ note: String?, _ buttons: [NSView], extra: [NSView] = []) {
         var views: [NSView] = [symbol(icon, 52, color), label(title, 20, .bold)]
         if let note {

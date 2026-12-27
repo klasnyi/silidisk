@@ -154,6 +154,7 @@ func takeSnapshots(to folder: String) {
     }
     let empty = Stage(folder, [divided])
     empty.shot("35_no-partitions")
+    takeFilesSnapshots(folder)
 
     let dark = Stage(folder, dark: true)
     dark.pick(archive)
@@ -166,4 +167,73 @@ func takeSnapshots(to folder: String) {
     dark.press(L("Next"))
     dark.press(agreement(movies))
     dark.shot("26_dark_erasing-allowed")
+}
+
+/// The page of files on NTFS.
+private func takeFilesSnapshots(_ folder: String) {
+    func open(_ f: OpenFiles, dark: Bool = false) -> Stage {
+        var work = sampleWork()
+        work.files = { _, _, done in done(.success(f), sampleDisks) }
+        let s = Stage(folder, sampleDisks, work, dark: dark)
+        s.pick(archive)
+        s.press(L("Change Files…"))
+        s.wait(0.2)
+        return s
+    }
+    func select(_ s: Stage, _ rows: IndexSet) {
+        s.browser.filesPage!.table.selectRowIndexes(rows, byExtendingSelection: false)
+        s.wait(0.1)
+    }
+    var pending = sampleWork()
+    pending.files = { _, _, _ in }
+    let asking = Stage(folder, sampleDisks, pending)
+    asking.pick(archive)
+    asking.press(L("Change Files…"))
+    asking.shot("50_password-for-files")
+
+    let list = open(sampleFiles())
+    list.browser.filesPage!.go(into: Thing(name: russian ? "Бали" : "Bali", path: "", isFolder: true, id: 9))
+    select(list, [2])
+    list.shot("51_files")
+    list.press(L("Rename…"))
+    list.shot("52_new-name")
+    list.press(L("Cancel"))
+    list.press(L("New Folder"))
+    list.shot("53_new-folder")
+    list.press(L("Cancel"))
+    select(list, [0, 1, 3])
+    list.press(L("Delete…"))
+    list.shot("54_delete-files")
+
+    var answer: (Carrier.Answer, Bool)?
+    let copying = open(sampleFiles { errand, c, done in
+        DispatchQueue.global().async {
+            c.moved(.init(name: russian ? "Водопад 2.mov" : "Waterfall 2.mov", files: 214, all: 320, bytes: 2_600_000_000, allBytes: 4_100_000_000))
+            let old = Thing(name: "IMG_0412.jpg", path: "", size: 4_100_000, changed: 1_797_200_000_000_000_000, id: 2)
+            let new = Thing(name: "IMG_0412.jpg", path: "", size: 4_300_000, changed: 1_797_700_000_000_000_000, at: "/")
+            answer = try? c.ask(.init(new: new, old: old))
+            DispatchQueue.main.async { done(KeepTrouble.stopped) }
+        }
+    })
+    copying.browser.filesPage!.put(["/nowhere"])
+    copying.wait(0.5)
+    copying.shot("55_copying-name-is-taken")
+    copying.press(L("Keep Both"))
+    copying.wait(0.3)
+    check("the answer comes to the work", answer?.0 == .both && answer?.1 == false, quiet: true)
+
+    for (name, f) in [
+        ("56_only-for-reading", sampleFiles(.notClosed)), ("57_Windows-sleeps", sampleFiles(.asleep)), ("58_damaged-folder", sampleFiles(whole: false)), ("59_nothing-here", sampleFiles(nil, [])),
+    ] { open(f).shot(name) }
+    let trouble = open(sampleFiles { _, _, done in done(CarryTrouble.noRoom(12_300_000_000)) })
+    trouble.browser.filesPage!.put(["/nowhere"])
+    trouble.wait(0.2)
+    trouble.shot("60_no-room")
+    let gone = open(sampleFiles { _, _, done in done(CarryTrouble.gone) })
+    gone.browser.filesPage!.put(["/nowhere"])
+    gone.wait(0.2)
+    gone.shot("61_stopped-responding")
+    let dark = open(sampleFiles(), dark: true)
+    select(dark, [3])
+    dark.shot("62_dark_files")
 }

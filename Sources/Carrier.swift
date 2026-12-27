@@ -362,6 +362,8 @@ final class Carrier {
             }
             let free = try to.free(folder)
             guard t.size <= free else { throw CarryTrouble.noRoom(t.size - free) }
+            // While a long one goes, those before it must not wait for it in memory.
+            if t.size > 8 << 20, safe < now.files { try settle(to) }
             let before = now.bytes
             do {
                 there[sameName(name)] = try to.write(t, name, in: folder, over: over, tags: from.tags(t)) { give in
@@ -378,10 +380,11 @@ final class Carrier {
             }
             now.files += 1
         } catch { try passed(t, to, error) }
-        if Date().timeIntervalSince(settled) > 1 {
-            try reached { try to.settle() }
-            (safe, settled) = (now.files, Date())
-        }
+        if Date().timeIntervalSince(settled) > 1 { try settle(to) }
+    }
+    private func settle(_ to: Place) throws {
+        try reached { try to.settle() }
+        (safe, settled) = (now.files, Date())
     }
 
     private func fill(_ new: Thing, _ t: Thing, _ from: Place, _ to: Place) throws {
