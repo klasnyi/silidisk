@@ -31,9 +31,10 @@ private func checkStay(_ folder: String, _ desk: Desk) {
         let start = Date()
         let trouble = desk.attempt(i, purpose) { step, part in
             if steps.last != step { steps.append(step) }
-            // macOS puts such files on some Macs only, so here is one. Beside a folder: at a file macOS itself takes it away with `rename`.
-            if step == .back, purpose != .mac, !planted, access(rootOf(i) + "/Папка", F_OK) == 0 {
-                planted = FileManager.default.createFile(atPath: rootOf(i) + "/._Папка", contents: Data([0, 5, 0x16, 7, 0, 2, 0, 0] + [UInt8](repeating: 0, count: 18)))
+            // macOS puts such files on some Macs only, so here is one. Beside a folder: at a file macOS itself takes it away with `rename`;
+            // and inside of another, whose date it changes when it goes.
+            if step == .back, purpose != .mac, !planted, access(rootOf(i) + "/Папка/Ёжик и Йод", F_OK) == 0 {
+                planted = FileManager.default.createFile(atPath: rootOf(i) + "/Папка/._Ёжик и Йод", contents: Data([0, 5, 0x16, 7, 0, 2, 0, 0] + [UInt8](repeating: 0, count: 18)))
             }
             // As if another copy of the app were opened now: it must not take the unfinished copy for something left behind.
             if step == .copy || step == .check { check("\(from): two copies of the app do not disturb each other", desk.kept.isEmpty && desk.left == 1, "\(desk.left)", quiet: true) }

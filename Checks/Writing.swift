@@ -316,7 +316,7 @@ private func checkResting(_ folder: String) throws {
     for n in 0..<300 { _ = try v!.create("имя подлиннее, чтобы блоков было много \(n)", in: many) }
     try v!.close()
     v = nil
-    check("a block of the list is spoiled", spoilList(i, "имя подлиннее, чтобы блоков было много 150"), quiet: true)
+    check("a block of the list is spoiled", (150..<200).contains { spoilList(i, "имя подлиннее, чтобы блоков было много \($0)") }, quiet: true)
     v = try openToWrite(i)
     let (part, trouble) = v!.look(many)
     check("a damaged folder shows what can be read, and that it is not all", (1..<300).contains(part.count) && trouble != nil, "\(part.count) \(String(describing: trouble))")
@@ -325,7 +325,7 @@ private func checkResting(_ folder: String) throws {
     try v!.close()
 }
 
-/// Finds the block of a folder's list with this name in it and spoils its first letters. Older copies of the block may lie about.
+/// Finds the block of a folder's list with this name in it and spoils its first letters; a name at the edge of a sector is not found. Older copies of the block may lie about.
 func spoilList(_ i: Image, _ name: String) -> Bool {
     let path = "/dev/r" + i.disk.partitions[0].bsd
     chmod(path, 0o600)

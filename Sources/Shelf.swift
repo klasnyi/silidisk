@@ -6,7 +6,7 @@ final class Shelf {
     let disk: Disk, partition: Partition
     let place: DiskPlace
     /// nil: files can be changed.
-    var onlyRead: NTFS.OnlyRead? { place.volume.onlyRead }
+    let onlyRead: NTFS.OnlyRead?
     private let tools: Tools, images: Bool
 
     /// Asks for the password of macOS. Whatever goes wrong, macOS gets the partition back.
@@ -35,11 +35,12 @@ final class Shelf {
             }
             let volume = try NTFS(fd, part.size, now.sector, writable: true)
             place = DiskPlace(volume)
-            if volume.onlyRead == nil {
-                do { try place.tidy() } catch {
-                    try? volume.close()  // or macOS could not have it
-                    throw error
-                }
+            do {
+                // What is not whole lies in the root, so with a damaged root there is no place for it.
+                onlyRead = try volume.onlyRead ?? (place.tidy() ? nil : .damaged)
+            } catch {
+                try? volume.close()  // or macOS could not have it
+                throw error
             }
         } catch {
             try? t.diskutil(["mount", part.bsd]) { _ in }
@@ -52,7 +53,7 @@ final class Shelf {
     /// One piece of work. Whatever its end is, the disk is left closed; if that fails, nothing else matters.
     func work<T>(_ act: (NTFS) throws -> T) throws -> T {
         let done = Result { try act(place.volume) }
-        if onlyRead == nil { do { try place.rest() } catch { throw CarryTrouble.gone } }
+        if place.volume.onlyRead == nil { do { try place.rest() } catch { throw CarryTrouble.gone } }
         return try done.get()
     }
 

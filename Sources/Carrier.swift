@@ -34,7 +34,7 @@ final class Carrier {
     /// Files that are on the disk whatever happens next; those that were skipped; what could not be carried, not more than `listed`.
     private(set) var safe = 0, skipped = 0, left: [Obstacle] = [], leftCount = 0
     private var always: Answer?
-    /// What has come in this piece of work, kept only if two of the things have one name.
+    /// What has come since two things with one name were met side by side: neither of them may go because of the other.
     private var fresh: Set<String>?
     private func key(_ t: Thing) -> String { t.at.isEmpty ? "\(t.id)" : t.at }
     private var settled = Date()
@@ -48,7 +48,6 @@ final class Carrier {
     // MARK: Copying
 
     func carry(_ things: [Thing], from: Place, to: Place, _ folder: Thing) throws {
-        if fresh == nil, Set(things.map { alike($0.name) }).count < things.count { fresh = [] }
         var least: Int64 = 0
         try count(things, from, to, folder, &least)
         let free = try to.free(folder)
@@ -88,25 +87,27 @@ final class Carrier {
     private func copy(_ things: [Thing], _ from: Place, _ to: Place, _ folder: Thing) throws {
         let (all, whole) = try reached { try to.inside(folder) }
         guard whole else { return note(folder.path, .unseen) }
-        var there = Dictionary(all.map { (alike($0.name), $0) }) { a, _ in a }
+        if fresh == nil, Set(things.map { alike($0.name) }).count < things.count { fresh = [] }
+        var there = Dictionary(grouping: all) { alike($0.name) }
         for t in things {
             try stop.check()
             try autoreleasepool { try one(t, from, to, folder, &there) }
         }
     }
 
-    private func one(_ t: Thing, _ from: Place, _ to: Place, _ folder: Thing, _ there: inout [String: Thing]) throws {
+    private func one(_ t: Thing, _ from: Place, _ to: Place, _ folder: Thing, _ there: inout [String: [Thing]]) throws {
         if let why = t.why { return note(t.path, why) }
         var (name, over) = (t.name, Thing?.none)
-        if let old = there[alike(name)] {
+        // Where large letters are not small ones both may be there: the very same name first.
+        let same = there[alike(name)] ?? []
+        if let old = same.first(where: { $0.name == name }) ?? same.first {
             if t.isFolder, old.isFolder {
                 // Behind a link lies another place.
                 if let why = old.why { return note(t.path, why) }
                 return try fill(old, t, from, to)
             }
             let q = Question(new: t, old: old)
-            // Two different files with one name have been given at once: neither of them may go because of the other.
-            var answer = old.isFresh || fresh?.contains(key(old)) == true ? .both : always
+            var answer = fresh?.contains(key(old)) == true ? .both : always
             if answer == nil || answer == .replace && !q.mayReplace {
                 let (one, all) = try ask(q)
                 answer = one
@@ -127,7 +128,7 @@ final class Carrier {
         do {
             guard !t.isFolder else {
                 let new = try to.make(name, in: folder)
-                there[alike(name)] = new
+                there[alike(name), default: []].append(new)
                 try fill(new, t, from, to)
                 return try to.finish(new, like: t, tags: from.tags(t))
             }
@@ -137,7 +138,7 @@ final class Carrier {
             if t.size > 8 << 20, safe < now.files { try settle(to) }
             let before = now.bytes
             do {
-                var new = try to.write(t, name, in: folder, over: over, tags: from.tags(t)) { give in
+                let new = try to.write(t, name, in: folder, over: over, tags: from.tags(t)) { give in
                     try from.read(t) { bytes in
                         try stop.check()
                         try give(bytes)
@@ -145,8 +146,8 @@ final class Carrier {
                         moved(now)
                     }
                 }
-                new.isFresh = true
-                there[alike(name)] = new
+                there[alike(name), default: []].removeAll { $0 == over }
+                there[alike(name), default: []].append(new)
                 fresh?.insert(key(new))
             } catch {
                 now.bytes = before + t.size
@@ -175,7 +176,7 @@ final class Carrier {
     private func passed(_ t: Thing, _ to: Place, _ error: Error) throws {
         if error is Unread {
             guard isThere() else { throw CarryTrouble.gone }
-            return note(t.path, (error as? Unread)?.code == ESTALE ? .changing : .unreadable)
+            return note(t.path, (error as? Unread)?.code == Unread.changed ? .changing : .unreadable)
         }
         guard let code = code(error) else { throw error }
         switch code {

@@ -127,7 +127,14 @@ func checkBreaks(_ folder: String, _ desk: Desk) {
     for what in ["the copy is checked", "macOS is asked again", "the disk is waited for"] {
         var formatting = false
         var pulled = false
-        func pull() { if !pulled { (pulled, _) = (true, i.detach(force: true)) } }
+        // A slow Mac does not let it go at the first attempt.
+        func pull() {
+            guard !pulled else { return }
+            pulled = (0..<20).contains { _ in
+                i.detach(force: true)
+                return i.connected == nil || usleep(300_000) != 0
+            }
+        }
         var unplugged = ownTools
         unplugged.diskutil = { arguments, line in
             if formatting, !pulled, what == "macOS is asked again", arguments[0] == "eraseDisk" { throw Trouble.failed(-69877) }

@@ -51,6 +51,7 @@ final class FilesPage: NSObject {
     /// Reads a folder and shows it. Until then the page stays as it is: whatever is pressed is about the folder that is seen.
     func read(_ p: Panel = .none, select: [String] = [], way new: [Thing]? = nil) {
         reading += 1
+        if case .told = p { panel = p }  // it is not lost, whatever comes before the list
         let (mine, new) = (reading, new ?? way)
         files.look(new.last!) { [self] answer in
             guard browser.filesPage === self, carrier == nil, mine == reading else { return }
@@ -69,6 +70,11 @@ final class FilesPage: NSObject {
         }
     }
     private var reading = 0
+    func stopReading() { reading += 1 }
+    /// What has gone wrong and has not been closed by the person yet.
+    var told: (title: String, note: String, left: [Obstacle], count: Int)? {
+        if case .told(let title, let note, let left, let count) = panel { (title, note, left, count) } else { nil }
+    }
     /// With the words about the last piece of work: nobody has read them yet.
     func readAgain() { if case .told = panel { read(panel) } else { read() } }
 
@@ -118,8 +124,8 @@ final class FilesPage: NSObject {
         body.append(text(count + (look.free.map { ", " + L("\(bytes($0)) available") } ?? ""), 12))
         table.reloadData()
         browser.fill(body)
-        let names = Set(select.map(sameName))
-        let rows = names.isEmpty ? [] : IndexSet(look.things.indices.filter { names.contains(sameName(look.things[$0].name)) })
+        let names = Set(select)
+        let rows = names.isEmpty ? [] : IndexSet(look.things.indices.filter { names.contains(look.things[$0].name) })
         table.selectRowIndexes(rows, byExtendingSelection: false)
         if let n = rows.first { table.scrollRowToVisible(n) }
         if case .name = p {} else { table.window?.makeFirstResponder(table) }
@@ -176,7 +182,7 @@ final class FilesPage: NSObject {
             field.font = .systemFont(ofSize: 13)
             field.setAccessibilityLabel(L("Name"))
             let go = button(t == nil ? L("Create") : L("Rename")) { [unowned self] in
-                guard carrier == nil else { return }
+                pressed?.isEnabled = false
                 let name = typed(field.stringValue)
                 if let t, name == t.name { return show(select: [t.name]) }
                 start(t == nil ? .folder(name, folder) : .rename(t!, name, folder), "") { [unowned self] error in
@@ -189,7 +195,7 @@ final class FilesPage: NSObject {
                 }
             }
             field.changed = { problem.stringValue = " " }
-            (panelField, panelProblem) = (field, problem)
+            (panelField, panelProblem, pressed) = (field, problem, go)
             _ = browser.primary(go)
             let cancel = button(L("Cancel")) { [unowned self] in show(select: t.map { [$0.name] } ?? []) }
             cancel.keyEquivalent = "\u{1b}"
@@ -215,7 +221,7 @@ final class FilesPage: NSObject {
                 fill: .systemRed.withAlphaComponent(0.1))
         }
     }
-    private weak var panelField: NameField?, panelProblem: NSTextField?
+    private weak var panelField: NameField?, panelProblem: NSTextField?, pressed: ActionButton?
 
     private func askToRemove() {
         guard files.onlyRead == nil, look.whole, !selected.isEmpty, carrier == nil else { return }
@@ -250,9 +256,11 @@ final class FilesPage: NSObject {
     func put(_ paths: [String], _ to: Thing? = nil) {
         start(.put(paths, to ?? folder), L("Copying to “\(partition.name)”")) { [unowned self] in ended($0, L("Not everything has been copied"), last) }
     }
-    func take(_ all: [Thing], _ to: String, _ done: @escaping (Error?) -> Void = { _ in }) {
+    func take(_ all: [Thing], _ to: String, _ done: ((Error?) -> Void)? = nil) {
+        // Finder may ask for the next file when the page has already said something about the last one.
+        unread = done == nil ? nil : told
         start(.take(all, to), L("Copying to this Mac")) { [unowned self] in
-            done($0)
+            done?($0)
             ended($0, L("Not everything has been copied"), last)
         }
     }
@@ -289,6 +297,7 @@ final class FilesPage: NSObject {
         }
     }
     private var more = false
+    private var unread: (title: String, note: String, left: [Obstacle], count: Int)?
     private var leaving: (() -> Void)?, slept = false, notBegun = 0
 
     /// Stops at once, whatever goes on, and then does this instead of showing the list.
@@ -390,15 +399,18 @@ final class FilesPage: NSObject {
     private func ended(_ error: Error?, _ title: String, _ c: Carrier) {
         guard !more else { return }
         guard error as? CarryTrouble != .gone else { return browser.lostFiles(self, c) }
-        func told(_ note: String) { read(.told(title, note, c.left, c.leftCount)) }
+        let before = unread
+        unread = nil
+        func told(_ note: String) { read(.told(title, (before.map { $0.note + " " } ?? "") + note, (before?.left ?? []) + c.left, (before?.count ?? 0) + c.leftCount)) }
+        func well() { if let before { read(.told(before.title, before.note, before.left, before.count)) } else { read() } }
         let done = (c.now.all > 0 ? " " + L("Files done: \(c.safe) of \(c.now.all).") : "") + (notBegun > 0 ? " " + L("Not begun: \(notBegun).") : "")
         let hasSlept = slept
         slept = false
         switch error {
-        case nil: c.leftCount == 0 ? read() : told((c.removes ? L("Not deleted: \(c.leftCount).") : L("Files left out: \(c.leftCount).")) + done)
+        case nil: c.leftCount == 0 ? well() : told((c.removes ? L("Not deleted: \(c.leftCount).") : L("Files left out: \(c.leftCount).")) + done)
         case KeepTrouble.stopped as KeepTrouble where hasSlept:
             told(L("The Mac fell asleep, and the work was stopped so that the disk could be closed. Start it again.") + done)
-        case KeepTrouble.stopped as KeepTrouble: c.safe == 0 && c.leftCount == 0 && notBegun == 0 ? read() : told(L("The work has been stopped.") + done)
+        case KeepTrouble.stopped as KeepTrouble: c.safe == 0 && c.leftCount == 0 && notBegun == 0 ? well() : told(L("The work has been stopped.") + done)
         case CarryTrouble.noRoom(let n) as CarryTrouble: told((n.map { L("Not enough room: free up \(bytes($0)) more and start again.") } ?? L("There is no room left.")) + done)
         case CarryTrouble.damaged as CarryTrouble: told(L("The list of files in this folder is damaged, and nothing can be put there.") + done)
         case CarryTrouble.noPlace as CarryTrouble: told(L("The folder on this Mac is not there any more, or its disk has gone.") + done)

@@ -432,6 +432,34 @@ private func checkAfterReview(_ folder: String) throws {
         check("a locked file does not stop the others", locked == nil && l.safe == 1 && l.left == [Obstacle(path: "Photo.jpg", why: .unwritten)], "\(String(describing: locked)) \(l.left)")
         lchflags(root + "/Photo.jpg", 0)
     }
+    let strict = Image(folder, "100m")
+    strict.layout("GPT", "Case-sensitive APFS", "STRICT", "R")
+    save("Архив/Photos/1.jpg", "large", rootOf(strict))
+    save("Архив/photos/1.jpg", "small", rootOf(strict))
+    let (q, _) = put(s!, [rootOf(strict) + "/Архив"], DiskPlace.root, always)
+    let both = try s!.place.inside(find(s!, "Архив")).0
+    let inner = try both.flatMap { try s!.place.inside($0).0 }.map { text($0, s!.place) }.sorted()
+    check("two folders that become one, deep inside: no file goes because of the other", both.count == 1 && q.safe == 2 && inner == ["large", "small"], "\(both.map(\.name)) \(inner)")
+    save("Readme", "one", rootOf(strict))
+    save("readme", "other", rootOf(strict))
+    save("readme", "new")
+    check("one more", put(s!, [mine + "/readme"]).1 == nil, quiet: true)
+    var about: [String] = []
+    let (r, _) = take(s!, ["readme"], rootOf(strict)) { $0.ask = { about.append($0.old.name); return (.replace, false) } }
+    check("«Readme» and «readme» are both there: the very same one is replaced", r.safe == 1 && about == ["readme"] && f.contents(atPath: rootOf(strict) + "/Readme") == Data("one".utf8) && f.contents(atPath: rootOf(strict) + "/readme") == Data("new".utf8), "\(about)")
+    try f.createDirectory(atPath: folder + "/под замком", withIntermediateDirectories: true)
+    lchflags(folder + "/под замком", UInt32(UF_IMMUTABLE))
+    check("the whole folder is locked: it is said about the folder", take(s!, ["readme", "Photo.jpg"], folder + "/под замком").1 as? CarryTrouble == .noPermission)
+    lchflags(folder + "/под замком", 0)
+    // The disk the files go to from NTFS is pulled out.
+    save("долгий.bin", String(repeating: "b", count: 60 << 20))
+    check("a long one", put(s!, [mine + "/долгий.bin"]).1 == nil, quiet: true)
+    let pulled = Image(folder, "200m")
+    pulled.layout("MBR", "ExFAT", "PULLED", "R")
+    pulled.keepers = pulled.findKeepers()
+    let target = rootOf(pulled)
+    let (t, lost) = take(s!, ["readme", "долгий.bin"], target) { $0.moved = { if $0.bytes > 10 << 20 { pulled.pull() } } }
+    check("the disk they go to is pulled out: not all is called done, and NTFS is not blamed", lost as? CarryTrouble == .noPlace && t.safe < 2, "\(String(describing: lost)) \(t.safe) \(t.left)")
     let (_, none) = take(s!, ["Photo.jpg"], folder + "/нет такой папки")
     check("the folder on this Mac is gone: it is not the disk that is blamed", none as? CarryTrouble == .noPlace, "\(String(describing: none))")
 
@@ -456,9 +484,9 @@ private func checkAfterReview(_ folder: String) throws {
     for n in 0..<150 { _ = try s!.place.volume.create("имя подлиннее, чтобы блоков было много \(n)", in: NTFS.root) }
     try s!.close()
     s = nil
-    check("a block of the root is spoiled", spoilList(i, "имя подлиннее, чтобы блоков было много 70"), quiet: true)
+    check("a block of the root is spoiled", (60..<100).contains { spoilList(i, "имя подлиннее, чтобы блоков было много \($0)") }, quiet: true)
     s = try shelf(i)
     let (root, all) = try s!.place.inside(DiskPlace.root)
-    check("the list of the disk itself is damaged: the page opens and shows what is left", !all && root.count > 50, "\(root.count)")
+    check("the list of the disk itself is damaged: the page opens, shows what is left, and nothing can be changed", !all && root.count > 50 && s!.onlyRead == .damaged, "\(root.count)")
     try s!.close()
 }

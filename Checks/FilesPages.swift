@@ -169,6 +169,36 @@ func checkFilesPages() {
     halfway.wait(0.3)
     check("and it is still said when the Mac wakes up", halfway.says(slept), "\(halfway.texts)")
 
+    // Finder asks for the next file when the list is there again: what was said about the last one stays.
+    var turn = 0
+    let slowly = open(sampleFiles { _, c, done in turn += 1; done(turn == 1 ? CarryTrouble.noPermission : nil) })
+    slowly.page.take([sampleThings[0]], "/там") { _ in }
+    _ = slowly.until { slowly.page.told != nil && slowly.page.carrier == nil }
+    slowly.page.take([sampleThings[1]], "/там") { _ in }
+    slowly.wait(0.2)
+    let refused = L("macOS does not let the app write to this folder. Choose another one.")
+    check("two files from Finder, one after another: the trouble with the first is not hidden by the second", turn == 2 && slowly.says(refused), "\(slowly.texts)")
+    slowly.browser.update(sampleDisks.filter { $0.id != 2 })
+    check("the disk is taken out before it has been read: it is still said", slowly.says(refused) && slowly.browser.filesPage == nil, "\(slowly.texts)")
+    // «Done» while a large folder is being read.
+    var lazy = sampleFiles()
+    let quick = lazy.look
+    var pause = 0.0
+    lazy.look = { t, done in DispatchQueue.main.asyncAfter(deadline: .now() + pause) { quick(t, done) } }
+    lazy.close = { done in DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { done(nil, sampleDisks) } }
+    let going2 = open(lazy)
+    pause = 0.2
+    going2.page.go(into: sorted[folder])
+    going2.press(L("Done"))
+    going2.wait(0.3)
+    check("«Done» while a folder is read: the list does not come back", !going2.texts.contains(L("Files on “\(archive)”")), "\(going2.texts)")
+    // Alike is not the same.
+    let german = open(sampleFiles(nil, [Thing(name: "Masse.txt", path: "", id: 1), Thing(name: "Maße.txt", path: "", id: 2)]))
+    german.select(0)
+    german.press(delete)
+    german.press(L("Cancel"))
+    check("one was chosen, and one is chosen after «Cancel»", german.page.table.selectedRowIndexes.count == 1)
+
     // Leaving.
     var closed = 0
     var idle = sampleFiles()

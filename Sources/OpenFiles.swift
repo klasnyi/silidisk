@@ -97,6 +97,7 @@ extension Browser {
             return
         }
         guard page.carrier == nil else { return }
+        page.stopReading()
         let d = page.disk
         turn(.work, shown ?? d)
         message("externaldrive.fill", .controlAccentColor, L("Returning “\(page.partition.name)” to Finder"), nil, [])
@@ -131,11 +132,14 @@ extension Browser {
     }
     /// After sleep the disk may be another one; if it is not there any more, `update` tells.
     func wakeUp() { if let page = filesPage, page.carrier == nil, busy == false { page.readAgain() } }
-    /// Taken out between two pieces of work: nothing is lost.
+    /// Taken out between two pieces of work: nothing is lost. But what the person has not read yet is still said.
     func forgetFiles() {
+        let told = filesPage?.told
         filesPage?.files.close { _, _ in }
         filesPage = nil
-        start()
+        guard let told else { return start() }
+        turn(.result, nil)
+        message("exclamationmark.triangle.fill", .systemOrange, told.title, told.note, [primary(button(L("Close")) { [unowned self] in start() })])
     }
 
     /// The disk has gone or fails in the middle of the work.
@@ -145,7 +149,7 @@ extension Browser {
             filesPage = nil
             disks = now
             turn(.result, now.first { $0.id == page.disk.id })
-            let words = c.removes
+            let words = c.removes && c.now.files > 0
                 ? L("Some of the files you were deleting are gone already, \(c.now.files) of \(c.now.all) at most. The others are not touched.")
                 : (c.now.all > 0 ? L("Files done: \(c.safe) of \(c.now.all).") + " " : "") + L("The files that were there before are not touched.")
             message(

@@ -10,7 +10,6 @@ struct Thing: Equatable {
     var at = ""  // where it is on this Mac
     var id: UInt64 = 0  // and on the disk
     var why: Obstacle.Why?  // it cannot be carried
-    var isFresh = false  // it has come in this very piece of work
 }
 
 /// One side of the work.
@@ -31,6 +30,8 @@ protocol Place: AnyObject {
     /// Everything so far is on the disk itself.
     func settle() throws
 }
+
+extension Unread { static let changed: Int32 = -1 }  // it has been read, but it is not what it was a moment ago
 
 /// The tags of Finder with their colours.
 private let tagsName = "com.apple.metadata:_kMDItemUserTags"
@@ -75,7 +76,7 @@ final class MacPlace: Place {
         let (size, _) = try content(of: file.at, take)
         // Somebody has written to it meanwhile, or it is still being downloaded: this is neither the old file nor the new one.
         let now = Self.thing(file.at, "")
-        guard size == file.size, now.size == size, now.changed == file.changed else { throw Unread(code: ESTALE) }
+        guard size == file.size, now.size == size, now.changed == file.changed else { throw Unread(code: Unread.changed) }
     }
     func tags(_ thing: Thing) -> Data? {
         var b = Data(count: 1 << 16)
@@ -92,7 +93,8 @@ final class MacPlace: Place {
         last = folder.at
         let part = folder.at + "/.silidisk-" + UUID().uuidString
         let fd = open(part, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0o644)
-        guard fd >= 0 else { throw posix() }
+        // The whole folder is locked, not one file in it.
+        guard fd >= 0 else { throw errno == EPERM ? POSIXError(.EACCES) : posix() }
         var new = like
         (new.name, new.path, new.at) = (name, folder.path + "/" + name, folder.at + "/" + name)
         do {
@@ -143,8 +145,8 @@ final class MacPlace: Place {
     }
     func settle() throws {
         guard let last else { return }
-        // Not every disk can be asked; a folder that has gone is another matter.
-        do { try Silidisk.settle(last) } catch { if access(last, F_OK) != 0 { throw error } }
+        // Not every disk can be asked.
+        do { try Silidisk.settle(last) } catch let e as POSIXError where [.ENOTSUP, .EINVAL, .ENOTTY, .EPERM, .EACCES].contains(e.code) {}
     }
     private var last: String?
 }
@@ -247,9 +249,11 @@ final class DiskPlace: Place {
         try volume.rest()
     }
     /// Files a disk that was pulled out has kept half way. A folder of the person may have a name like ours: only the mark tells.
-    func tidy() throws {
-        // A damaged list is no reason to keep the person from the files.
-        for i in volume.look(NTFS.root).0 where i.isFolder && i.name.hasPrefix(Self.storeName) {
+    /// `false`: the list of the root is damaged, and nothing can be put there.
+    func tidy() throws -> Bool {
+        // A damaged list is no reason to keep the person from the files; but no name can be taken out of it.
+        let (all, trouble) = volume.look(NTFS.root)
+        for i in all where trouble == nil && i.isFolder && i.name.hasPrefix(Self.storeName) {
             let mark = i.name.dropFirst(Self.storeName.count)
             guard let inside = try? volume.list(i.id) else { continue }
             guard UUID(uuidString: String(mark)) != nil, inside.contains(where: { $0.name == mark && $0.size == 0 && !$0.isFolder }) else { continue }
@@ -257,6 +261,7 @@ final class DiskPlace: Place {
             try? clear(i.id, i.name)
         }
         try volume.rest()
+        return trouble == nil
     }
     /// The mark goes last: until then the folder is known to be ours.
     private func clear(_ id: UInt64, _ name: String) throws {
