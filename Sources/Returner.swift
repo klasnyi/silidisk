@@ -45,8 +45,8 @@ private func returned(_ kept: Kept, _ d: Disk, _ t: Tools, _ images: Bool, _ mov
     let doubles = try hasDoubles(root)
     /// A file «._name» that came from a disk where it was a file like any other: here macOS takes it for the attributes of «name».
     func owned(_ i: Item) -> Bool { doubles && access(double(of: from + i.path), F_OK) == 0 }
-    /// Between two attempts somebody has given them tags. Those stay, and the files are back all the same.
-    var tagged: Set<String> = []
+    /// Between two attempts somebody has given files tags or the like: which of them. Those stay, and all of ours have to be there too.
+    var theirs: [String: Set<String>] = [:]
     /// The files that are not on the disk as they are in the list, and how many there are.
     func different(in root: String, onlyFirst: Bool = false) throws -> ([String], Int) {
         struct Enough: Error {}
@@ -57,9 +57,13 @@ private func returned(_ kept: Kept, _ d: Disk, _ t: Tools, _ images: Bool, _ mov
             try List.each(kept.list) { i in
                 if isLoose(i) { return }
                 do {
-                    try same(i, root + "/" + i.path, on: root, attributes: !owned(i) && !tagged.contains(i.path)) {
+                    try same(i, root + "/" + i.path, on: root, attributes: !owned(i) && theirs[i.path] == nil) {
                         done += Int64($0)
                         moved(.last, Double(done) / all)
+                    }
+                    if let hands = theirs[i.path] {
+                        func ours(_ path: String) throws -> String { try sum(Silidisk.attributes(of: path).filter { !hands.contains($0.0) }) }
+                        guard let now = try? ours(root + "/" + i.path), try now == ours(from + i.path) else { throw Different() }
                     }
                 } catch is Different {
                     count += 1
@@ -101,11 +105,11 @@ private func returned(_ kept: Kept, _ d: Disk, _ t: Tools, _ images: Bool, _ mov
             guard isDouble(i) == last else { return }
             guard !watch.isGone, device(root) == ours else { throw Trouble.gone }
             do {
-                let theirs = try put(i, from + i.path, to + i.path, on: root, over: last, attributes: !owned(i)) {
+                let some = try put(i, from + i.path, to + i.path, on: root, over: last, attributes: !owned(i)) {
                     done += Int64($0)
                     moved(.back, Double(done) / all)
                 }
-                if theirs { tagged.insert(i.path) }
+                if !some.isEmpty { theirs[i.path] = some }
                 if i.kind != .folder {
                     chmod(to + i.path, i)
                     setDates(i, on: to + i.path)
@@ -172,8 +176,8 @@ private func home(of kept: Kept, _ d: Disk, _ t: Tools, _ images: Bool) throws -
 
 private func chmod(_ path: String, _ i: Item) { if i.kind != .link { _ = Darwin.chmod(path, mode_t(i.mode)) } }
 
-/// `over`: what lies there may have been made by macOS. `true`: it was there already, and somebody has given it tags.
-private func put(_ i: Item, _ from: String, _ to: String, on root: String, over: Bool, attributes: Bool, _ moved: (Int) -> Void) throws -> Bool {
+/// `over`: what lies there may have been made by macOS. Gives the names of attributes somebody has put on it since it is there.
+private func put(_ i: Item, _ from: String, _ to: String, on root: String, over: Bool, attributes: Bool, _ moved: (Int) -> Void) throws -> Set<String> {
     var s = stat()
     let there = lstat(to, &s) == 0
     // After an interrupted return the file is there already: the name is given only to a whole one, but it may have no attributes yet.
@@ -187,11 +191,15 @@ private func put(_ i: Item, _ from: String, _ to: String, on root: String, over:
                 lchflags(to, 0)
                 Darwin.chmod(to, 0o755)
             }
-            if attributes, let mine = try? Silidisk.attributes(of: from) {
-                let now = try Silidisk.attributes(of: to)
-                if now.contains(where: { a in !mine.contains { $0 == a } }) {
-                    try setAttributes(mine.filter { a in !now.contains { $0.0 == a.0 } }, on: to)
-                    return true
+            // Any other difference in what has come from the disk is damage, and it is written anew.
+            if attributes, let mine = try? Silidisk.attributes(of: from), sum(mine) == i.attributes {
+                let new = try Silidisk.attributes(of: to).filter { a in
+                    !mine.contains { $0.0 == a.0 } || byHand.contains(a.0) && !mine.contains { $0 == a }
+                }
+                let theirs = Set(new.map(\.0))
+                if !theirs.isEmpty {
+                    try setAttributes(mine.filter { !theirs.contains($0.0) }, on: to)
+                    return theirs
                 }
             }
         } catch is Different {}
@@ -221,5 +229,7 @@ private func put(_ i: Item, _ from: String, _ to: String, on root: String, over:
         guard let extra = try? Silidisk.attributes(of: from), sum(extra) == i.attributes else { throw Unreturned.Why.damaged }
         try setAttributes(extra, on: to)
     }
-    return false
+    return []
 }
+/// What a person changes in Finder.
+private let byHand: Set = [XATTR_FINDERINFO_NAME, "com.apple.metadata:_kMDItemUserTags", "com.apple.metadata:kMDItemFinderComment"]

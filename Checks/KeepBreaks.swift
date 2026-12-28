@@ -253,7 +253,18 @@ func checkReturns(_ folder: String, _ desk: Desk) {
     let label = "com.apple.metadata:_kMDItemUserTags"
     setxattr(rootOf(i) + "/" + bad, label, "mine", 4, 0, XATTR_NOFOLLOW)
     setxattr(rootOf(i) + "/Папка", label, "mine", 4, 0, XATTR_NOFOLLOW)
+    // And what lies in the fork of another one has come damaged: that is not the work of a person.
+    let forked = "Папка/11.bin"
+    func fork() -> Data? {
+        var b = Data(count: 1 << 16)
+        let n = b.withUnsafeMutableBytes { getxattr(rootOf(i) + "/" + forked, XATTR_RESOURCEFORK_NAME, $0.baseAddress, $0.count, 0, XATTR_NOFOLLOW) }
+        return n < 0 ? nil : b.prefix(n)
+    }
+    let right = fork()
+    for n in [forked, bad] { setxattr(rootOf(i) + "/" + n, XATTR_RESOURCEFORK_NAME, "damaged", 7, 0, XATTR_NOFOLLOW) }
+    removexattr(rootOf(i) + "/" + bad, XATTR_RESOURCEFORK_NAME, XATTR_NOFOLLOW)
     let since = desk.back(i)
+    check("a damaged fork is written anew", right?.isEmpty == false && fork() == right, "\(String(describing: right?.count)) \(String(describing: fork()?.count))")
     let tags = [bad, "Папка"].map { getxattr(rootOf(i) + "/" + $0, label, nil, 0, 0, XATTR_NOFOLLOW) }
     check("tags somebody has put there since stay, on a folder too, and all files are back", since == nil && tags == [4, 4] && desk.isEmpty, "\(String(describing: since)) \(tags)")
     // Without them the disk has to be what it was for all that follows, dates too.

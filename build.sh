@@ -17,7 +17,7 @@ set -euo pipefail
 cd "${0:A:h}"
 [[ "${1:-}" == (|dmg|check|guards|names|disks|pictures|real|stick|idle|drag) ]] || { echo "Unknown: $1"; exit 64; }
 version="0.4"; id="io.github.klasnyi.silidisk"; app="build/Silidisk.app"
-engine_page="https://github.com/klasnyi/rust-fs-ntfs"; engine_commit="22c2fd50ab17064783250343d4bec11c18804b9f"
+engine_page="https://github.com/klasnyi/rust-fs-ntfs"; engine_commit="0039dd47970eb6ed5d1a8feaac1a7e062b5de7bd"
 mkdir -p build
 
 engine="${SILIDISK_ENGINE:-}"
