@@ -130,24 +130,30 @@ func checkFilesPages() {
     for n in 0..<3 { failing.page.take([sampleThings[n]], "/там") { answers.append($0) } }
     check("one fails: the others are not begun, and it is said so", failing.until { answers.count == 3 } && answers.allSatisfy { $0 != nil } && failing.until { failing.says(L("Not begun: \(2).")) }, "\(answers) \(failing.texts)")
 
-    // A folder that is read slowly: until it is there, everything is about the one that is seen.
-    var slow = sampleFiles { e, _, done in asked.append(e); DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { done(nil) } }
+    // A folder that is read slowly: until it is there, everything is about the one that is seen. Answers come when the check wants it.
+    var held: [() -> Void] = [], holds = false
+    func answer() { let all = held; held = []; all.forEach { $0() } }
+    var slow = sampleFiles { e, _, done in
+        asked.append(e)
+        if holds { held.append { done(nil) } } else { done(nil) }
+    }
     let read = slow.look
-    var wait = 0.0
-    slow.look = { t, done in DispatchQueue.main.asyncAfter(deadline: .now() + wait) { read(t, done) } }
+    slow.look = { t, done in if holds { held.append { read(t, done) } } else { read(t, done) } }
     let late = open(slow)
     late.page.go(into: sorted[folder])
-    _ = late.until { late.page.way.count == 2 }
     late.select(1)
     late.press(delete)
-    _ = late.until { late.may(L("Delete")) }
-    wait = 0.3
+    holds = true
     late.page.back()
     late.press(L("Delete"))
     check("«back» is pressed, and the question answered: the files of the folder that is seen go", { if case .remove(_, let f)? = asked.last { f == sorted[folder] } else { false } }(), "\(asked.last as Any)")
-    late.wait(0.35)
+    held.removeFirst()()  // the list of the folder above comes now
+    late.wait(0.1)
     check("the list that comes late does not hide the work", late.page.carrier != nil && late.find(L("Stop")) != nil)
+    holds = false
+    answer()
     _ = late.until { late.page.carrier == nil && late.texts.contains(L("Files on “\(archive)”")) }
+    holds = true
     let before = asked.count
     late.select(1)
     late.press(rename)
@@ -155,8 +161,8 @@ func checkFilesPages() {
     let button = late.find(L("Rename"))!
     button.performClick(nil)
     button.performClick(nil)
-    _ = late.until(3) { late.page.carrier == nil }
-    late.wait(0.7)
+    for _ in 0..<4 { answer(); late.wait(0.1) }
+    holds = false
     check("pressed twice, it is done once", asked.count == before + 1)
 
     let halfway = open(sampleFiles { _, c, done in DispatchQueue.global().async { c.moved(.init(name: "x", files: 0, all: 9)); while (try? c.stop.check()) != nil { usleep(10_000) }; DispatchQueue.main.async { done(KeepTrouble.stopped) } } })
@@ -183,15 +189,17 @@ func checkFilesPages() {
     // «Done» while a large folder is being read.
     var lazy = sampleFiles()
     let quick = lazy.look
-    var pause = 0.0
-    lazy.look = { t, done in DispatchQueue.main.asyncAfter(deadline: .now() + pause) { quick(t, done) } }
-    lazy.close = { done in DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { done(nil, sampleDisks) } }
+    lazy.look = { t, done in if holds { held.append { quick(t, done) } } else { quick(t, done) } }
+    lazy.close = { done in if holds { held.append { done(nil, sampleDisks) } } else { done(nil, sampleDisks) } }
     let going2 = open(lazy)
-    pause = 0.2
+    holds = true
     going2.page.go(into: sorted[folder])
     going2.press(L("Done"))
-    going2.wait(0.3)
+    held.removeFirst()()  // the folder has been read, the partition is not back yet
+    going2.wait(0.1)
     check("«Done» while a folder is read: the list does not come back", !going2.texts.contains(L("Files on “\(archive)”")), "\(going2.texts)")
+    holds = false
+    answer()
     // Alike is not the same.
     let german = open(sampleFiles(nil, [Thing(name: "Masse.txt", path: "", id: 1), Thing(name: "Maße.txt", path: "", id: 2)]))
     german.select(0)

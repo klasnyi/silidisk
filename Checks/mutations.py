@@ -132,7 +132,7 @@ CASES = [ # file, what is there, what instead, the check that must notice
     (G, 'unread = done == nil ? nil : told', 'unread = nil', 'the trouble with the first is not hidden by the second'),
     (O, 'guard let told else { return start() }', 'guard false, let told else { return start() }', 'it is still said'),
     (O, '        page.stopReading()\n', '', '«Done» while a folder is read'),
-    (G, 'names.contains(look.things[$0].name)', 'names.contains { n in sameName(n) == sameName(look.things[$0].name) }', 'one was chosen, and one is chosen'),
+    (G, 'names.contains(look.things[$0].name)', 'Set(select.map(sameName)).contains(sameName(look.things[$0].name))', 'one was chosen, and one is chosen'),
 ]
 KEEP = [  # the same with the files kept; the last word is the part of `images` that must notice, a few at a time: they work with disks
     (H, 'guard keepsNumber else { return }', 'guard keepsNumber, node.isEmpty else { return }', 'the other disk has another number and stays as it was', 'replaced'),

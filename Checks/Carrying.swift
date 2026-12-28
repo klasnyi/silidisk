@@ -391,13 +391,13 @@ private func checkAfterReview(_ folder: String) throws {
     save("IMG_1.jpg", "old")
     check("the old one", put(s!, [mine + "/IMG_1.jpg"]).1 == nil, quiet: true)
     let (d, _) = put(s!, [mine + "/одна/IMG_1.jpg", mine + "/другая/IMG_1.jpg", mine + "/одна/Общая", mine + "/другая/Общая"], DiskPlace.root, always)
-    let two = try ["IMG_1.jpg", "IMG_1 2.jpg"].map { text(try find(s!, $0), s!.place) } + ["x.txt", "x 2.txt"].map { text(try find(s!, "Общая", $0), s!.place) }
+    let two = ["IMG_1.jpg", "IMG_1 2.jpg"].map { (try? find(s!, $0)).map { text($0, s!.place) } } + ["x.txt", "x 2.txt"].map { (try? find(s!, "Общая", $0)).map { text($0, s!.place) } }
     check("two files with one name at once: neither goes because of the other", d.safe == 4 && two == ["first", "second", "first", "second"], "\(two)")
     save("Maße.txt", "mass")
     save("другая/Masse.txt", "other")
     let (g, _) = put(s!, [mine + "/Maße.txt"])
     let (h, _) = put(s!, [mine + "/другая/Masse.txt"], DiskPlace.root, always)
-    check("«ß» is not «ss»: they are two files", try g.safe == 1 && h.safe == 1 && text(find(s!, "Maße.txt"), s!.place) == "mass" && text(find(s!, "Masse.txt"), s!.place) == "other")
+    check("«ß» is not «ss»: they are two files", g.safe == 1 && h.safe == 1 && (try? find(s!, "Maße.txt")).map { text($0, s!.place) } == "mass" && (try? find(s!, "Masse.txt")).map { text($0, s!.place) } == "other")
 
     save("шрифт", "")
     setxattr(mine + "/шрифт", XATTR_RESOURCEFORK_NAME, "all of it", 9, 0, 0)
