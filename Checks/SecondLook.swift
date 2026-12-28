@@ -53,21 +53,38 @@ func checkSecondLook(_ folder: String) throws {
     check("a package does not become one with another: it is asked about the whole of it", asked.count == 1 && asked[0].new.name == "Заметки.rtfd" && !asked[0].mayReplace && after == ["TXT.rtf", "старое.png"] && d.skipped == 1, "\(asked) \(after)")
     check("what is skipped is not waited for", d.now.files == 1 && d.now.all == 1 && d.now.bytes == d.now.allBytes, "\(d.now)")
     _ = put(s!, [mine + "/другая/Заметки.rtfd"]) { $0.ask = { _ in (.both, false) } }
-    check("or it lies beside, and stays a package", try s!.place.inside(find(s!, "Заметки 2.rtfd")).0.map(\.name).sorted() == ["TXT.rtf", "новое.png"])
+    check("or it lies beside, and stays a package", (try? s!.place.inside(find(s!, "Заметки 2.rtfd")).0.map(\.name).sorted()) == ["TXT.rtf", "новое.png"])
+
+    // Two packages with one name at once, and an answer that is only for packages.
+    save("третья/Заметки.rtfd/TXT.rtf", text("third"))
+    save("третья/Мои/1.bin", text("fresh"))
+    var about: [String] = []
+    let (m, _) = put(s!, [mine + "/третья/Мои", mine + "/другая/Заметки.rtfd", mine + "/одна/Заметки.rtfd", mine + "/третья/Заметки.rtfd", mine + "/третья/Мои/1.bin"]) {
+        $0.ask = { q in about.append(q.new.name); return q.mayReplace ? (.replace, false) : (.skip, true) }
+    }
+    check("«for the others» about packages is not about files", about == ["1.bin", "Заметки.rtfd", "1.bin"] && m.skipped == 3 && m.replaced == 2, "\(about) \(m.skipped) \(m.replaced)")
+    save("Новый.rtfd/TXT.rtf", text("one"))
+    save("одна/Новый.rtfd/TXT.rtf", text("two"))
+    _ = put(s!, [mine + "/Новый.rtfd", mine + "/одна/Новый.rtfd"]) { $0.ask = { _ in (.skip, true) } }
+    check("two packages with one name at once: both are there", (try? find(s!, "Новый 2.rtfd")) != nil)
 
     // All of it lies beside an empty file.
     let v = s!.place.volume
     let font = try v.create("шрифт", in: NTFS.root), tagged = try v.create("с меткой", in: NTFS.root)
     try v.setAttribute("com.apple.ResourceFork", of: font, text("all of it"))
-    try v.setAttribute("com.apple.metadata:_kMDItemUserTags", of: tagged, text("tag"))
+    // Tags, and what other programs leave beside an empty file.
+    for n in ["com.apple.metadata:_kMDItemUserTags", "com.apple.quarantine", "com.dropbox.attributes"] { try v.setAttribute(n, of: tagged, text("tag")) }
     let here = folder + "/сюда снова"
     try f.createDirectory(atPath: here, withIntermediateDirectories: true)
     // Left there when a disk was pulled out in the middle, and a file of the person with a name almost like ours.
-    let left = here + "/.silidisk-" + UUID().uuidString, own = here + "/.silidisk-мой"
-    for p in [left, own] { f.createFile(atPath: p, contents: text("half")) }
+    // The other two: of the person, and the mark by which files kept on this Mac find their disk again.
+    let left = here + "/.silidisk-part-" + UUID().uuidString, own = here + "/.silidisk-part-мой", mark = here + "/.silidisk-" + UUID().uuidString
+    for p in [left, own, mark] { f.createFile(atPath: p, contents: text("half")) }
+    _ = put(s!, [here]) { $0.ask = { _ in (.skip, true) } }
+    check("nothing is thrown away where files come from", f.fileExists(atPath: left))
     let (e, _) = take(s!, ["шрифт", "с меткой"], here)
-    check("a file whose content lies beside it does not come out empty, and one with a tag alone does", e.left == [Obstacle(path: "шрифт", why: .attributes)] && e.safe == 1 && f.fileExists(atPath: here + "/с меткой"), "\(e.left) \(e.safe)")
-    check("what was left half done on this Mac goes, a file of the person stays", !f.fileExists(atPath: left) && f.fileExists(atPath: own))
+    check("a file whose content lies beside it does not come out empty, and one with other things beside it does", e.left == [Obstacle(path: "шрифт", why: .attributes)] && e.safe == 1 && f.fileExists(atPath: here + "/с меткой"), "\(e.left) \(e.safe)")
+    check("what was left half done on this Mac goes, a file of the person stays, and so does our mark", !f.fileExists(atPath: left) && f.fileExists(atPath: own) && f.fileExists(atPath: mark))
     var st = stat()
     check("programs from the disk can be started, as when Finder copies them", lstat(here + "/с меткой", &st) == 0 && st.st_mode & 0o111 == 0o111)
 
@@ -87,15 +104,20 @@ func checkSecondLook(_ folder: String) throws {
     try f.createDirectory(atPath: third, withIntermediateDirectories: true)
     let (h, trouble) = take(s!, ["размер.bin", "с меткой"], third)
     check("a file larger than the disk is named, the others are saved", trouble == nil && h.safe == 1 && h.left == [Obstacle(path: "размер.bin", why: .unreadable)], "\(String(describing: trouble)) \(h.left)")
-    try s!.close()
+    // «Done» and at once «Quit», and the disk is not closed.
+    i.keepers = i.findKeepers()
+    _ = try s!.place.volume.create("последний", in: NTFS.root)
+    i.pull()
+    let twice = [0, 1].map { _ in (try? s!.close()) == nil }
+    check("closed twice, it tells twice that it is not closed", twice == [true, true], "\(twice)")
 
     // A file that is only in iCloud: nobody waits for it.
     var away = stat()
     (away.st_mode, away.st_size, away.st_flags) = (S_IFREG, 100, UInt32(SF_DATALESS))
-    check("a file that is only in iCloud is named", MacPlace.trouble(away, mine) == .cloud)
-    let home = MacPlace(), at = Thing(name: "", path: "", isFolder: true, at: folder)
-    let plain = try home.free(at, for: 0)
-    check("the room macOS makes by itself is counted when it is needed", try home.free(at, for: .max) >= plain && plain > 0)
+    check("a file that is only in a cloud is named", MacPlace.trouble(away, mine) == .cloud)
+    let more = try URL(fileURLWithPath: folder).resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]).volumeAvailableCapacityForImportantUsage ?? 0
+    let room = try MacPlace().free(Thing(name: "", path: "", isFolder: true, at: folder), for: .max)
+    check("there is as much room as Finder says", more > 0 && room > more - 1 << 30, "\(room) \(more)")
 }
 private func number(_ n: Int64) -> Data { withUnsafeBytes(of: n.littleEndian) { Data($0) } }
 
@@ -109,7 +131,7 @@ func checkPacked(_ root: String) {
 func checkCloud(_ folder: String, _ image: String) throws {
     let i = Image(folder, copyOf: image)
     check("a mark of OneDrive in place of that of a junction", rewrite(i, Data([3, 0, 0, 0xA0]), Data([0x1A, 0x60, 0, 0x90])) > 1, quiet: true)
-    let s = try shelf(i)
+    var s = try shelf(i)
     let inside = try s.place.inside(find(s, "Ссылки")).0
     let cloud = inside.first { $0.name == "соединение" }, link = inside.first { $0.name == "символьная-папка" }
     check("a folder of OneDrive is a folder, a link is a link", cloud?.isFolder == true && cloud?.why == nil && link?.why == .link, "\(inside.map { ($0.name, $0.why) })")
@@ -121,4 +143,20 @@ func checkCloud(_ folder: String, _ image: String) throws {
     _ = byMac(i, "/Ссылки")
     let here = "/Ссылки/соединение/в облако.txt"
     check("files go into it and from it, and macOS sees them", error == nil && c.safe == 1 && d.safe > 1 && [folder, rootOf(i)].allSatisfy { FileManager.default.contents(atPath: $0 + here) == Data("cloud".utf8) }, "\(String(describing: error)) \(c.left) \(d.left)")
+
+    // Another format, and the files stay: nothing in that folder may be lost. What cannot be carried at all goes first.
+    s = try shelf(i)
+    let stays = ["Ссылки", "Обычные"]
+    let gone = Carrier()
+    try s.work { try gone.remove(s.place.inside(DiskPlace.root).0.filter { !stays.contains($0.name) }, in: DiskPlace.root, $0) }
+    let links = try find(s, "Ссылки")
+    try s.work { try gone.remove(s.place.inside(links).0.filter { $0.why != nil }, in: links, $0) }
+    try s.close()
+    let was = byMac(i)
+    var trouble: Error?
+    for bsd in [i.disk.bsd] + i.disk.partitions.map(\.bsd) { chmod("/dev/r" + bsd, 0o600) }
+    do { try performKeepingInChecks(.erase(.both, "NEW"), i.disk, tools: ownTools, home: URL(fileURLWithPath: folder + "/home cloud")) } catch { trouble = error }
+    let now = byMac(i)
+    let lost = was.keys.filter { now[$0] == nil && !isService(String($0.split(separator: "/")[0])) }
+    check("another format, and the files in a folder of OneDrive stay", trouble == nil && was.count > 5 && lost.isEmpty && i.disk.partitions[0].format == .exFAT && FileManager.default.contents(atPath: rootOf(i) + here) == Data("cloud".utf8), "\(String(describing: trouble)) \(gone.left) \(was.count) \(lost)")
 }

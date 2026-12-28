@@ -34,7 +34,8 @@ final class Carrier {
     private(set) var now = Progress()
     /// Files that are on the disk whatever happens next; those that were skipped; what could not be carried, not more than `listed`.
     private(set) var safe = 0, skipped = 0, left: [Obstacle] = [], leftCount = 0
-    private var always: Answer?
+    /// The answers for all that follow: where the old one may be replaced, and where it may not.
+    private var always: Answer?, beside: Answer?
     /// What has come since two things with one name were met, or a name was made up: none of them may go because of another.
     private var fresh: Set<String>?
     private func key(_ t: Thing) -> String { t.at.isEmpty ? "\(t.id)" : t.at }
@@ -97,9 +98,10 @@ final class Carrier {
         }
     }
 
-    private func size(of t: Thing, _ from: Place) -> (Int, Int64) {
+    private func size(of t: Thing, _ from: Place) throws -> (Int, Int64) {
+        try stop.check()
         guard t.isFolder else { return (1, t.size) }
-        return ((try? from.inside(t).0) ?? []).filter { $0.why == nil }.map { size(of: $0, from) }.reduce((0, 0)) { ($0.0 + $1.0, $0.1 + $1.1) }
+        return try ((try? from.inside(t).0) ?? []).filter { $0.why == nil }.map { try size(of: $0, from) }.reduce((0, 0)) { ($0.0 + $1.0, $0.1 + $1.1) }
     }
 
     private func copy(_ things: [Thing], _ from: Place, _ to: Place, _ folder: Thing) throws {
@@ -125,16 +127,16 @@ final class Carrier {
                 return try fill(old, t, from, to)
             }
             let q = Question(new: t, old: old)
-            var answer = fresh?.contains(key(old)) == true ? .both : always
-            if answer == nil || answer == .replace && !q.mayReplace {
+            var answer = fresh?.contains(key(old)) == true ? .both : q.mayReplace ? always : beside ?? (always == .replace ? nil : always)
+            if answer == nil {
                 let (one, all) = try ask(q)
                 answer = one
-                if all { always = one }
+                if all { if q.mayReplace { always = one } else { beside = one } }
                 try stop.check()
             }
             switch answer! {
             case .skip:
-                let (files, bytes) = size(of: t, from)
+                let (files, bytes) = try size(of: t, from)
                 (now.all, now.allBytes) = (now.all - files, now.allBytes - bytes)
                 skipped += 1
                 return
@@ -150,6 +152,7 @@ final class Carrier {
             guard !t.isFolder else {
                 let new = try to.make(name, in: folder)
                 there[alike(name), default: []].append(new)
+                fresh?.insert(key(new))
                 try fill(new, t, from, to)
                 return try to.finish(new, like: t, tags: from.tags(t))
             }

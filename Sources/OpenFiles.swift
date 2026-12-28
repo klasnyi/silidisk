@@ -47,7 +47,7 @@ extension OpenFiles {
                         try shelf.work { v in
                             switch errand {
                             case .put(let paths, let to): try c.carry(MacPlace.things(paths), from: MacPlace(), to: shelf.place, to)
-                            case .take(let all, let to): try c.carry(all, from: shelf.place, to: MacPlace(), Thing(name: "", path: to, isFolder: true, at: to))
+                            case .take(let all, let to): try c.carry(all, from: shelf.place, to: MacPlace(cleans: true), Thing(name: "", path: to, isFolder: true, at: to))
                             case .remove(let all, let folder): try c.remove(all, in: folder, v)
                             case .folder(let name, let folder): _ = try Carrier.makeFolder(name, in: folder, v)
                             case .rename(let t, let name, let folder): try Carrier.rename(t, to: name, in: folder, v)
@@ -124,7 +124,10 @@ extension Browser {
     /// The person quits. Files that go on being copied are asked about, and the partition is never left without macOS.
     func leave(_ reply: @escaping (Bool) -> Void) -> NSApplication.TerminateReply {
         guard let page = filesPage else { return busy ? .terminateCancel : .terminateNow }
-        func close() { page.stop { [unowned self] in closeFiles(then: { reply(true) }, stays: { reply(false) }) } }
+        func close() { page.stop { [unowned self] in closeFiles(then: { reply(true) }, stays: { [unowned self] in
+            view.window?.makeKeyAndOrderFront(nil)  // it may have been closed, and there it is said
+            reply(false)
+        }) } }
         guard page.carrier != nil else {
             close()
             return .terminateLater
@@ -142,7 +145,11 @@ extension Browser {
         a.beginSheetModal(for: window) { answer($0 == .alertFirstButtonReturn) }
     }
     /// After sleep the disk may be another one; if it is not there any more, `update` tells.
-    func wakeUp() { if let page = filesPage, page.carrier == nil, busy == false { page.readAgain() } }
+    func wakeUp() {
+        guard let page = filesPage, page.carrier == nil, busy == false else { return }
+        page.files.sleep()  // the list may have been read once more while the Mac was falling asleep
+        page.readAgain()
+    }
     /// Taken out between two pieces of work: nothing is lost. But what the person has not read yet is still said.
     func forgetFiles() {
         let told = filesPage?.told
@@ -188,7 +195,7 @@ extension Browser {
             case .changing: L("It was being changed at that moment")
             case .sameName: L("This name is taken")
             case .attributes: L("All of it lies in an addition of macOS that cannot be carried over")
-            case .cloud: L("It is only in iCloud. Download it to this Mac first")
+            case .cloud: L("It is only in a cloud. Download it to this Mac first")
             case .unwritten, .tooLarge, .tooDeep, .tooMany: L("It could not be written")
             }
         }

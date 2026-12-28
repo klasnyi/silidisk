@@ -44,7 +44,6 @@ final class FilesPage: NSObject {
         table.enter = { [unowned self] in entered() }
         table.remove = { [unowned self] in askToRemove() }
         table.setDraggingSourceOperationMask(.copy, forLocal: false)
-        if files.onlyRead == nil { table.registerForDraggedTypes([.fileURL]) }
     }
 
     // MARK: The list
@@ -128,6 +127,7 @@ final class FilesPage: NSObject {
         let count = look.things.isEmpty && look.whole ? L("Nothing here yet") : L("Objects: \(look.things.count)")
         body.append(text(count + (look.free.map { ", " + L("\(bytes($0)) available") } ?? ""), 12))
         table.reloadData()
+        if files.onlyRead == nil { table.registerForDraggedTypes([.fileURL]) } else { table.unregisterDraggedTypes() }
         browser.fill(body)
         let names = Set(select)
         let rows = names.isEmpty ? [] : IndexSet(look.things.indices.filter { names.contains(look.things[$0].name) })

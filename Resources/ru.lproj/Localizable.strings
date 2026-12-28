@@ -363,6 +363,6 @@
 "Not deleted: %lld." = "Не удалено: %lld.";
 "The folder on this Mac is not there any more, or its disk has gone." = "Папки, куда копировали, больше нет, или её диск отключён.";
 "Of the files being replaced %lld at most are new already. The others are not touched." = "Из заменяемых файлов новыми стали самое большее %lld. Остальные не затронуты.";
-"It is only in iCloud. Download it to this Mac first" = "Он только в iCloud. Сначала загрузите его на этот Mac";
+"It is only in a cloud. Download it to this Mac first" = "Хранится только в облаке. Сначала загрузите на этот Mac";
 "In the folder “%@”." = "В папке «%@».";
 "Format: NTFS. macOS only reads such disks." = "Формат: NTFS. macOS такие диски только читает.";

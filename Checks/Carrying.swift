@@ -36,7 +36,7 @@ func take(_ s: Shelf, _ names: [String], _ to: String, _ set: (Carrier) -> Void 
     do {
         try s.work { _ in
             let all = try s.place.inside(DiskPlace.root).0.filter { names.isEmpty || names.contains($0.name) }
-            try c.carry(all, from: s.place, to: MacPlace(), Thing(name: "", path: "", isFolder: true, at: to))
+            try c.carry(all, from: s.place, to: MacPlace(cleans: true), Thing(name: "", path: "", isFolder: true, at: to))
         }
     } catch let e { error = e }
     return (c, error)

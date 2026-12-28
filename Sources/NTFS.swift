@@ -113,6 +113,12 @@ final class NTFS {
         return got < data.count ? data.prefix(got) : nil
     }
 
+    /// Is there anything in it.
+    func hasAttribute(_ name: String, of id: UInt64) -> Bool {
+        var (byte, got) = (UInt8(0), 0)
+        return (try? ask { disks_attribute_ntfs($0, id, name, &byte, 1, &got, $1, $2) }) != nil && got > 0
+    }
+
     func setAttribute(_ name: String, of id: UInt64, _ value: Data) throws {
         try value.withUnsafeBytes { b in try ask { disks_set_attribute_ntfs($0, id, name, b.baseAddress, b.count, $1, $2) } }
     }

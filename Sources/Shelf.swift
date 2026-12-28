@@ -60,7 +60,12 @@ final class Shelf {
 
     /// macOS gets the partition back. An error: it is not marked as closed.
     func close() throws {
-        defer { try? tools.diskutil(["mount", partition.bsd]) { _ in } }
-        try place.volume.close()
+        // «Done» and at once «Quit»: the second one has to hear the same.
+        if let closed { return try closed.get() }
+        let done = Result { try place.volume.close() }
+        closed = done
+        try? tools.diskutil(["mount", partition.bsd]) { _ in }
+        try done.get()
     }
+    private var closed: Result<Void, Error>?
 }

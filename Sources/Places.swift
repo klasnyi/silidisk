@@ -40,6 +40,9 @@ private let tagsName = "com.apple.metadata:_kMDItemUserTags"
 private func isLitter(_ name: String, _ head: () -> [UInt8]?) -> Bool { name == ".DS_Store" || name.hasPrefix("._") && head() == [0, 5, 0x16, 7, 0, 2, 0, 0] }
 
 final class MacPlace: Place {
+    /// Files go here, and what is left of those that were not whole is thrown away.
+    private let cleans: Bool
+    init(cleans: Bool = false) { self.cleans = cleans }
     static func thing(_ at: String, _ path: String) -> Thing {
         var t = Thing(name: (at as NSString).lastPathComponent, path: path, at: at)
         var s = stat()
@@ -49,7 +52,7 @@ final class MacPlace: Place {
         }
         (t.made, t.changed) = (nanoseconds(s.st_birthtimespec), nanoseconds(s.st_mtimespec))
         switch s.st_mode & S_IFMT {
-        case S_IFDIR: t.isFolder = true
+        case S_IFDIR: (t.isFolder, t.why) = (true, isAway(s) ? .cloud : nil)
         case S_IFREG: (t.size, t.why) = (Int64(s.st_size), trouble(s, at))
         case S_IFLNK: t.why = .link
         default: t.why = .special
@@ -57,17 +60,19 @@ final class MacPlace: Place {
         return t
     }
 
+    /// To read it is to wait until all of it has come from the cloud, and neither «Stop» nor sleep would be heard.
+    private static func isAway(_ s: stat) -> Bool { s.st_flags & UInt32(SF_DATALESS) != 0 }
     /// Something else than the content would come out, and macOS says nothing.
     static func trouble(_ s: stat, _ at: String) -> Obstacle.Why? {
-        // To read it is to wait until all of it has come, and neither «Stop» nor sleep would be heard.
-        if s.st_flags & UInt32(SF_DATALESS) != 0 { return .cloud }
+        if isAway(s) { return .cloud }
         // An old font: all of it lies in the resource fork, and an empty file would come out.
         if s.st_size == 0 { return getxattr(at, XATTR_RESOURCEFORK_NAME, nil, 0, 0, XATTR_NOFOLLOW) > 0 ? .attributes : nil }
-        // On another NTFS disk what Windows has packed or keeps in the cloud takes no place and comes out as zeros. So does a small file
-        // that lies in its record, but that one comes out right.
-        guard s.st_blocks == 0, s.st_size > 4096 || getxattr(at, "WofCompressedData", nil, 0, 0, XATTR_NOFOLLOW) > 0 else { return nil }
+        // On another NTFS disk what Windows has packed or keeps in the cloud takes no place and comes out as zeros. A small file lies in its
+        // record and takes no place either, but it has something in it.
         var fs = statfs()
-        return statfs(at, &fs) == 0 && withUnsafeBytes(of: fs.f_fstypename) { $0.starts(with: Array("ntfs".utf8)) } ? .packed : nil
+        guard s.st_blocks == 0, statfs(at, &fs) == 0, withUnsafeBytes(of: fs.f_fstypename, { $0.starts(with: Array("ntfs".utf8)) }) else { return nil }
+        let start = try? FileHandle(forReadingFrom: URL(fileURLWithPath: at)).read(upToCount: 4096)
+        return s.st_size > 4096 || start?.allSatisfy { $0 == 0 } == true ? .packed : nil
     }
 
     /// What the person has chosen in Finder.
@@ -82,7 +87,7 @@ final class MacPlace: Place {
         let isDisk = isConnected(folder.at)
         var inside = try names(in: folder.at)
         // A disk was pulled out in the middle of a file, or the app was killed.
-        for n in inside where n.hasPrefix(Self.partName) && UUID(uuidString: String(n.dropFirst(Self.partName.count))) != nil {
+        for n in inside where cleans && n.hasPrefix(Self.partName) && UUID(uuidString: String(n.dropFirst(Self.partName.count))) != nil {
             unlink(folder.at + "/" + n)
             inside.removeAll { $0 == n }
         }
@@ -171,8 +176,8 @@ final class MacPlace: Place {
         do { try Silidisk.settle(last) } catch let e as POSIXError where [.ENOTSUP, .EINVAL, .ENOTTY, .EPERM, .EACCES].contains(e.code) {}
     }
     private var last: String?
-    /// A file that is not whole yet.
-    private static let partName = ".silidisk-"
+    /// A file that is not whole yet. `Returner` has a mark with a name of its own.
+    private static let partName = ".silidisk-part-"
 }
 
 final class DiskPlace: Place {
@@ -206,9 +211,9 @@ final class DiskPlace: Place {
         if i.kind & 2 != 0 { return i.size > 0 ? .packed : .link }
         // Its record is damaged, and by such a size there would never be room for the others.
         if i.size > volume.size { return .unreadable }
-        // All of it lies beside, and an empty file would come out. Our tags lie there too.
+        // An old font: all of it lies beside, and an empty file would come out. The second name is that of a server.
         guard !i.isFolder, i.size == 0, i.streams > 0 else { return nil }
-        return i.streams > ((try? volume.attribute(tagsName, of: i.id)) != nil ? 1 : 0) ? .attributes : nil
+        return [XATTR_RESOURCEFORK_NAME, "AFP_Resource"].contains { volume.hasAttribute($0, of: i.id) } ? .attributes : nil
     }
     private func head(_ i: NTFS.Item) -> [UInt8]? {
         var b = [UInt8](repeating: 0, count: 8)

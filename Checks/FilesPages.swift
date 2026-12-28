@@ -245,6 +245,7 @@ func checkFilesPages() {
     replied = nil
     _ = u.browser.leave { replied = $0 }
     check("quit, but the disk is not closed: the app stays and says so", replied == false && u.texts.contains(L("The disk could not be closed properly")), "\(String(describing: replied)) \(u.texts)")
+    check("and its window is there to say it", u.window.isCalled)
     let x = open(stubborn)
     x.browser.sidebar.picked(sampleDisks[0])
     check("so it is when another disk is chosen", x.browser.shown?.id != sampleDisks[0].id && x.texts.contains(L("The disk could not be closed properly")), "\(x.texts)")
@@ -303,9 +304,52 @@ func checkFilesPages() {
     check("NTFS on a disk with a switch: no button, and nobody is told there that files can be added", card.find(L("Change Files…")) == nil && card.texts.contains(L("Format: NTFS. macOS only reads such disks.")), "\(card.texts)")
 }
 
+/// The Mac falls asleep in the middle of the work, another computer has the disk until it wakes up. The judge is macOS.
+private func checkAbroad(_ folder: String) throws {
+    let i = Image(folder, "400m")
+    try performInChecks(.erase(.windows, "СОН"), i.disk, tools: ownTools, images: true)
+    let ours = { readDisks().filter { $0.id == i.id && $0.image } }
+    var spare: Int32 = -1, t = ownTools
+    t.open = { let fd = try ownTools.open($0); spare = dup(fd); return fd }
+    var work = sampleWork()
+    work.files = { d, p, done in
+        let shelf = Result { try Shelf(d, p, t, images: true) }
+        done(shelf.map { OpenFiles($0, ours) }, ours())
+    }
+    chmod("/dev/r" + i.disk.partitions[0].bsd, 0o600)
+    let s = Stage("", ours(), work), f = FileManager.default, here = folder + "/сон"
+    for n in 0..<300 {
+        try f.createDirectory(atPath: here + "/Мои", withIntermediateDirectories: true)
+        f.createFile(atPath: here + "/Мои/\(n).bin", contents: Data(repeating: UInt8(n % 100), count: 60_000))
+    }
+    f.createFile(atPath: here + "/длинный.mov", contents: Data(repeating: 3, count: 150_000_000))
+    s.press(L("Change Files…"))
+    _ = s.until { s.browser.filesPage != nil }
+    s.page.put([here + "/длинный.mov"])
+    _ = s.until { (s.page.carrier?.now.bytes ?? 0) > 5_000_000 || s.page.carrier == nil }
+    s.page.fallAsleep()
+    _ = s.until { s.texts.contains(L("Not everything has been copied")) }
+    let other = try NTFS(spare, i.disk.partitions[0].size, 512, writable: true)
+    let theirs = try other.create("Из Windows", in: NTFS.root, isFolder: true)
+    for n in 0..<300 {
+        let id = try other.create("\(n).bin", in: theirs)
+        try [UInt8](repeating: UInt8(n % 100 + 100), count: 60_000).withUnsafeBytes { try other.write(id, at: 0, $0) }
+    }
+    try other.close()
+    s.browser.wakeUp()
+    let seen = s.until(10) { s.browser.filesPage?.look.things.map(\.name) == ["Из Windows"] }
+    s.page.put([here + "/Мои"])
+    _ = s.until { s.page.carrier == nil && s.page.look.things.count == 2 }
+    s.press(L("Done"))
+    _ = s.until { s.browser.filesPage == nil }
+    func whole(_ name: String, _ plus: Int) -> Int { (0..<300).filter { f.contents(atPath: rootOf(i) + "/\(name)/\($0).bin") == Data(repeating: UInt8($0 % 100 + plus), count: 60_000) }.count }
+    check("fallen asleep in the middle of the work: what another computer has written is seen, and all files are whole", seen && whole("Из Windows", 100) == 300 && whole("Мои", 0) == 300, "\(seen) \(whole("Из Windows", 100)) \(whole("Мои", 0)) \(s.texts)")
+}
+
 /// The same page with a real disk, by its real buttons.
 func checkFilesWindow(_ folder: String) {
     print("The page of files with a real disk, no window on the screen")
+    do { try checkAbroad(folder) } catch { check("the work goes on to the end", false, "\(error)") }
     let i = Image(folder, "300m")
     do { try performInChecks(.erase(.windows, "СТРАНИЦА"), i.disk, tools: ownTools, images: true) } catch { return check("NTFS for the page", false, "\(error)") }
     let mine = { readDisks().filter { $0.id == i.id && $0.image } }

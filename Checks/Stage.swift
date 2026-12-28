@@ -7,6 +7,8 @@ final class SnapshotWindow: NSWindow {
     @objc func hasKeyAppearance() -> Bool { true }
     @objc func _hasActiveAppearance() -> Bool { true }
     override func constrainFrameRect(_ r: NSRect, to screen: NSScreen?) -> NSRect { r }
+    private(set) var isCalled = false  // to the front
+    override func makeKeyAndOrderFront(_: Any?) { isCalled = true }
 }
 
 /// One run of the window outside the screen: presses its real buttons, reads its texts and takes pictures.
