@@ -128,6 +128,7 @@ CASES = [ # file, what is there, what instead, the check that must notice
     (G, '                pressed?.isEnabled = false\n', '', 'pressed twice, it is done once'),
     (G, 'rest.forEach { $0.2(error ?? KeepTrouble.stopped) }', '', 'one fails: the others are not begun'),
     (O, '        guard let page = filesPage else {\n            then?()\n            return\n        }', '        guard let page = filesPage else { return }', 'the app quits all the same'),
+    (U, 'fileNameForType _: String) -> String { (p.userInfo as! Thing).name }', 'fileNameForType _: String) -> String { shown((p.userInfo as! Thing).name) }', 'Finder is given a name with «:»'),
     (U, 'done(error == nil && access(url.path, F_OK) == 0 ? nil : CocoaError(.userCancelled))', 'done(error)', 'a file that has not come is not promised as done'),
     (G, 'unread = done == nil ? nil : told', 'unread = nil', 'the trouble with the first is not hidden by the second'),
     (O, 'guard let told else { return start() }', 'guard false, let told else { return start() }', 'it is still said'),

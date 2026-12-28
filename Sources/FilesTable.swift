@@ -69,7 +69,8 @@ extension FilesPage: NSTableViewDataSource, NSTableViewDelegate, NSFilePromisePr
         p.userInfo = thing
         return p
     }
-    func filePromiseProvider(_ p: NSFilePromiseProvider, fileNameForType _: String) -> String { shown((p.userInfo as! Thing).name) }
+    /// With «/» instead of «:», as Finder shows it, it takes nothing and says nothing.
+    func filePromiseProvider(_ p: NSFilePromiseProvider, fileNameForType _: String) -> String { (p.userInfo as! Thing).name }
     func operationQueue(for _: NSFilePromiseProvider) -> OperationQueue { promises }
     func filePromiseProvider(_ p: NSFilePromiseProvider, writePromiseTo url: URL, completionHandler done: @escaping (Error?) -> Void) {
         var thing = p.userInfo as! Thing

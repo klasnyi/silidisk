@@ -81,7 +81,7 @@ func checkDragging(_ folder: String, _ there: String, _ mine: String, _ drop: CG
         main { inside.map { browser.filesPage!.go(into: $0) } }
         sleep(1)
         check("dropped on a folder it goes into it", names().contains { $0.hasPrefix("Photo") }, "\(names())")
-        // Finder shows «:» as «/», and in a name it is given «/» must not become a folder.
+        // Finder shows «:» as «/», but is given it as it is.
         let time = folder + "/Time 12:30.txt"
         FileManager.default.createFile(atPath: time, contents: Data("half past twelve".utf8))
         main { browser.filesPage!.put([time]) }

@@ -75,7 +75,7 @@ func checkFilesPages() {
     check("what cannot be carried does not go to Finder, the others do", s.page.tableView(s.page.table, pasteboardWriterForRow: locked) == nil && s.page.tableView(s.page.table, pasteboardWriterForRow: folder) != nil)
     let promise = NSFilePromiseProvider(fileType: "public.data", delegate: s.page)
     promise.userInfo = Thing(name: "12:30.txt", path: "", id: 5)
-    check("Finder is told the name as it shows it", s.page.filePromiseProvider(promise, fileNameForType: "") == "12/30.txt")
+    check("Finder is given a name with «:» as it is", s.page.filePromiseProvider(promise, fileNameForType: "") == "12:30.txt")
     var given: Error?? = nil
     s.page.filePromiseProvider(promise, writePromiseTo: there.appending(path: "12:30 2.txt")) { given = .some($0) }
     check("the file goes where Finder wants it, under the name it has given", s.until { given != nil } && given! == nil && { if case .take(let t, there.path)? = asked.last { t.map(\.name) == ["12:30 2.txt"] && t[0].id == 5 } else { false } }(), "\(asked.last as Any)")
