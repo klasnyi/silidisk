@@ -95,7 +95,11 @@ final class FilesPage: NSObject {
     func show(_ p: Panel = .none, select: [String] = []) {
         panel = p
         browser.turn(.files, browser.shown ?? disk)
-        let title = row([label(L("Files on “\(partition.name)”"), 22, .bold), spacer(), browser.primary(button(L("Done")) { [unowned self] in browser.closeFiles() })])
+        let done = button(L("Done")) { [unowned self] in browser.closeFiles() }
+        // While something is asked, Return is not for leaving.
+        let asks = if case .name = p { true } else if case .remove = p { true } else { false }
+        if !asks { _ = browser.primary(done) }
+        let title = row([label(L("Files on “\(partition.name)”"), 22, .bold), spacer(), done])
         let note = text(files.onlyRead == nil ? L("Drag files here from Finder, or from here to Finder. Until you are done, Finder does not show this partition.") : L("Drag files from here to Finder. Until you are done, Finder does not show this partition."), 12)
         let up = button(L("Back"), symbol: "chevron.left") { [unowned self] in back() }
         up.isEnabled = way.count > 1

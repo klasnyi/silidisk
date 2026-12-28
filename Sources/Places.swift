@@ -108,8 +108,8 @@ final class MacPlace: Place {
                         sent += n
                     }
                 }
-                // The old file goes only when the new one is not in memory any more.
-                if over != nil, fsync(fd) != 0 { throw posix() }
+                // Only so a failure of the disk is known; and an old file goes only when the new one is not in memory any more.
+                guard fsync(fd) == 0 else { throw posix() }
             } catch {
                 close(fd)
                 throw error

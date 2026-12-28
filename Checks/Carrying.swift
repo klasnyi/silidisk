@@ -393,6 +393,11 @@ private func checkAfterReview(_ folder: String) throws {
     let (d, _) = put(s!, [mine + "/одна/IMG_1.jpg", mine + "/другая/IMG_1.jpg", mine + "/одна/Общая", mine + "/другая/Общая"], DiskPlace.root, always)
     let two = ["IMG_1.jpg", "IMG_1 2.jpg"].map { (try? find(s!, $0)).map { text($0, s!.place) } } + ["x.txt", "x 2.txt"].map { (try? find(s!, "Общая", $0)).map { text($0, s!.place) } }
     check("two files with one name at once: neither goes because of the other", d.safe == 4 && two == ["first", "second", "first", "second"], "\(two)")
+    for (n, t) in [("одна/a.jpg", "old a"), ("одна/b.jpg", "old b"), ("другая/a.jpg", "new a"), ("другая/b.jpg", "new b"), ("другая/a 2.jpg", "own")] { save(n, t) }
+    check("two of them", put(s!, [mine + "/одна/a.jpg", mine + "/одна/b.jpg"]).1 == nil, quiet: true)
+    _ = put(s!, ["a.jpg", "b.jpg", "a 2.jpg"].map { mine + "/другая/" + $0 }) { $0.ask = { q in q.new.name == "a.jpg" ? (.both, false) : (.replace, true) } }
+    let five = ["a.jpg", "a 2.jpg", "a 2 2.jpg", "b.jpg"].map { (try? find(s!, $0)).map { text($0, s!.place) } }
+    check("a name made up by «keep both» is not taken away by a file with that very name", five == ["old a", "new a", "own", "new b"], "\(five)")
     save("Maße.txt", "mass")
     save("другая/Masse.txt", "other")
     let (g, _) = put(s!, [mine + "/Maße.txt"])

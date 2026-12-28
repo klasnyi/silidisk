@@ -133,6 +133,7 @@ CASES = [ # file, what is there, what instead, the check that must notice
     (O, 'guard let told else { return start() }', 'guard false, let told else { return start() }', 'it is still said'),
     (O, '        page.stopReading()\n', '', '«Done» while a folder is read'),
     (G, 'names.contains(look.things[$0].name)', 'Set(select.map(sameName)).contains(sameName(look.things[$0].name))', 'one was chosen, and one is chosen'),
+    (G, 'if !asks { _ = browser.primary(done) }', '_ = browser.primary(done)', 'nor does Return leave the page'),
 ]
 KEEP = [  # the same with the files kept; the last word is the part of `images` that must notice, a few at a time: they work with disks
     (H, 'guard keepsNumber else { return }', 'guard keepsNumber, node.isEmpty else { return }', 'the other disk has another number and stays as it was', 'replaced'),
@@ -257,6 +258,7 @@ KEEP = [  # the same with the files kept; the last word is the part of `images` 
     (Y, 'same.first(where: { $0.name == name }) ?? same.first', 'same.first', 'the very same one is replaced', 'carrying'),
     (X, 'throw errno == EPERM ? POSIXError(.EACCES) : posix()', 'throw posix()', 'it is said about the folder', 'carrying'),
     (X, 'return trouble == nil', 'return true', 'the list of the disk itself is damaged', 'carrying'),
+    (Y, 'if fresh == nil { fresh = [] }  // the name made up', '// the name made up', 'a name made up by «keep both»', 'carrying'),
 ]
 # Without this protection macOS erases whatever is connected in the next five seconds, a real disk as well: never on somebody's Mac.
 if not os.environ.get('CI'): KEEP = [c for c in KEEP if c[4] != 'replaced']; print('The case with another disk connected instead is only for a Mac of GitHub')

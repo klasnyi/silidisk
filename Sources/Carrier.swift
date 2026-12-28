@@ -34,7 +34,7 @@ final class Carrier {
     /// Files that are on the disk whatever happens next; those that were skipped; what could not be carried, not more than `listed`.
     private(set) var safe = 0, skipped = 0, left: [Obstacle] = [], leftCount = 0
     private var always: Answer?
-    /// What has come since two things with one name were met side by side: neither of them may go because of the other.
+    /// What has come since two things with one name were met, or a name was made up: none of them may go because of another.
     private var fresh: Set<String>?
     private func key(_ t: Thing) -> String { t.at.isEmpty ? "\(t.id)" : t.at }
     private var settled = Date()
@@ -119,7 +119,9 @@ final class Carrier {
                 (now.all, now.allBytes) = (now.all - (t.isFolder ? 0 : 1), now.allBytes - t.size)
                 skipped += 1
                 return
-            case .both: name = Self.another(name, t.isFolder) { there[alike($0)] != nil }
+            case .both:
+                if fresh == nil { fresh = [] }  // the name made up here may be that of a file still to come
+                name = Self.another(name, t.isFolder) { there[alike($0)] != nil }
             case .replace: over = old
             }
         }

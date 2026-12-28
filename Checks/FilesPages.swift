@@ -51,6 +51,7 @@ func checkFilesPages() {
     s.press(delete)
     check("before deleting it is asked, and it is told how many files go", s.texts.contains(L("Delete the selected objects, \(2) of them?")) && s.says(L("Files in all: \(214).")) && asked.isEmpty && s.page.table.selectedRowIndexes.count == 2, "\(s.texts)")
     check("not deleted by Return", s.find(L("Delete"))?.keyEquivalent.isEmpty == true)
+    check("nor does Return leave the page while something is asked", s.find(L("Done"))?.keyEquivalent.isEmpty == true)
     s.press(L("Cancel"))
     check("not agreed: nothing is deleted", asked.isEmpty && !s.says(L("Files in all: \(214).")))
     s.press(delete)
