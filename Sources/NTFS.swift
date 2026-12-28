@@ -113,10 +113,11 @@ final class NTFS {
         return got < data.count ? data.prefix(got) : nil
     }
 
-    /// Is there anything in it.
+    /// Is there anything in it. If it cannot be read, there is.
     func hasAttribute(_ name: String, of id: UInt64) -> Bool {
         var (byte, got) = (UInt8(0), 0)
-        return (try? ask { disks_attribute_ntfs($0, id, name, &byte, 1, &got, $1, $2) }) != nil && got > 0
+        do { try ask { disks_attribute_ntfs($0, id, name, &byte, 1, &got, $1, $2) } } catch { return (error as? Refused)?.code != ENOENT }
+        return got > 0
     }
 
     func setAttribute(_ name: String, of id: UInt64, _ value: Data) throws {

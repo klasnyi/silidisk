@@ -93,6 +93,7 @@ func checkSecondLook(_ folder: String) throws {
     check("how many files have been replaced", g.replaced == 40 && put(s!, [mine + "/Мои/1.bin"]).0.replaced == 0, "\(g.replaced)")
     check("and it is said when the disk is gone", Browser.lost(g).contains(L("Of the files being replaced \(40) at most are new already. The others are not touched.")) && Browser.lost(Carrier()).contains(L("The files that were there before are not touched.")))
 
+    let none = v.hasAttribute("нет такого", of: font)
     // A damaged size: one file must not keep the others from being saved.
     save("размер.bin", Data(repeating: 1, count: 1_234_577))
     check("one with a size of its own", put(s!, [mine + "/размер.bin"]).1 == nil, quiet: true)
@@ -109,15 +110,18 @@ func checkSecondLook(_ folder: String) throws {
     _ = try s!.place.volume.create("последний", in: NTFS.root)
     i.pull()
     let twice = [0, 1].map { _ in (try? s!.close()) == nil }
+    check("what cannot be read, there is something", !none && s!.place.volume.hasAttribute("нет такого", of: font))
     check("closed twice, it tells twice that it is not closed", twice == [true, true], "\(twice)")
 
     // A file that is only in iCloud: nobody waits for it.
     var away = stat()
     (away.st_mode, away.st_size, away.st_flags) = (S_IFREG, 100, UInt32(SF_DATALESS))
-    check("a file that is only in a cloud is named", MacPlace.trouble(away, mine) == .cloud)
+    let file = MacPlace.trouble(away, mine)
+    (away.st_mode, away.st_size) = (S_IFDIR, 0)
+    check("a file or a folder that is only in a cloud is named", file == .cloud && MacPlace.trouble(away, mine) == .cloud)
     let more = try URL(fileURLWithPath: folder).resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]).volumeAvailableCapacityForImportantUsage ?? 0
     let room = try MacPlace().free(Thing(name: "", path: "", isFolder: true, at: folder), for: .max)
-    check("there is as much room as Finder says", more > 0 && room > more - 1 << 30, "\(room) \(more)")
+    check("there is as much room as Finder says", more > 0 && room > more - 64 << 20, "\(room) \(more)")
 }
 private func number(_ n: Int64) -> Data { withUnsafeBytes(of: n.littleEndian) { Data($0) } }
 

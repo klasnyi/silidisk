@@ -246,16 +246,17 @@ final class Carrier {
     // MARK: On the disk
 
     /// How many files go with these, those that are not shown among them.
-    static func countAll(_ things: [Thing], _ v: NTFS) -> Int {
-        things.reduce(0) { sum, t in
-            sum + (t.isFolder ? countAll(v.look(t.id).0.map { Thing(name: $0.name, path: "", isFolder: $0.isFolder, id: $0.id) }, v) : 1)
+    static func countAll(_ things: [Thing], _ v: NTFS, _ stop: Stop) throws -> Int {
+        try stop.check()
+        return try things.reduce(0) { sum, t in
+            try sum + (t.isFolder ? countAll(v.look(t.id).0.map { Thing(name: $0.name, path: "", isFolder: $0.isFolder, id: $0.id) }, v, stop) : 1)
         }
     }
 
     /// Past the trash. What is inside a folder goes before it; a folder that cannot be read whole stays.
     func remove(_ things: [Thing], in folder: Thing, _ v: NTFS) throws {
         removes = true
-        now.all = Self.countAll(things, v)
+        now.all = try Self.countAll(things, v, stop)
         do { for t in things { _ = try remove(t, folder.id, v) } } catch {
             if error as? CarryTrouble != .gone, (try? v.sync()) != nil { safe = now.files }
             throw error

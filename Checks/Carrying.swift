@@ -337,10 +337,10 @@ private func checkRemoving(_ folder: String) throws {
     try s.work { try Carrier.rename(find(s, "архив й"), to: "Время 12:30", in: DiskPlace.root, $0) }
     check("renamed in the size of letters, and to a name Windows does not take", (try? find(s, "Время 12:30", "внутри")) != nil)
     let all = [try find(s, "Время 12:30")]
-    check("it is told how many files go", Carrier.countAll(all, v) == 31)
+    check("it is told how many files go", (try? Carrier.countAll(all, v, Stop())) == 31)
     let stopping = Carrier()
     stopping.moved = { if $0.files == 5 { stopping.stop.ask() } }
-    check("removing may be stopped", { do { try s.work { try stopping.remove(all, in: DiskPlace.root, $0) }; return false } catch { return error as? KeepTrouble == .stopped } }() && Carrier.countAll(all, v) == 26)
+    check("removing may be stopped", { do { try s.work { try stopping.remove(all, in: DiskPlace.root, $0) }; return false } catch { return error as? KeepTrouble == .stopped } }() && (try? Carrier.countAll(all, v, Stop())) == 26)
     let c = Carrier()
     try s.work { try c.remove(all, in: DiskPlace.root, $0) }
     check("a folder goes with all that is in it", try c.safe == 26 && c.left.isEmpty && s.place.inside(DiskPlace.root).0.map(\.name) == ["останется.txt"], "\(c.safe) \(c.left)")

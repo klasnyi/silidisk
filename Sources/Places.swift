@@ -50,21 +50,21 @@ final class MacPlace: Place {
             t.why = .unreadable
             return t
         }
-        (t.made, t.changed) = (nanoseconds(s.st_birthtimespec), nanoseconds(s.st_mtimespec))
+        (t.made, t.changed, t.why) = (nanoseconds(s.st_birthtimespec), nanoseconds(s.st_mtimespec), trouble(s, at))
         switch s.st_mode & S_IFMT {
-        case S_IFDIR: (t.isFolder, t.why) = (true, isAway(s) ? .cloud : nil)
-        case S_IFREG: (t.size, t.why) = (Int64(s.st_size), trouble(s, at))
+        case S_IFDIR: t.isFolder = true
+        case S_IFREG: t.size = Int64(s.st_size)
         case S_IFLNK: t.why = .link
         default: t.why = .special
         }
         return t
     }
 
-    /// To read it is to wait until all of it has come from the cloud, and neither «Stop» nor sleep would be heard.
-    private static func isAway(_ s: stat) -> Bool { s.st_flags & UInt32(SF_DATALESS) != 0 }
     /// Something else than the content would come out, and macOS says nothing.
     static func trouble(_ s: stat, _ at: String) -> Obstacle.Why? {
-        if isAway(s) { return .cloud }
+        // To read it, a folder too, is to wait until all of it has come, and neither «Stop» nor sleep would be heard.
+        if s.st_flags & UInt32(SF_DATALESS) != 0 { return .cloud }
+        guard s.st_mode & S_IFMT == S_IFREG else { return nil }
         // An old font: all of it lies in the resource fork, and an empty file would come out.
         if s.st_size == 0 { return getxattr(at, XATTR_RESOURCEFORK_NAME, nil, 0, 0, XATTR_NOFOLLOW) > 0 ? .attributes : nil }
         // On another NTFS disk what Windows has packed or keeps in the cloud takes no place and comes out as zeros. A small file lies in its

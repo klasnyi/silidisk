@@ -11,6 +11,8 @@ struct OpenFiles {
     var close: (@escaping (Error?, [Disk]) -> Void) -> Void
     /// Waits until nothing goes on there; what is known of the disk is forgotten.
     var sleep: () -> Void = {}
+    /// The same after whatever goes on there, and nobody waits.
+    var wake: () -> Void = {}
 }
 enum Errand {
     case put([String], Thing), take([Thing], String), remove([Thing], Thing), folder(String, Thing), rename(Thing, String, Thing)
@@ -35,7 +37,12 @@ extension OpenFiles {
                     }
                 }, done)
         }
-        count = { things, done in aside({ Carrier.countAll(things, shelf.place.volume) }, done) }
+        var counting = Stop()
+        count = { things, done in
+            let stop = Stop()
+            counting = stop
+            aside({ try? Carrier.countAll(things, shelf.place.volume, stop) }) { if let n = $0 { done(n) } }
+        }
         run = { errand, c, done in
             let awake = ProcessInfo.processInfo.beginActivity(
                 options: [.userInitiated, .idleSystemSleepDisabled, .idleDisplaySleepDisabled], reason: "Working with files on a disk")
@@ -57,7 +64,11 @@ extension OpenFiles {
                     } catch { return error }
                 }, done)
         }
-        sleep = { queue.sync { try? shelf.place.volume.forget() } }
+        sleep = {
+            counting.ask()
+            queue.sync { try? shelf.place.volume.forget() }
+        }
+        wake = { queue.async { try? shelf.place.volume.forget() } }
         close = { done in
             aside(
                 { () -> (Error?, [Disk]) in
@@ -146,9 +157,9 @@ extension Browser {
     }
     /// After sleep the disk may be another one; if it is not there any more, `update` tells.
     func wakeUp() {
-        guard let page = filesPage, page.carrier == nil, busy == false else { return }
-        page.files.sleep()  // the list may have been read once more while the Mac was falling asleep
-        page.readAgain()
+        guard let page = filesPage else { return }
+        page.files.wake()  // the list may have been read once more while the Mac was falling asleep, or is being read right now
+        if page.carrier == nil { page.readAgain() }
     }
     /// Taken out between two pieces of work: nothing is lost. But what the person has not read yet is still said.
     func forgetFiles() {
