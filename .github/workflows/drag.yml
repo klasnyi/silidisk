@@ -1,0 +1,34 @@
+# The real window and the real Finder, with the mouse. The screen there is small, so the windows of Finder look out from behind its edge. Push a commit to the branch «drag».
+name: drag
+on:
+  push:
+    branches: [drag]
+permissions:
+  contents: read
+jobs:
+  mac:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          mkdir -p "$HOME/there" "$HOME/mine/Folder"
+          head -c 3000000 /dev/urandom > "$HOME/mine/Photo й.jpg"; echo 1 > "$HOME/mine/Folder/1.txt"; echo 2 > "$HOME/mine/Folder/2.txt"
+          osascript -e 'tell application "Finder"
+            activate
+            close every window
+            set a to make new Finder window to (POSIX file "'"$HOME"'/there" as alias)
+            set current view of a to list view
+            set toolbar visible of a to false
+            set bounds of a to {895, 60, 1400, 360}
+            set b to make new Finder window to (POSIX file "'"$HOME"'/mine" as alias)
+            set current view of b to list view
+            set toolbar visible of b to false
+            set bounds of b to {895, 400, 1400, 690}
+          end tell' || true
+          ./build.sh drag "$HOME/there" "$HOME/mine" 960 320
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pictures
+          path: build/drag/*.png

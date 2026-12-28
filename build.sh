@@ -10,13 +10,14 @@
 #   ./build.sh pictures    every page with invented disks, build/pictures/ru and build/pictures/en
 #   ./build.sh real [dir]  the disks of this Mac against diskutil, only by reading; with a folder also pictures: they show real names
 #   ./build.sh stick <serial number>   ERASES this external disk several times, by the buttons of the window
+#   ./build.sh drag <there> <mine> <x> <y>   files between the window and Finder with the mouse, only on a Mac of GitHub
 #   ./build.sh idle        memory and processor while nobody touches the window
 # SILIDISK_ENGINE is a copy of the NTFS engine to use instead of the one named here.
 set -euo pipefail
 cd "${0:A:h}"
-[[ "${1:-}" == (|dmg|check|guards|names|disks|pictures|real|stick|idle) ]] || { echo "Unknown: $1"; exit 64; }
-version="0.3.3"; id="io.github.klasnyi.silidisk"; app="build/Silidisk.app"
-engine_page="https://github.com/klasnyi/rust-fs-ntfs"; engine_commit="106effecb764b5209077cf62de8935fd309d2138"
+[[ "${1:-}" == (|dmg|check|guards|names|disks|pictures|real|stick|idle|drag) ]] || { echo "Unknown: $1"; exit 64; }
+version="0.4"; id="io.github.klasnyi.silidisk"; app="build/Silidisk.app"
+engine_page="https://github.com/klasnyi/rust-fs-ntfs"; engine_commit="451a9fc2fc6a03572c885363e683045920ff1150"
 mkdir -p build
 
 engine="${SILIDISK_ENGINE:-}"
@@ -98,5 +99,6 @@ case "$1" in
     disks) mkdir -p "${2:?a folder for the disks}"; "$t/checks" disks "$2" $ru ;;
     real) "$t/checks" real "${2:-}" $ru ;;
     stick) "$t/checks" stick "${2:?the serial number of the disk to erase}" $ru; "$t/checks" stick-partitions "$2" $ru; "$t/checks" stick-keeping "$2" $ru ;;
+    drag) mkdir -p build/drag; "$t/checks" drag "$PWD/build/drag" "${@:2}" $en ;;
     idle) "$t/checks" idle 60 $ru ;;
 esac

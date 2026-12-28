@@ -27,6 +27,9 @@ case "guards":
 case "images": checkImages(in: folder, CommandLine.arguments[3])
 case "keep-and-die": keepAndDie(folder, CommandLine.arguments[3], Int(CommandLine.arguments[4])!)
 case "names": checkNames(in: folder)
+case "drag":
+    let a = CommandLine.arguments
+    checkDragging(folder, a[3], a[4], CGPoint(x: Double(a[5])!, y: Double(a[6])!))
 case "disks": makeDisks(in: folder)
 case "real": checkReal(folder)
 case "stick": checkStick(folder)
