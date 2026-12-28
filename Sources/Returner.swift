@@ -45,6 +45,8 @@ private func returned(_ kept: Kept, _ d: Disk, _ t: Tools, _ images: Bool, _ mov
     let doubles = try hasDoubles(root)
     /// A file «._name» that came from a disk where it was a file like any other: here macOS takes it for the attributes of «name».
     func owned(_ i: Item) -> Bool { doubles && access(double(of: from + i.path), F_OK) == 0 }
+    /// Between two attempts somebody has given them tags. Those stay, and the files are back all the same.
+    var tagged: Set<String> = []
     /// The files that are not on the disk as they are in the list, and how many there are.
     func different(in root: String, onlyFirst: Bool = false) throws -> ([String], Int) {
         struct Enough: Error {}
@@ -55,7 +57,7 @@ private func returned(_ kept: Kept, _ d: Disk, _ t: Tools, _ images: Bool, _ mov
             try List.each(kept.list) { i in
                 if isLoose(i) { return }
                 do {
-                    try same(i, root + "/" + i.path, on: root, attributes: !owned(i)) {
+                    try same(i, root + "/" + i.path, on: root, attributes: !owned(i) && !tagged.contains(i.path)) {
                         done += Int64($0)
                         moved(.last, Double(done) / all)
                     }
@@ -90,17 +92,20 @@ private func returned(_ kept: Kept, _ d: Disk, _ t: Tools, _ images: Bool, _ mov
     guard try !isReadOnly(root) else { throw KeepTrouble.Problem.closed }
     func isDouble(_ i: Item) -> Bool { doubles && i.kind != .folder && (i.path as NSString).lastPathComponent.hasPrefix("._") }
     /// macOS puts «._name» beside a file it has touched, with nothing but a mark of its own in it.
-    func tidy(_ i: Item) { if doubles, i.attributes.isEmpty, !owned(i) { unlink(double(of: to + i.path)) } }
+    func tidy(_ i: Item) {
+        if doubles, i.attributes.isEmpty, !owned(i), (try? Silidisk.attributes(of: to + i.path))?.isEmpty == true { unlink(double(of: to + i.path)) }
+    }
 
     for last in [false, true] {
         try List.each(kept.list) { i in
             guard isDouble(i) == last else { return }
             guard !watch.isGone, device(root) == ours else { throw Trouble.gone }
             do {
-                try put(i, from + i.path, to + i.path, on: root, over: last, attributes: !owned(i)) {
+                let theirs = try put(i, from + i.path, to + i.path, on: root, over: last, attributes: !owned(i)) {
                     done += Int64($0)
                     moved(.back, Double(done) / all)
                 }
+                if theirs { tagged.insert(i.path) }
                 if i.kind != .folder {
                     chmod(to + i.path, i)
                     setDates(i, on: to + i.path)
@@ -167,8 +172,8 @@ private func home(of kept: Kept, _ d: Disk, _ t: Tools, _ images: Bool) throws -
 
 private func chmod(_ path: String, _ i: Item) { if i.kind != .link { _ = Darwin.chmod(path, mode_t(i.mode)) } }
 
-/// `over`: what lies there may have been made by macOS.
-private func put(_ i: Item, _ from: String, _ to: String, on root: String, over: Bool, attributes: Bool, _ moved: (Int) -> Void) throws {
+/// `over`: what lies there may have been made by macOS. `true`: it was there already, and somebody has given it tags.
+private func put(_ i: Item, _ from: String, _ to: String, on root: String, over: Bool, attributes: Bool, _ moved: (Int) -> Void) throws -> Bool {
     var s = stat()
     let there = lstat(to, &s) == 0
     // After an interrupted return the file is there already: the name is given only to a whole one, but it may have no attributes yet.
@@ -182,9 +187,18 @@ private func put(_ i: Item, _ from: String, _ to: String, on root: String, over:
                 lchflags(to, 0)
                 Darwin.chmod(to, 0o755)
             }
+            if attributes, let mine = try? Silidisk.attributes(of: from) {
+                let now = try Silidisk.attributes(of: to)
+                if now.contains(where: { a in !mine.contains { $0 == a } }) {
+                    try setAttributes(mine.filter { a in !now.contains { $0.0 == a.0 } }, on: to)
+                    return true
+                }
+            }
         } catch is Different {}
     }
-    guard whole || !there || over else { throw Unreturned.Why.changed }
+    // Pulled out in the middle, a disk may have the name of a file and nothing of its content (seen 28.12.2026). An empty file is no loss.
+    let isBare = there && i.kind == .file && s.st_mode & S_IFMT == S_IFREG && s.st_size == 0
+    guard whole || !there || over || isBare else { throw Unreturned.Why.changed }
     if !whole {
         switch i.kind {
         case .folder: guard mkdir(to, 0o755) == 0 else { throw posix() }
@@ -207,4 +221,5 @@ private func put(_ i: Item, _ from: String, _ to: String, on root: String, over:
         guard let extra = try? Silidisk.attributes(of: from), sum(extra) == i.attributes else { throw Unreturned.Why.damaged }
         try setAttributes(extra, on: to)
     }
+    return false
 }

@@ -1,6 +1,6 @@
-"""Two disks as Windows makes them, for Checks/Keep.swift, and what Windows itself reads there: `clean` can get another format with
-its files kept, `hard` has everything macOS shows wrong or not at all. Run: python Checks/ntfs.py <folder>"""
-import hashlib, json, os, subprocess as sp, sys, unicodedata as u
+"""Four disks as Windows makes them, for Checks/Keep.swift, and what Windows itself reads there: `clean` can get another format with
+its files kept, `hard` has everything macOS shows wrong or not at all, `pulled` and `rest` were taken out without ejecting. Run: python Checks/ntfs.py <folder>"""
+import hashlib, json, os, shutil, subprocess as sp, sys, time, unicodedata as u
 
 FOLDER = os.path.abspath(sys.argv[1]); os.makedirs(FOLDER, exist_ok=True)
 V, X = 'T:\\', '\\\\?\\T:\\'  # the second one takes names Windows itself would not
@@ -74,5 +74,33 @@ def make(name, hard):
     diskpart(f'select vdisk file="{image}"', 'detach vdisk')
     print(name, len(items))
 
+def pulled():
+    """Pulled out of Windows without ejecting: `pulled` at once, and a part of its files is only in the log of Windows, `rest` after a while
+    of rest. The list is of what Windows finds after it has gone through that log."""
+    image, rest, live = (os.path.join(FOLDER, n + '.vhd') for n in ('pulled', 'rest', 'live'))
+    diskpart(f'create vdisk file="{live}" maximum=200 type=fixed', f'select vdisk file="{live}"', 'attach vdisk',
+             'create partition primary', 'format fs=ntfs label=SOURCE quick', 'assign letter=T')
+    def save(folder, count):
+        os.makedirs(X + folder, exist_ok=True)
+        for n in range(count):
+            with open(f'{X}{folder}\\{n}.bin', 'wb') as f: f.write(bytes([n % 251]) * 5000); f.flush(); os.fsync(f.fileno())
+    save('Прежние', 50); run('fsutil', 'volume', 'flush', 'T:'); save('Новые', 200)
+    disk = sp.run(['powershell', '-c', f'(Get-DiskImage -ImagePath "{live}").Number'], capture_output=True, text=True).stdout.strip()
+    def take(to):
+        with open(rf'\\.\PhysicalDrive{disk}', 'rb', buffering=0) as a, open(to, 'wb') as b:
+            for _ in range(200): b.write(a.read(1 << 20))
+    take(image); time.sleep(40); take(rest)
+    diskpart(f'select vdisk file="{live}"', 'detach vdisk')
+    for to in (image, rest):
+        with open(live, 'rb') as a, open(to, 'ab') as b: a.seek(-512, 2); b.write(a.read())  # what makes a disk image of it
+    os.remove(live); shutil.copyfile(image, live)
+    diskpart(f'select vdisk file="{live}"', 'attach vdisk'); time.sleep(5)
+    letter = sp.run(['powershell', '-c', f'(Get-DiskImage -ImagePath "{live}" | Get-Disk | Get-Partition | Where-Object DriveLetter).DriveLetter'], capture_output=True, text=True).stdout.strip()
+    there = sorted(os.path.join(r, n)[3:].replace('\\', '/') for r, _, ns in os.walk(letter + ':\\') for n in ns if 'System Volume' not in r)
+    diskpart(f'select vdisk file="{live}"', 'detach vdisk'); os.remove(live)
+    with open(os.path.join(FOLDER, 'pulled.json'), 'w', encoding='utf-8') as f: json.dump(there, f, ensure_ascii=False)
+    print('pulled', len(there), 'letter', letter)
+
 make('clean', False)
 make('hard', True)
+pulled()

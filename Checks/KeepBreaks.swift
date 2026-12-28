@@ -244,6 +244,29 @@ func checkReturns(_ folder: String, _ desk: Desk) {
     unlink(rootOf(i) + "/фото.bin")
     check("it is taken away: all files are back", desk.back(i) == nil && whole(), difference(was, files()))
 
+    trouble = desk.attempt(i, .both, moved: at(.back, 1e-12) { save("", rootOf(i) + "/фото.bin") })
+    check("a name with nothing in it, as a disk pulled out leaves it: the file is put there", trouble == nil && whole(), "\(String(describing: trouble)) \(difference(was, files()))")
+
+    // The work is interrupted, and a file that is back already gets a tag before the rest comes.
+    trouble = desk.attempt(i, .both, moved: at(.back, 1e-12) { save("чужой", rootOf(i) + "/фото.bin") })
+    unlink(rootOf(i) + "/фото.bin")
+    let label = "com.apple.metadata:_kMDItemUserTags"
+    setxattr(rootOf(i) + "/" + bad, label, "mine", 4, 0, XATTR_NOFOLLOW)
+    setxattr(rootOf(i) + "/Папка", label, "mine", 4, 0, XATTR_NOFOLLOW)
+    let since = desk.back(i)
+    let tags = [bad, "Папка"].map { getxattr(rootOf(i) + "/" + $0, label, nil, 0, 0, XATTR_NOFOLLOW) }
+    check("tags somebody has put there since stay, on a folder too, and all files are back", since == nil && tags == [4, 4] && desk.isEmpty, "\(String(describing: since)) \(tags)")
+    // Without them the disk has to be what it was for all that follows, dates too.
+    let both = [bad, "Папка"].map { rootOf(i) + "/" + $0 }
+    let dates = both.map { p in
+        var s = stat()
+        lstat(p, &s)
+        return [s.st_atimespec, s.st_mtimespec]
+    }
+    for p in both { removexattr(p, label, XATTR_NOFOLLOW) }
+    for (p, d) in zip(both, dates) { utimensat(AT_FDCWD, p, d, AT_SYMLINK_NOFOLLOW) }
+    check("the disk is what it was", whole(), difference(was, files()))
+
     trouble = desk.attempt(i, .both, moved: at(.format) { flip(desk.copied(bad)) })
     check("a byte has changed on this Mac: the file is named, the copy stays, the others are on the disk", problem(trouble) == only(bad, .damaged) && desk.kept.count == 1 && some(bad), "\(String(describing: trouble)) \(difference(was, files()))")
     flip(desk.copied(bad))

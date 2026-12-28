@@ -5,7 +5,7 @@ import Foundation
 enum Trouble: Error, Equatable {
     case gone, changed, locked, image, notWhole, readOnly, unsuitable  // refused, nothing has been touched
     case busy([pid_t])  // the disk has stayed as it was
-    case noAccess, odd, unchanged(Int?)  // the same, only it went a little further
+    case noAccess, odd, notClosed, unchanged(Int?)  // the same, only it went a little further
     case lost, password
     case ntfs(String)
     case failed(Int?)
@@ -25,6 +25,8 @@ enum Trouble: Error, Equatable {
             L(
                 "There is something on the disk that macOS does not show: a hidden or damaged partition. The app does not touch single partitions of such a disk, only the whole disk can be formatted. Nothing has been changed."
             )
+        case .notClosed:
+            L("The disk was taken out of a computer without ejecting, or it is damaged. Connect it to a computer with Windows, let it check the disk and eject it there. Nothing has been changed.")
         case .unchanged(let code): L("macOS could not do it, error \(code.map(String.init) ?? "?"). Nothing has been changed.")
         case .lost:
             L("The disk has stopped responding. Take it out, connect it again and try once more. The files that were on it may be gone.")

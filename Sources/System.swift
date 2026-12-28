@@ -157,12 +157,15 @@ func formatNTFS(_ fd: Int32, _ at: Int64, _ size: Int64, _ sector: Int, _ name: 
 }
 
 func renameNTFS(_ fd: Int32, _ size: Int64, _ sector: Int, _ name: String) throws {
-    try ntfs { disks_label_ntfs(fd, UInt64(size), UInt32(sector), name, $0, $1) }
+    try ntfs(refused: .notClosed) { disks_label_ntfs(fd, UInt64(size), UInt32(sector), name, $0, $1) }
 }
 
-private func ntfs(_ work: (UnsafeMutablePointer<CChar>, Int) -> Int32) throws {
+/// `refused`: what it is if nothing has been written.
+private func ntfs(refused: Trouble? = nil, _ work: (UnsafeMutablePointer<CChar>, Int) -> Int32) throws {
     var why = [CChar](repeating: 0, count: 256)
-    guard work(&why, why.count) == 0 else { throw Trouble.ntfs(String(cString: why)) }
+    let code = work(&why, why.count)
+    if code == EPERM, let refused { throw refused }
+    guard code == 0 else { throw Trouble.ntfs(String(cString: why)) }
 }
 
 private func answer(_ arguments: [String]) throws -> [String: Any] {

@@ -3,6 +3,7 @@ import Foundation
 enum KeepTrouble: Error, Equatable {
     // The disk is as it was.
     case obstacles([Obstacle], Int), noRoomHere(Int64), noRoomThere(Int64), noPermission, encrypted, snapshots, unread, badList, badCopy, stopped
+    case unseen(NTFS.OnlyRead)  // Windows may know of files that are not in any list here
     case waiting(Kept, Problem)  // the files are on this Mac
 
     /// Why they are not back yet. `files`: all others are, and have been checked; not more than `listed` are named, the number tells
@@ -156,7 +157,7 @@ extension Trouble {
     /// Whether something may have been written to the disk.
     fileprivate var touched: Bool {
         switch self {
-        case .gone, .changed, .locked, .image, .notWhole, .readOnly, .unsuitable, .busy, .noAccess, .odd, .unchanged: false
+        case .gone, .changed, .locked, .image, .notWhole, .readOnly, .unsuitable, .busy, .noAccess, .odd, .notClosed, .unchanged: false
         case .lost, .password, .ntfs, .failed: true
         }
     }
@@ -236,6 +237,8 @@ private func copy(
         let fd = try t.openToRead("/dev/r" + p.bsd)
         // It is the app that cannot, the disk may be sound.
         do { look = try NTFS(fd, p.size, d.sector, writable: false) } catch { throw Trouble.unchanged(nil) }
+        // Pulled out of Windows, a disk may have its last files only in the log of Windows, and nobody else sees them.
+        if let why = look?.onlyRead { throw why == .damaged ? KeepTrouble.badList : .unseen(why) }
         said(" ")
     }
     // First without reading the files: whatever stands in the way is found in seconds, not after an hour of copying.

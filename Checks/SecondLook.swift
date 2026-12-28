@@ -164,3 +164,30 @@ func checkCloud(_ folder: String, _ image: String) throws {
     let lost = was.keys.filter { now[$0] == nil && !isService(String($0.split(separator: "/")[0])) }
     check("another format, and the files in a folder of OneDrive stay", trouble == nil && was.count > 5 && lost.isEmpty && i.disk.partitions[0].format == .exFAT && FileManager.default.contents(atPath: rootOf(i) + here) == Data("cloud".utf8), "\(String(describing: trouble)) \(gone.left) \(was.count) \(lost)")
 }
+
+/// Disks pulled out of Windows. At once: a part of the files is only in the log of Windows, and neither macOS nor the engine sees them.
+/// After a while: all files are there, but the engine cannot always be sure of that, and that computer may be asleep and come back to
+/// what it remembers of the disk.
+func checkPulled(_ folder: String, _ from: String) throws {
+    let want = try JSONDecoder().decode([String].self, from: Data(contentsOf: URL(fileURLWithPath: from + "/pulled.json")))
+    for name in ["pulled", "rest"] {
+        let i = Image(folder, copyOf: "\(from)/\(name).vhd")
+        run("/usr/sbin/diskutil", "mountDisk", i.bsd)
+        let s = try shelf(i)
+        let why = s.onlyRead
+        try s.close()
+        check("\(name) out of Windows: nothing is written there", why == .notClosed, "\(String(describing: why))")
+        for bsd in i.disk.partitions.map(\.bsd) { chmod("/dev/r" + bsd, 0o600) }
+        var refused: Trouble?
+        do { try performInChecks(.rename(i.disk.partitions[0], "NEW"), i.disk, tools: ownTools, images: true) } catch { refused = error as? Trouble }
+        check("\(name) out of Windows: nor another name, and it is said why", refused == .notClosed, "\(String(describing: refused))")
+        run("/usr/sbin/diskutil", "mountDisk", i.bsd)
+        for bsd in [i.disk.bsd] + i.disk.partitions.map(\.bsd) { chmod("/dev/r" + bsd, 0o600) }
+        var trouble: Error?
+        do { try performKeepingInChecks(.erase(.both, "NEW"), i.disk, tools: ownTools, home: URL(fileURLWithPath: folder + "/home " + name)) } catch { trouble = error }
+        let root = i.disk.partitions[0].mounts.first ?? "/nowhere"
+        let there = want.filter { FileManager.default.fileExists(atPath: root + "/" + $0) }.count
+        let isRefused = trouble as? KeepTrouble == .unseen(.notClosed) && i.disk.partitions[0].format == .ntfs
+        check("\(name) out of Windows: no file Windows knows of is lost without a word", want.count == 250 && (isRefused || trouble == nil && there == want.count), "\(String(describing: trouble)) \(there) of \(want.count)")
+    }
+}

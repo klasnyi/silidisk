@@ -5,6 +5,10 @@
 - **Files on NTFS can be changed.** The new button “Change Files…” opens the files of an NTFS partition: add, replace, rename and delete them, make folders, copy to this Mac and back, also by dragging to and from Finder. It asks for the password of an administrator. macOS itself only reads such disks
 - What the app cannot do yet: save to such a disk from other programs
 - Folders and files that OneDrive keeps in step are not taken for links when the format of a disk changes with its files kept, as long as they are on the disk
+- **An NTFS disk pulled out of Windows without ejecting does not get another format with its files kept.** Its last files may be only in the log of Windows, and nobody else sees them. Before, such files were lost without a word. Eject the disk in Windows first
+- Such a disk is not renamed either, and the app says why
+- An NTFS disk that ntfs-3g or a program built on it has written to stays healthy for Windows after the app has renamed it. Before, Windows asked for a full repair
+- Files on their way back after an interrupted change of format do not lose tags given to them in between
 - When the format of a disk changes with the files kept, the disk is known by its own record all the way. Before, if somebody connected it again for writing while its copy was checked, and another disk with the same name took its place in Finder, a file written to it at that moment was lost; and if only its volume was disconnected while the files went back, the other disk could lose tags and files with names like “._name”
 
 ## 0.3.3

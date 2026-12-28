@@ -18,6 +18,18 @@ enum Errand {
     case put([String], Thing), take([Thing], String), remove([Thing], Thing), folder(String, Thing), rename(Thing, String, Thing)
 }
 
+extension NTFS.OnlyRead {
+    /// What the person can do.
+    var words: String {
+        switch self {
+        case .notClosed: L("It was taken out of a computer without ejecting, and the last files may not be seen here. Connect it to a computer with Windows, let it check the disk and eject it there.")
+        case .asleep: L("Windows sleeps on it and will come back to what it remembers. Start that computer, choose Restart, not Shut Down, and take the disk out as soon as the screen goes dark.")
+        case .damaged: L("The disk is damaged. Copy what you can from it, then check it on a computer with Windows: This PC → Properties of the disk → Tools → Check.")
+        case .smallBlocks: L("It was formatted in an unusual way, and writing to it is not safe.")
+        }
+    }
+}
+
 extension OpenFiles {
     init(_ shelf: Shelf, _ disks: @escaping () -> [Disk] = realDisks) {
         let queue = DispatchQueue(label: "files", qos: .userInitiated)

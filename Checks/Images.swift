@@ -166,6 +166,7 @@ func checkImages(in folder: String, _ part: String) {
             let hard = ProcessInfo.processInfo.environment["SILIDISK_NTFS"]! + "/hard.vhd"
             try checkWindowsDisk(folder, hard)
             try checkCloud(folder, hard)
+            try checkPulled(folder, ProcessInfo.processInfo.environment["SILIDISK_NTFS"]!)
         } catch { check("the work goes on to the end", false, "\(error)") }
     case "writing", "pulled": checkWriting(folder, pulled: part == "pulled")
     case "carrying": checkCarrying(folder)

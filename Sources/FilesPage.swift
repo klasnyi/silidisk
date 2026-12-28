@@ -106,7 +106,7 @@ final class FilesPage: NSObject {
         let path = label(([partition.name] + way.dropFirst().map { shown($0.name) }).joined(separator: " › "), 13, .medium)
         path.lineBreakMode = .byTruncatingHead
         var body: [NSView] = [title, note]
-        if let why = files.onlyRead { body.append(warning(L("Files on this disk can only be copied from it"), words(why))) }
+        if let why = files.onlyRead { body.append(warning(L("Files on this disk can only be copied from it"), why.words)) }
         if !look.whole {
             body.append(warning(L("Not all files are shown"), L("A part of this folder cannot be read, and nothing can be put here. Copy what you can to another place, then check the disk on a computer with Windows: This PC → Properties of the disk → Tools → Check.")))
         }
@@ -159,15 +159,6 @@ final class FilesPage: NSObject {
             fill: .systemOrange.withAlphaComponent(0.12))
     }
     private func firstLine(_ v: NSView) -> NSView { browser.firstLine(v) }
-
-    private func words(_ why: NTFS.OnlyRead) -> String {
-        switch why {
-        case .notClosed: L("It was taken out of a computer without ejecting. Connect it to a computer with Windows, let it check the disk and eject it there.")
-        case .asleep: L("Windows sleeps on it and will come back to what it remembers. Start that computer, choose Restart, not Shut Down, and take the disk out as soon as the screen goes dark.")
-        case .damaged: L("The disk is damaged. Copy what you can from it, then check it on a computer with Windows: This PC → Properties of the disk → Tools → Check.")
-        case .smallBlocks: L("It was formatted in an unusual way, and writing to it is not safe.")
-        }
-    }
 
     // MARK: Questions above the list
 

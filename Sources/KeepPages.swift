@@ -119,6 +119,9 @@ extension Browser {
             message("exclamationmark.triangle.fill", .systemOrange, title, words + " " + L("Nothing on the disk has changed.") + onlyRead(here, job), [close])
         }
         if case Trouble.busy = error ?? Trouble.gone, !onlyRead(here, job).isEmpty { return refused(L("The format has not been changed"), L("Another program uses the disk.")) }
+        if case Trouble.odd = error ?? Trouble.gone, job.place == nil {
+            return refused(L("The format has not been changed"), L("There is something on the disk that macOS does not show: a hidden or damaged partition. The files of such a disk cannot be kept. Copy them to another place yourself, then format the whole disk."))
+        }
         guard let e = error as? KeepTrouble else { return finished((error as? Trouble) ?? error.map { _ in .failed(nil) }, old, job, kept: true) }
         let title = L("The format has not been changed")
         switch e {
@@ -143,6 +146,8 @@ extension Browser {
             refused(
                 title,
                 L("The whole list of files cannot be read: it is damaged, or the disk is failing. First copy what you can to another place. Then check the disk on a computer with Windows: This PC → Properties of the disk → Tools → Check."))
+        case .unseen(let why):
+            refused(title, why.words + " " + L("If there is no such computer, copy to this Mac what you see: “Change Files…” → “Copy to This Mac…”."))
         case .unread: refused(title, L("Some places of the disk cannot be read. Copy what you can to another disk before doing anything else."))
         }
     }

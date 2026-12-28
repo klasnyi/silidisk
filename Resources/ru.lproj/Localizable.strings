@@ -302,7 +302,7 @@
 "Files on this disk can only be copied from it" = "С этого диска файлы можно только скопировать";
 "Not all files are shown" = "Показаны не все файлы";
 "A part of this folder cannot be read, and nothing can be put here. Copy what you can to another place, then check the disk on a computer with Windows: This PC → Properties of the disk → Tools → Check." = "Часть этой папки не читается, положить сюда ничего нельзя. Скопируйте в другое место всё, что получится, а потом проверьте диск на компьютере с Windows: Этот компьютер → Свойства диска → Сервис → Проверить.";
-"It was taken out of a computer without ejecting. Connect it to a computer with Windows, let it check the disk and eject it there." = "Диск вынули из компьютера без извлечения. Подключите его к компьютеру с Windows, дайте проверить и там же извлеките.";
+"It was taken out of a computer without ejecting, and the last files may not be seen here. Connect it to a computer with Windows, let it check the disk and eject it there." = "Диск вынули из компьютера без извлечения, и последние файлы здесь могут быть не видны. Подключите его к компьютеру с Windows, дайте проверить и там же извлеките.";
 "Windows sleeps on it and will come back to what it remembers. Start that computer, choose Restart, not Shut Down, and take the disk out as soon as the screen goes dark." = "На нём спит Windows и вернётся к тому, что запомнила. Включите тот компьютер, выберите «Перезагрузка», а не «Завершение работы», и выньте диск, когда экран погаснет.";
 "The disk is damaged. Copy what you can from it, then check it on a computer with Windows: This PC → Properties of the disk → Tools → Check." = "Диск повреждён. Скопируйте с него всё, что получится, а потом проверьте его на компьютере с Windows: Этот компьютер → Свойства диска → Сервис → Проверить.";
 "It was formatted in an unusual way, and writing to it is not safe." = "Он отформатирован необычно, и записывать на него небезопасно.";
@@ -366,3 +366,6 @@
 "It is only in a cloud. Download it to this Mac first" = "Хранится только в облаке. Сначала загрузите на этот Mac";
 "In the folder “%@”." = "В папке «%@».";
 "Format: NTFS. macOS only reads such disks." = "Формат: NTFS. macOS такие диски только читает.";
+"If there is no such computer, copy to this Mac what you see: “Change Files…” → “Copy to This Mac…”." = "Если такого компьютера нет, скопируйте на Mac то, что видно: «Изменить файлы…» → «Скопировать на Mac…».";
+"There is something on the disk that macOS does not show: a hidden or damaged partition. The files of such a disk cannot be kept. Copy them to another place yourself, then format the whole disk." = "На диске есть то, чего macOS не показывает: скрытый или повреждённый раздел. Сохранить файлы такого диска программа не может. Скопируйте их в другое место сами, потом отформатируйте весь диск.";
+"The disk was taken out of a computer without ejecting, or it is damaged. Connect it to a computer with Windows, let it check the disk and eject it there. Nothing has been changed." = "Диск вынули из компьютера без извлечения, или он повреждён. Подключите его к компьютеру с Windows, дайте проверить и там же извлеките. Ничего не изменилось.";

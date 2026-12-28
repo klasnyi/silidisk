@@ -19,6 +19,7 @@ func checkKeptPages() {
         ("no room here", KeepTrouble.noRoomHere(5 * GB), L("Free up \(bytes(5 * GB)) more and start again.")), ("no room here, though it seemed enough", .noRoomHere(0), L("Free up some room and start again.")),
         ("no room there", .noRoomThere(3 * GB), bytes(3 * GB)), ("no permission", .noPermission, "Silidisk"), ("encrypted", .encrypted, L("The format has not been changed")),
         ("snapshots", .snapshots, L("The format has not been changed")), ("a damaged list", .badList, "Windows"), ("a bad copy", .badCopy, L("The format has not been changed")), ("cannot be read", .unread, L("The format has not been changed")),
+        ("pulled out of Windows", .unseen(.notClosed), NTFS.OnlyRead.notClosed.words), ("Windows sleeps on it", .unseen(.asleep), NTFS.OnlyRead.asleep.words),
     ] {
         let s = ended(error)
         check("\(what): it is said why, and that nothing has changed", s.texts.contains { $0.contains(words) } && s.texts.contains { $0.contains(nothing) }, "\(s.texts)")
@@ -26,6 +27,8 @@ func checkKeptPages() {
     let all: [Obstacle.Why] = [.packed, .link, .encrypted, .unreadable, .unseen, .special, .sameName, .tooLarge, .tooDeep, .tooMany, .attributes, .name]
     let many = ended(KeepTrouble.obstacles(all.enumerated().map { Obstacle(path: "file \($0).bin", why: $1) }, 250))
     check("every file in the way is named, and how many more there are", all.indices.allSatisfy { many.texts.contains("file \($0).bin") } && many.texts.contains(L("And \(250 - all.count) more.")), "\(many.texts)")
+    let odd = ended(Trouble.odd)
+    check("something hidden, the whole disk: it is not said to do what has just been asked for", odd.texts.contains { $0.contains(nothing) } && !odd.texts.contains(Trouble.odd.words(.erase(.both, "X"))), "\(odd.texts)")
     check("stopped: back to the disk", ended(KeepTrouble.stopped).find(L("Format Disk…")) != nil)
     let lost = Trouble.lost.words(.erase(.both, "X"))
     check("taken out while the files are copied: it is not said that they may be gone", !ended(Trouble.gone, []).texts.contains(lost) && ended(Trouble.gone, []).texts.contains(Trouble.gone.words(.erase(.both, "X"))))
