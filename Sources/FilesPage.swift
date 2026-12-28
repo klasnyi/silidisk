@@ -48,35 +48,37 @@ final class FilesPage: NSObject {
 
     // MARK: The list
 
-    /// Reads the folder again, and shows it. `then` is told what has been read.
-    func read(_ p: Panel = .none, select: [String] = []) {
-        files.look(folder) { [self] answer in
-            guard browser.filesPage === self else { return }
+    /// Reads a folder and shows it. Until then the page stays as it is: whatever is pressed is about the folder that is seen.
+    func read(_ p: Panel = .none, select: [String] = [], way new: [Thing]? = nil) {
+        reading += 1
+        let (mine, new) = (reading, new ?? way)
+        files.look(new.last!) { [self] answer in
+            guard browser.filesPage === self, carrier == nil, mine == reading else { return }
+            // An event about the disk may have come in the middle of the work.
+            guard browser.disks.contains(where: { $0.id == disk.id }) else { return browser.forgetFiles() }
             switch answer {
             case .success(let l):
-                look = l
+                (way, look) = (new, l)
                 look.things.sort { shown($0.name).localizedStandardCompare(shown($1.name)) == .orderedAscending }
                 show(p, select: select)
             case .failure:
-                if way.count > 1 {  // the folder is not there any more
-                    way.removeLast()
-                    return read(p)
-                }
-                look = .init(things: [], whole: false, free: 0)
+                if new.count > 1 { return read(p, way: new.dropLast()) }  // the folder is not there any more
+                (way, look) = (new, .init(things: [], whole: false, free: nil))
                 show(p)
             }
         }
     }
+    private var reading = 0
+    /// With the words about the last piece of work: nobody has read them yet.
+    func readAgain() { if case .told = panel { read(panel) } else { read() } }
 
     func go(into t: Thing) {
         guard t.isFolder, t.why == nil else { return }
-        way.append(t)
-        read()
+        read(way: way + [t])
     }
     func back() {
         guard way.count > 1 else { return }
-        let from = way.removeLast().name
-        read(select: [from])
+        read(select: [folder.name], way: way.dropLast())
     }
     @objc private func entered() {
         guard table.selectedRowIndexes.count == 1 else { return }
@@ -112,7 +114,8 @@ final class FilesPage: NSObject {
         scroll.heightAnchor.constraint(greaterThanOrEqualToConstant: 120).isActive = true
         body.append(scroll)
         body.append(actions(new))
-        body.append(text(look.things.isEmpty && look.whole ? L("Nothing here yet, \(bytes(look.free)) available") : L("Objects: \(look.things.count), \(bytes(look.free)) available"), 12))
+        let count = look.things.isEmpty && look.whole ? L("Nothing here yet") : L("Objects: \(look.things.count)")
+        body.append(text(count + (look.free.map { ", " + L("\(bytes($0)) available") } ?? ""), 12))
         table.reloadData()
         browser.fill(body)
         let names = Set(select.map(sameName))
@@ -173,6 +176,7 @@ final class FilesPage: NSObject {
             field.font = .systemFont(ofSize: 13)
             field.setAccessibilityLabel(L("Name"))
             let go = button(t == nil ? L("Create") : L("Rename")) { [unowned self] in
+                guard carrier == nil else { return }
                 let name = typed(field.stringValue)
                 if let t, name == t.name { return show(select: [t.name]) }
                 start(t == nil ? .folder(name, folder) : .rename(t!, name, folder), "") { [unowned self] error in
@@ -261,15 +265,9 @@ final class FilesPage: NSObject {
         if title.isEmpty { browser.turn(.work, browser.shown ?? disk) } else if same == nil { showWork(title, c) }
         files.run(errand, c) { [self] error in
             carrier = nil
-            guard browser.filesPage === self else { return done(error) }
-            if let leaving {
-                waiting = []
-                self.leaving = nil
-                return leaving()
-            }
             let rest = waiting
             waiting = []
-            if error == nil, let next = rest.first {
+            if error == nil, leaving == nil, browser.filesPage === self, let next = rest.first {
                 // The page stays as it is until the last of them.
                 more = true
                 done(nil)
@@ -277,14 +275,21 @@ final class FilesPage: NSObject {
                 waiting = Array(rest.dropFirst())
                 return start(next.0, next.1, c, next.2)
             }
+            // Whoever waits for the others is told that they will not come.
             more = true
-            rest.forEach { $0.2(error) }
-            more = false
+            notBegun = rest.count
+            rest.forEach { $0.2(error ?? KeepTrouble.stopped) }
+            more = leaving != nil
             done(error)
+            more = false
+            if let leaving {
+                self.leaving = nil
+                leaving()
+            }
         }
     }
     private var more = false
-    private var leaving: (() -> Void)?, slept = false
+    private var leaving: (() -> Void)?, slept = false, notBegun = 0
 
     /// Stops at once, whatever goes on, and then does this instead of showing the list.
     func stop(_ then: @escaping () -> Void) {
@@ -294,7 +299,6 @@ final class FilesPage: NSObject {
     }
     /// The Mac falls asleep in a moment: what is whole stays, and the disk is closed before that.
     func fallAsleep() {
-        waiting = []
         slept = carrier != nil
         carrier?.stop.ask()
         files.wait()
@@ -387,15 +391,17 @@ final class FilesPage: NSObject {
         guard !more else { return }
         guard error as? CarryTrouble != .gone else { return browser.lostFiles(self, c) }
         func told(_ note: String) { read(.told(title, note, c.left, c.leftCount)) }
-        let done = c.now.all > 0 ? " " + L("Files done: \(c.safe) of \(c.now.all).") : ""
+        let done = (c.now.all > 0 ? " " + L("Files done: \(c.safe) of \(c.now.all).") : "") + (notBegun > 0 ? " " + L("Not begun: \(notBegun).") : "")
+        let hasSlept = slept
+        slept = false
         switch error {
-        case nil: c.leftCount == 0 ? read() : told(L("Files left out: \(c.leftCount).") + done)
-        case KeepTrouble.stopped as KeepTrouble where slept:
-            slept = false
+        case nil: c.leftCount == 0 ? read() : told((c.removes ? L("Not deleted: \(c.leftCount).") : L("Files left out: \(c.leftCount).")) + done)
+        case KeepTrouble.stopped as KeepTrouble where hasSlept:
             told(L("The Mac fell asleep, and the work was stopped so that the disk could be closed. Start it again.") + done)
-        case KeepTrouble.stopped as KeepTrouble: c.safe == 0 && c.leftCount == 0 ? read() : told(L("The work has been stopped.") + done)
-        case CarryTrouble.noRoom(let n) as CarryTrouble: told((n.map { L("Not enough room: free up \(bytes($0)) more and start again.") } ?? L("There is no room left.")) + (c.safe > 0 ? done : ""))
+        case KeepTrouble.stopped as KeepTrouble: c.safe == 0 && c.leftCount == 0 && notBegun == 0 ? read() : told(L("The work has been stopped.") + done)
+        case CarryTrouble.noRoom(let n) as CarryTrouble: told((n.map { L("Not enough room: free up \(bytes($0)) more and start again.") } ?? L("There is no room left.")) + done)
         case CarryTrouble.damaged as CarryTrouble: told(L("The list of files in this folder is damaged, and nothing can be put there.") + done)
+        case CarryTrouble.noPlace as CarryTrouble: told(L("The folder on this Mac is not there any more, or its disk has gone.") + done)
         case CarryTrouble.noPermission as CarryTrouble: told(L("macOS does not let the app write to this folder. Choose another one.") + done)
         default: told(L("The disk has refused it.") + done)
         }

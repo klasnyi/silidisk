@@ -33,8 +33,14 @@ final class Shelf {
                 Darwin.close(fd)
                 throw Trouble.changed
             }
-            place = DiskPlace(try NTFS(fd, part.size, now.sector, writable: true))
-            if place.volume.onlyRead == nil { try place.tidy() }
+            let volume = try NTFS(fd, part.size, now.sector, writable: true)
+            place = DiskPlace(volume)
+            if volume.onlyRead == nil {
+                do { try place.tidy() } catch {
+                    try? volume.close()  // or macOS could not have it
+                    throw error
+                }
+            }
         } catch {
             try? t.diskutil(["mount", part.bsd]) { _ in }
             throw error

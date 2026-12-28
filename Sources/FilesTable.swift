@@ -77,7 +77,9 @@ extension FilesPage: NSTableViewDataSource, NSTableViewDelegate, NSFilePromisePr
         DispatchQueue.main.async { [self] in
             guard browser.filesPage === self else { return done(CocoaError(.userCancelled)) }
             // Why it has not come is said by the page itself.
-            take([thing], url.deletingLastPathComponent().path) { done($0 == nil ? nil : CocoaError(.userCancelled)) }
+            take([thing], url.deletingLastPathComponent().path) { error in
+                done(error == nil && access(url.path, F_OK) == 0 ? nil : CocoaError(.userCancelled))
+            }
         }
     }
 }

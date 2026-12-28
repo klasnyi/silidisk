@@ -35,7 +35,14 @@ func checkFilesPages() {
     let sorted = sampleThings.sorted { shown($0.name).localizedStandardCompare(shown($1.name)) == .orderedAscending }
     let folder = sorted.firstIndex { $0.isFolder }!, locked = sorted.firstIndex { $0.why != nil }!
     var asked: [Errand] = []
-    let s = open(sampleFiles { e, _, done in asked.append(e); done(nil) })
+    let there = FileManager.default.temporaryDirectory.appending(path: "finder-\(UUID())")
+    try! FileManager.default.createDirectory(at: there, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: there) }
+    let s = open(sampleFiles { e, _, done in
+        asked.append(e)
+        if case .take(let t, let to) = e, t[0].name != "lost" { FileManager.default.createFile(atPath: to + "/" + t[0].name, contents: nil) }
+        done(nil)
+    })
     check("nothing is chosen: only what needs no choice", s.may(add) && s.may(new) && !s.may(take) && !s.may(rename) && !s.may(delete))
     s.select(1)
     check("one is chosen", s.may(take) && s.may(rename) && s.may(delete))
@@ -69,8 +76,11 @@ func checkFilesPages() {
     promise.userInfo = Thing(name: "12:30.txt", path: "", id: 5)
     check("Finder is told the name as it shows it", s.page.filePromiseProvider(promise, fileNameForType: "") == "12/30.txt")
     var given: Error?? = nil
-    s.page.filePromiseProvider(promise, writePromiseTo: URL(fileURLWithPath: "/там/12:30 2.txt")) { given = .some($0) }
-    check("the file goes where Finder wants it, under the name it has given", s.until { given != nil } && given! == nil && { if case .take(let t, "/там")? = asked.last { t.map(\.name) == ["12:30 2.txt"] && t[0].id == 5 } else { false } }(), "\(asked.last as Any)")
+    s.page.filePromiseProvider(promise, writePromiseTo: there.appending(path: "12:30 2.txt")) { given = .some($0) }
+    check("the file goes where Finder wants it, under the name it has given", s.until { given != nil } && given! == nil && { if case .take(let t, there.path)? = asked.last { t.map(\.name) == ["12:30 2.txt"] && t[0].id == 5 } else { false } }(), "\(asked.last as Any)")
+    given = nil
+    s.page.filePromiseProvider(promise, writePromiseTo: there.appending(path: "lost")) { given = .some($0) }
+    check("a file that has not come is not promised as done", s.until { given != nil } && given! != nil)
 
     for why in [NTFS.OnlyRead.notClosed, .asleep, .damaged, .smallBlocks] {
         let r = open(sampleFiles(why))
@@ -114,6 +124,51 @@ func checkFilesPages() {
     for n in 0..<3 { three.page.take([sampleThings[n]], "/там") { _ in got += 1 } }
     check("three files Finder has asked for go one after another, as one piece of work", three.until { got == 3 && three.page.carrier == nil } && most == 1 && Set(same).count == 1 && three.texts.contains(L("Files on “\(archive)”")), "\(got) \(most)")
 
+    // One of them fails: whoever waits for the others is told at once.
+    let failing = open(sampleFiles { _, _, done in DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { done(CarryTrouble.noRoom(nil)) } })
+    var answers: [Error?] = []
+    for n in 0..<3 { failing.page.take([sampleThings[n]], "/там") { answers.append($0) } }
+    check("one fails: the others are not begun, and it is said so", failing.until { answers.count == 3 } && answers.allSatisfy { $0 != nil } && failing.until { failing.says(L("Not begun: \(2).")) }, "\(answers) \(failing.texts)")
+
+    // A folder that is read slowly: until it is there, everything is about the one that is seen.
+    var slow = sampleFiles { e, _, done in asked.append(e); DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { done(nil) } }
+    let read = slow.look
+    var wait = 0.0
+    slow.look = { t, done in DispatchQueue.main.asyncAfter(deadline: .now() + wait) { read(t, done) } }
+    let late = open(slow)
+    late.page.go(into: sorted[folder])
+    _ = late.until { late.page.way.count == 2 }
+    late.select(1)
+    late.press(delete)
+    _ = late.until { late.may(L("Delete")) }
+    wait = 0.3
+    late.page.back()
+    late.press(L("Delete"))
+    check("«back» is pressed, and the question answered: the files of the folder that is seen go", { if case .remove(_, let f)? = asked.last { f == sorted[folder] } else { false } }(), "\(asked.last as Any)")
+    late.wait(0.35)
+    check("the list that comes late does not hide the work", late.page.carrier != nil && late.find(L("Stop")) != nil)
+    _ = late.until { late.page.carrier == nil && late.texts.contains(L("Files on “\(archive)”")) }
+    let before = asked.count
+    late.select(1)
+    late.press(rename)
+    late.type("другое имя")
+    let button = late.find(L("Rename"))!
+    button.performClick(nil)
+    button.performClick(nil)
+    _ = late.until(3) { late.page.carrier == nil }
+    late.wait(0.7)
+    check("pressed twice, it is done once", asked.count == before + 1)
+
+    let halfway = open(sampleFiles { _, c, done in DispatchQueue.global().async { c.moved(.init(name: "x", files: 0, all: 9)); while (try? c.stop.check()) != nil { usleep(10_000) }; DispatchQueue.main.async { done(KeepTrouble.stopped) } } })
+    halfway.page.put(["/nowhere"])
+    halfway.wait(0.2)
+    halfway.page.fallAsleep()
+    let slept = L("The Mac fell asleep, and the work was stopped so that the disk could be closed. Start it again.")
+    check("after sleep it is said that the work was stopped", halfway.until { halfway.says(slept) })
+    halfway.browser.wakeUp()
+    halfway.wait(0.3)
+    check("and it is still said when the Mac wakes up", halfway.says(slept), "\(halfway.texts)")
+
     // Leaving.
     var closed = 0
     var idle = sampleFiles()
@@ -143,6 +198,18 @@ func checkFilesPages() {
     check("quit in the middle of the work: it is asked, and the work goes on if the person wants so", w.browser.leave { replied = $0 } == .terminateLater && replied == false && w.page.carrier != nil && closed == 3)
     w.browser.asked = { $0(true) }
     check("or it stops, and the partition goes back", w.browser.leave { replied = $0 } == .terminateLater && w.until { replied == true } && closed == 4 && w.browser.filesPage == nil)
+
+    // The disk goes while the question is there.
+    var dying = sampleFiles { _, _, done in DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { done(CarryTrouble.gone) } }
+    dying.close = { done in done(CarryTrouble.gone, []) }
+    let z = open(dying)
+    z.page.put(["/nowhere"])
+    var later: ((Bool) -> Void)?
+    (replied, z.browser.asked) = (nil, { later = $0 })
+    _ = z.browser.leave { replied = $0 }
+    _ = z.until { z.browser.filesPage == nil }
+    later?(true)
+    check("the disk is gone before the answer: the app quits all the same", replied == true)
 
     // Opening.
     func opening(_ error: Error) -> Stage {

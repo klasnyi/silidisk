@@ -3,7 +3,7 @@ Run: ./build.sh guards [words]: with words, only those whose check has one of th
 import concurrent.futures as cf, glob, os, shutil, subprocess as sp, sys, tempfile, threading
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ENGINE, HEADER = os.environ['SILIDISK_LIBRARY'], os.environ['SILIDISK_HEADER']
-E, B, R, P, C, J, T, D, F, K, A, W, N, V, S, Q, H = (f'Sources/{n}.swift' for n in ('Eraser', 'Browser', 'Reader', 'Pages', 'Changer', 'Job', 'Table', 'Disk', 'Files', 'Keeper', 'Kept', 'KeepPages', 'NTFS', 'Views', 'System', 'Returner', 'Watch'))
+E, B, R, P, C, J, T, D, F, K, A, W, N, V, S, Q, H, Y, Z, O, G = (f'Sources/{n}.swift' for n in ('Eraser', 'Browser', 'Reader', 'Pages', 'Changer', 'Job', 'Table', 'Disk', 'Files', 'Keeper', 'Kept', 'KeepPages', 'NTFS', 'Views', 'System', 'Returner', 'Watch', 'Carrier', 'Shelf', 'OpenFiles', 'FilesPage'))
 CASES = [ # file, what is there, what instead, the check that must notice
     (E, 't.disks().first(where: { $0.id == d.id }) else { throw Trouble.gone }', 't.disks().first(where: { $0.bsd == d.bsd }) else { throw Trouble.gone }', 'connected again, another record in IOKit'),
     (E, '    guard now.serial == d.serial else { throw Trouble.changed }\n', '', 'another serial number'),
@@ -111,6 +111,18 @@ CASES = [ # file, what is there, what instead, the check that must notice
     (B, 'about(new) == about(old) ? problem : nil', 'nil', 'an event of the disk does not take the reason away'),
     (B, 'about(new) == about(old) ? problem : nil', 'problem', 'it is not said of another disk'),
     (A, 'covers($0.start, $0.size) } }', '$0.start == start } }', 'made anew from'),
+    # The page of files
+    (G, 'go.isEnabled = count != nil', 'go.keyEquivalent = "\\r"', 'not deleted by Return'),
+    (G, 'let may = files.onlyRead == nil && look.whole', 'let may = look.whole', 'only for reading, notClosed'),
+    (G, 'let may = files.onlyRead == nil && look.whole', 'let may = files.onlyRead == nil', 'a damaged folder: it is said that not all is shown'),
+    (G, 'guard files.onlyRead == nil, look.whole, !selected.isEmpty, carrier == nil else { return }', 'guard !selected.isEmpty else { return }', 'nor by the keys'),
+    (G, 'if files.onlyRead == nil { table.registerForDraggedTypes([.fileURL]) }', 'table.registerForDraggedTypes([.fileURL])', 'only for reading, asleep'),
+    (G, 'guard carrier == nil else { return waiting.append((errand, title, done)) }', '', 'one after another'),
+    (O, 'guard page.carrier != nil else {\n            close()\n            return .terminateLater\n        }\n', '', 'quit from the list'),
+    (O, 'yes in yes ? close() : reply(false) }', 'yes in close() }', 'and the work goes on if the person wants so'),
+    (O, 'guard let page = filesPage else { return busy ? .terminateCancel : .terminateNow }', 'if true { return busy ? .terminateCancel : .terminateNow }; guard let page = filesPage else { return .terminateNow }', 'quit from the list'),
+    (B, 'filesPage == nil ? showDisk(d) : closeFiles { [unowned self] in showDisk(d) }', 'showDisk(d)', 'another disk is chosen'),
+    (B, 'changes = !d.locked && d.writable && format == .ntfs', 'changes = true', 'only NTFS that can be written to'),
 ]
 KEEP = [  # the same with the files kept; the last word is the part of `images` that must notice, a few at a time: they work with disks
     (H, 'guard keepsNumber else { return }', 'guard keepsNumber, node.isEmpty else { return }', 'the other disk has another number and stays as it was', 'replaced'),
@@ -196,6 +208,31 @@ KEEP = [  # the same with the files kept; the last word is the part of `images` 
     (N, 'try answer { disks_close_ntfs(v, $0, $1) }', '_ = v', 'the disk is marked as closed', 'writing'),
     (N, 'UInt32(sector), writable,', 'UInt32(sector), true,', 'opened for reading it takes nothing', 'writing'),
     (N, 'guard code == 0 else {', 'guard code != EIO else { return }; guard code == 0 else {', 'pull 0: it is told at once', 'pulled'),
+    # The page of files
+    (N, '        if let trouble { throw trouble }\n', '', 'and a list of it is refused', 'writing'),
+    (N, 'if why != 0 { onlyRead =', 'if why > 9 { onlyRead =', 'opened only for reading, and it is told why', 'writing'),
+    (Z, 'if onlyRead == nil { do { try place.rest() }', 'if false { do { try place.rest() }', 'nothing half done is left', 'carrying'),
+    (Z, 'if place.volume.onlyRead == nil { try place.tidy() }', '', 'opened again, nothing half done is left', 'carrying'),
+    (Z, 'let same = now.partitions.first(where: { $0.start == p.start && $0.size == p.size })', 'let same = now.partitions.first', 'another partition is in its place', 'carrying'),
+    (Z, '            guard let still = try? found().1, still.bsd == part.bsd, still.mounts.isEmpty else {\n                Darwin.close(fd)\n                throw Trouble.changed\n            }\n', '', 'another partition is in its place', 'carrying'),
+    (Z, '            try? t.diskutil(["mount", part.bsd]) { _ in }\n            throw error', '            throw error', 'without the password macOS has it back', 'carrying'),
+    (Z, 'let now = try verified(d, t, images)', 'let now = d', 'the work goes on to the end', 'carrying'),
+    (Y, "guard UUID(uuidString: String(mark)) != nil, inside.contains(where: { $0.name == mark && $0.size == 0 && !$0.isFolder }) else { continue }", '', 'a folder of the person with a name like ours stays', 'carrying'),
+    (Y, 'guard inside.allSatisfy({ !$0.isFolder && ($0.name == mark || Int($0.name) != nil) }) else { continue }', '', 'nor one with a file of theirs beside our mark', 'carrying'),
+    (Y, "guard least <= free else { throw CarryTrouble.noRoom(least - free) }", '', 'too large a file is refused before the work', 'carrying'),
+    (Y, 'guard t.size <= free else { throw CarryTrouble.noRoom(t.size - free) }', '', 'a file is not replaced when there is no room for both', 'carrying'),
+    (Y, "there = Dictionary(all.map { (sameName($0.name), $0) }) { a, _ in a }\n        for t in things {", "there = Dictionary(all.map { ($0.name, $0) }) { a, _ in a }\n        for t in things {", 'folders with one name become one', 'carrying'),
+    (Y, 'var mayReplace: Bool { !new.isFolder && !old.isFolder }', 'var mayReplace: Bool { true }', 'folders with one name become one', 'carrying'),
+    (Y, 'if all { always = one }', '', 'asks once', 'carrying'),
+    (Y, 'case .replace: over = old', 'case .replace: break', 'replaced, kept beside and skipped', 'carrying'),
+    (Y, '                        try stop.check()\n                        try give(bytes)', '                        try give(bytes)', 'stopped: what is whole stays', 'carrying'),
+    (Y, 'if t.size > 8 << 20, safe < now.files { try settle(to) }', '', 'how much is done', 'page'),
+    (Y, 'if error is Unread {\n            guard isThere() else', 'if error is Unread {\n            guard false else', 'a file thrown away meanwhile is named', 'carrying'),
+    (Y, 'guard at == file.size else { throw Unread(code: EIO) }', '', 'a file shorter than its folder says', 'carrying'),
+    (Y, 'guard !all.contains(where: { $0.id != own && sameName($0.name) == sameName(name) }) else { throw CarryTrouble.taken }', '', 'a name that is taken, in other letters', 'carrying'),
+    (Y, 'try finish(new, like: like, tags: tags)\n            try volume.move', 'try volume.setDates(new.id, made: like.made, changed: like.changed)\n            try volume.move', 'macOS sees every file, tag and date there', 'carrying'),
+    (Y, 'return try to.finish(new, like: t, tags: from.tags(t))', 'return', 'macOS sees every file, tag and date there', 'carrying'),
+    (G, '        carrier?.stop.ask()\n        files.wait()', '        files.wait()', 'after it: it is said what is done', 'page'),
 ]
 # Without this protection macOS erases whatever is connected in the next five seconds, a real disk as well: never on somebody's Mac.
 if not os.environ.get('CI'): KEEP = [c for c in KEEP if c[4] != 'replaced']; print('The case with another disk connected instead is only for a Mac of GitHub')

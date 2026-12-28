@@ -2,7 +2,7 @@ import AppKit
 
 /// What the page of files asks of the open partition. The answers come back on the main thread. The pictures put invented answers here.
 struct OpenFiles {
-    struct Look: Equatable { var things: [Thing], whole: Bool, free: Int64 }
+    struct Look: Equatable { var things: [Thing], whole: Bool, free: Int64? }
     var onlyRead: NTFS.OnlyRead?
     var look: (Thing, @escaping (Result<Look, Error>) -> Void) -> Void
     var count: ([Thing], @escaping (Int) -> Void) -> Void
@@ -27,7 +27,7 @@ extension OpenFiles {
         }
         onlyRead = shelf.onlyRead
         look = { folder, done in
-            aside({ Result { let (all, whole) = try shelf.place.inside(folder); return Look(things: all, whole: whole, free: try shelf.place.free(folder)) } }, done)
+            aside({ Result { let (all, whole) = try shelf.place.inside(folder); return Look(things: all, whole: whole, free: try? shelf.place.free(folder)) } }, done)
         }
         count = { things, done in aside({ Carrier.countAll(things, shelf.place.volume) }, done) }
         run = { errand, c, done in
@@ -92,7 +92,11 @@ extension Browser {
 
     /// The partition goes back to Finder. `then`: what to do instead of showing the disk.
     func closeFiles(_ then: (() -> Void)? = nil) {
-        guard let page = filesPage, page.carrier == nil else { return }
+        guard let page = filesPage else {
+            then?()
+            return
+        }
+        guard page.carrier == nil else { return }
         let d = page.disk
         turn(.work, shown ?? d)
         message("externaldrive.fill", .controlAccentColor, L("Returning “\(page.partition.name)” to Finder"), nil, [])
@@ -126,7 +130,13 @@ extension Browser {
         a.beginSheetModal(for: window) { answer($0 == .alertFirstButtonReturn) }
     }
     /// After sleep the disk may be another one; if it is not there any more, `update` tells.
-    func wakeUp() { if let page = filesPage, page.carrier == nil, busy == false { page.read() } }
+    func wakeUp() { if let page = filesPage, page.carrier == nil, busy == false { page.readAgain() } }
+    /// Taken out between two pieces of work: nothing is lost.
+    func forgetFiles() {
+        filesPage?.files.close { _, _ in }
+        filesPage = nil
+        start()
+    }
 
     /// The disk has gone or fails in the middle of the work.
     func lostFiles(_ page: FilesPage, _ c: Carrier) {
@@ -135,10 +145,12 @@ extension Browser {
             filesPage = nil
             disks = now
             turn(.result, now.first { $0.id == page.disk.id })
-            let safe = c.now.all > 0 ? L("Files done: \(c.safe) of \(c.now.all).") + " " : ""
+            let words = c.removes
+                ? L("Some of the files you were deleting are gone already, \(c.now.files) of \(c.now.all) at most. The others are not touched.")
+                : (c.now.all > 0 ? L("Files done: \(c.safe) of \(c.now.all).") + " " : "") + L("The files that were there before are not touched.")
             message(
                 "exclamationmark.triangle.fill", .systemOrange, L("The disk has stopped responding"),
-                safe + L("The files that were there before are not touched. Connect the disk again; if macOS or Windows offers to check it, agree."),
+                words + " " + L("Connect the disk again; if macOS or Windows offers to check it, agree."),
                 [primary(button(L("Close")) { [unowned self] in start() })])
         }
     }
@@ -154,7 +166,10 @@ extension Browser {
             case .unseen: L("A part of this folder cannot be read")
             case .special: L("Not a file with content")
             case .name: L("Such a name is not possible there")
-            case .unwritten, .sameName, .tooLarge, .tooDeep, .tooMany, .attributes: L("It could not be written")
+            case .changing: L("It was being changed at that moment")
+            case .sameName: L("This name is taken")
+            case .attributes: L("All of it lies in an addition of macOS that cannot be carried over")
+            case .unwritten, .tooLarge, .tooDeep, .tooMany: L("It could not be written")
             }
         }
         turn(.files, shown)

@@ -326,7 +326,7 @@ private func checkResting(_ folder: String) throws {
 }
 
 /// Finds the block of a folder's list with this name in it and spoils its first letters. Older copies of the block may lie about.
-private func spoilList(_ i: Image, _ name: String) -> Bool {
+func spoilList(_ i: Image, _ name: String) -> Bool {
     let path = "/dev/r" + i.disk.partitions[0].bsd
     chmod(path, 0o600)
     let fd = open(path, O_RDWR)
@@ -426,4 +426,26 @@ private func checkPulled(_ folder: String) throws {
         try v!.close()
     }
     checkByMac(i, w, "after three pulls")
+}
+
+/// Puts another name of the same length in place of this one wherever it lies on the disk; tells how many times.
+func rewrite(_ i: Image, _ name: String, _ new: String) -> Int {
+    func bytes(_ s: String) -> Data { Data(s.utf16.flatMap { [UInt8($0 & 255), UInt8($0 >> 8)] }) }
+    let path = "/dev/r" + i.disk.partitions[0].bsd
+    if !i.disk.partitions[0].mounts.isEmpty { insist("unmount", i.disk.partitions[0].bsd) }
+    chmod(path, 0o600)
+    let fd = open(path, O_RDWR)
+    defer { close(fd) }
+    var b = Data(count: 4096)
+    var count = 0
+    for at in stride(from: off_t(0), to: off_t(i.disk.partitions[0].size), by: 4096) {
+        guard b.withUnsafeMutableBytes({ pread(fd, $0.baseAddress, 4096, at) }) == 4096 else { break }
+        var found = false
+        while let r = b.range(of: bytes(name)) {
+            b.replaceSubrange(r, with: bytes(new))
+            (found, count) = (true, count + 1)
+        }
+        if found { guard b.withUnsafeBytes({ pwrite(fd, $0.baseAddress, 4096, at) }) == 4096 else { return 0 } }
+    }
+    return count
 }

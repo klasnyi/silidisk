@@ -1,0 +1,267 @@
+import Foundation
+
+// The two sides files are carried between: a folder of this Mac and an NTFS partition past macOS.
+
+/// A file or a folder on either side.
+struct Thing: Equatable {
+    var name: String, path: String  // `path` is for the person: from the place where the work has begun
+    var isFolder = false
+    var size: Int64 = 0, made: Int64 = 0, changed: Int64 = 0  // the dates in nanoseconds
+    var at = ""  // where it is on this Mac
+    var id: UInt64 = 0  // and on the disk
+    var why: Obstacle.Why?  // it cannot be carried
+    var isFresh = false  // it has come in this very piece of work
+}
+
+/// One side of the work.
+protocol Place: AnyObject {
+    /// `false`: there may be more in the folder than this.
+    func inside(_ folder: Thing) throws -> ([Thing], Bool)
+    /// A failure to read is always `Unread`.
+    func read(_ file: Thing, _ take: (UnsafeRawBufferPointer) throws -> Void) throws
+    func tags(_ thing: Thing) -> Data?
+    func make(_ name: String, in folder: Thing) throws -> Thing
+    /// `over`: what has this name goes when the new file is in its place.
+    func write(
+        _ like: Thing, _ name: String, in folder: Thing, over: Thing?, tags: Data?, _ fill: ((UnsafeRawBufferPointer) throws -> Void) throws -> Void
+    ) throws -> Thing
+    /// Whatever is done inside a folder changes its date.
+    func finish(_ folder: Thing, like: Thing, tags: Data?) throws
+    func free(_ folder: Thing) throws -> Int64
+    /// Everything so far is on the disk itself.
+    func settle() throws
+}
+
+/// The tags of Finder with their colours.
+private let tagsName = "com.apple.metadata:_kMDItemUserTags"
+/// What macOS leaves beside files: the look of a folder, and attributes where a disk has no other place for them.
+private func isLitter(_ name: String, _ head: () -> [UInt8]?) -> Bool { name == ".DS_Store" || name.hasPrefix("._") && head() == [0, 5, 0x16, 7, 0, 2, 0, 0] }
+
+final class MacPlace: Place {
+    static func thing(_ at: String, _ path: String) -> Thing {
+        var t = Thing(name: (at as NSString).lastPathComponent, path: path, at: at)
+        var s = stat()
+        guard lstat(at, &s) == 0 else {
+            t.why = .unreadable
+            return t
+        }
+        (t.made, t.changed) = (nanoseconds(s.st_birthtimespec), nanoseconds(s.st_mtimespec))
+        switch s.st_mode & S_IFMT {
+        case S_IFDIR: t.isFolder = true
+        case S_IFREG:
+            t.size = Int64(s.st_size)
+            // An old font: all of it lies in the resource fork, and an empty file would come out.
+            if s.st_size == 0, getxattr(at, XATTR_RESOURCEFORK_NAME, nil, 0, 0, XATTR_NOFOLLOW) > 0 { t.why = .attributes }
+        case S_IFLNK: t.why = .link
+        default: t.why = .special
+        }
+        return t
+    }
+
+    /// What the person has chosen in Finder.
+    static func things(_ paths: [String]) -> [Thing] {
+        paths.filter { at in
+            !isLitter((at as NSString).lastPathComponent) { try? FileHandle(forReadingFrom: URL(fileURLWithPath: at)).read(upToCount: 8).map { [UInt8]($0) } }
+        }.map { thing($0, ($0 as NSString).lastPathComponent) }
+    }
+
+    func inside(_ folder: Thing) throws -> ([Thing], Bool) {
+        // Another disk is dragged as a whole: its trash is not for this one.
+        let isDisk = isConnected(folder.at)
+        let all = try Self.things(names(in: folder.at).filter { !isDisk || !isService($0) }.sorted().map { folder.at + "/" + $0 })
+        return (all.map { Self.thing($0.at, folder.path + "/" + $0.name) }, true)
+    }
+    func read(_ file: Thing, _ take: (UnsafeRawBufferPointer) throws -> Void) throws {
+        let (size, _) = try content(of: file.at, take)
+        // Somebody has written to it meanwhile, or it is still being downloaded: this is neither the old file nor the new one.
+        let now = Self.thing(file.at, "")
+        guard size == file.size, now.size == size, now.changed == file.changed else { throw Unread(code: ESTALE) }
+    }
+    func tags(_ thing: Thing) -> Data? {
+        var b = Data(count: 1 << 16)
+        let n = b.withUnsafeMutableBytes { getxattr(thing.at, tagsName, $0.baseAddress, $0.count, 0, XATTR_NOFOLLOW) }
+        return n > 0 ? b.prefix(n) : nil
+    }
+    func make(_ name: String, in folder: Thing) throws -> Thing {
+        guard mkdir(folder.at + "/" + name, 0o755) == 0 else { throw posix() }
+        return Thing(name: name, path: folder.path + "/" + name, isFolder: true, at: folder.at + "/" + name)
+    }
+    func write(
+        _ like: Thing, _ name: String, in folder: Thing, over: Thing?, tags: Data?, _ fill: ((UnsafeRawBufferPointer) throws -> Void) throws -> Void
+    ) throws -> Thing {
+        last = folder.at
+        let part = folder.at + "/.silidisk-" + UUID().uuidString
+        let fd = open(part, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0o644)
+        guard fd >= 0 else { throw posix() }
+        var new = like
+        (new.name, new.path, new.at) = (name, folder.path + "/" + name, folder.at + "/" + name)
+        do {
+            do {
+                try fill { bytes in
+                    var sent = 0
+                    while sent < bytes.count {
+                        let n = Darwin.write(fd, bytes.baseAddress! + sent, bytes.count - sent)
+                        if n < 0 && errno == EINTR { continue }
+                        guard n > 0 else { throw posix() }
+                        sent += n
+                    }
+                }
+                // The old file goes only when the new one is not in memory any more.
+                if over != nil, fsync(fd) != 0 { throw posix() }
+            } catch {
+                close(fd)
+                throw error
+            }
+            guard close(fd) == 0 else { throw posix() }
+            new.at = part
+            try finish(new, like: like, tags: tags)
+            new.at = folder.at + "/" + name
+            var old = stat()
+            let known = over.map { lstat($0.at, &old) == 0 } ?? false
+            // Some disks do not know the way that never takes the place of another file.
+            guard
+                over == nil && renamex_np(part, new.at, UInt32(RENAME_EXCL)) == 0
+                    || (over != nil || errno == ENOTSUP && access(new.at, F_OK) != 0) && rename(part, new.at) == 0
+            else { throw posix() }
+            // Where large letters are not small ones, the old name is another file, and it is still there.
+            var now = stat()
+            if known, let over, over.name != name, pathconf(folder.at, _PC_CASE_SENSITIVE) == 1, lstat(over.at, &now) == 0, now.st_ino == old.st_ino { unlink(over.at) }
+        } catch {
+            unlink(part)
+            throw error
+        }
+        return new
+    }
+    func finish(_ folder: Thing, like: Thing, tags: Data?) throws {
+        if let tags { _ = tags.withUnsafeBytes { setxattr(folder.at, tagsName, $0.baseAddress, $0.count, 0, XATTR_NOFOLLOW) } }
+        setDates(Item(kind: like.isFolder ? .folder : .file, path: "", changed: like.changed, made: like.made), on: folder.at)
+    }
+    func free(_ folder: Thing) throws -> Int64 {
+        var fs = statfs()
+        guard statfs(folder.at, &fs) == 0 else { throw posix() }
+        return Int64(fs.f_bavail) * Int64(fs.f_bsize)
+    }
+    func settle() throws {
+        guard let last else { return }
+        // Not every disk can be asked; a folder that has gone is another matter.
+        do { try Silidisk.settle(last) } catch { if access(last, F_OK) != 0 { throw error } }
+    }
+    private var last: String?
+}
+
+final class DiskPlace: Place {
+    let volume: NTFS
+    /// Files that are not whole yet. After the disk was pulled out in the middle they are found here, and nowhere else.
+    private var store: (id: UInt64, name: String)?
+    private var count = 0
+    private static let storeName = ".silidisk-files-"
+    static let root = Thing(name: "", path: "", isFolder: true, id: NTFS.root)
+
+    init(_ volume: NTFS) { self.volume = volume }
+
+    func inside(_ folder: Thing) throws -> ([Thing], Bool) {
+        let (all, trouble) = volume.look(folder.id)
+        if all.isEmpty, let trouble, (trouble as? NTFS.Refused)?.code != EIO { throw trouble }
+        let isRoot = folder.id == NTFS.root
+        let things = all.filter { i in
+            !(isRoot && (isService(i.name) || i.name.hasPrefix(Self.storeName))) && !isLitter(i.name) { head(i) }
+        }.map { i in
+            Thing(
+                name: i.name, path: folder.path.isEmpty ? i.name : folder.path + "/" + i.name, isFolder: i.isFolder, size: i.size, made: i.made,
+                changed: i.changed, id: i.id,
+                // Such a name leads out of the folder it would be put into. Windows makes no such names.
+                why: i.name.contains("/") || i.name == ".." ? .name : i.kind & 4 != 0 ? .encrypted : i.kind & 2 != 0 ? (i.size > 0 ? .packed : .link) : nil)
+        }
+        return (things, trouble == nil)
+    }
+    private func head(_ i: NTFS.Item) -> [UInt8]? {
+        var b = [UInt8](repeating: 0, count: 8)
+        return (try? b.withUnsafeMutableBytes { try volume.read(i.id, at: 0, into: $0) }) == 8 ? b : nil
+    }
+    func read(_ file: Thing, _ take: (UnsafeRawBufferPointer) throws -> Void) throws {
+        let room = UnsafeMutableRawBufferPointer.allocate(byteCount: 1 << 20, alignment: 16384)
+        defer { room.deallocate() }
+        var at: Int64 = 0
+        while true {
+            let n: Int
+            do { n = try volume.read(file.id, at: at, into: room) } catch let e as NTFS.Refused { throw Unread(code: e.code) }
+            if n == 0 { break }
+            try take(UnsafeRawBufferPointer(rebasing: room[..<n]))
+            at += Int64(n)
+        }
+        guard at == file.size else { throw Unread(code: EIO) }
+    }
+    func tags(_ thing: Thing) -> Data? { try? volume.attribute(tagsName, of: thing.id) }
+    func make(_ name: String, in folder: Thing) throws -> Thing {
+        let id = try volume.create(name, in: folder.id, isFolder: true)
+        return Thing(name: name.precomposedStringWithCanonicalMapping, path: folder.path + "/" + name, isFolder: true, id: id)
+    }
+    func write(
+        _ like: Thing, _ name: String, in folder: Thing, over: Thing?, tags: Data?, _ fill: ((UnsafeRawBufferPointer) throws -> Void) throws -> Void
+    ) throws -> Thing {
+        let store = try aside()
+        count += 1
+        let part = String(count)
+        var new = like
+        (new.name, new.path, new.at) = (name.precomposedStringWithCanonicalMapping, folder.path + "/" + name, "")
+        new.id = try volume.create(part, in: store)
+        do {
+            var at: Int64 = 0
+            try fill { bytes in
+                try volume.write(new.id, at: at, bytes)
+                at += Int64(bytes.count)
+            }
+            new.size = at
+            try finish(new, like: like, tags: tags)
+            try volume.move(part, in: store, to: folder.id, as: new.name, replacing: over != nil)
+        } catch {
+            try? volume.remove(part, in: store)
+            throw error
+        }
+        // Another system may have left the same name in another form of «й»: for the engine it was a different file, and it is still there.
+        if let over, over.name.unicodeScalars.map(\.value) != new.name.unicodeScalars.map(\.value), try volume.list(folder.id).contains(where: { $0.id == over.id }) {
+            try volume.remove(over.name, in: folder.id)
+        }
+        return new
+    }
+    func finish(_ folder: Thing, like: Thing, tags: Data?) throws {
+        if let tags { try volume.setAttribute(tagsName, of: folder.id, tags) }
+        try volume.setDates(folder.id, made: like.made, changed: like.changed)
+    }
+    func free(_: Thing) throws -> Int64 { try volume.free() }
+    func settle() throws { try volume.sync() }
+
+    /// The folder for what is not whole, with a mark in it by which it is known to be ours.
+    private func aside() throws -> UInt64 {
+        if let store { return store.id }
+        let mark = UUID().uuidString
+        let id = try volume.create(Self.storeName + mark, in: NTFS.root, isFolder: true)
+        store = (id, Self.storeName + mark)
+        _ = try volume.create(mark, in: id)
+        return id
+    }
+    /// After every piece of work: nothing of ours is left, and the disk may be taken out.
+    func rest() throws {
+        if let store { try clear(store.id, store.name) }
+        store = nil
+        try volume.rest()
+    }
+    /// Files a disk that was pulled out has kept half way. A folder of the person may have a name like ours: only the mark tells.
+    func tidy() throws {
+        // A damaged list is no reason to keep the person from the files.
+        for i in volume.look(NTFS.root).0 where i.isFolder && i.name.hasPrefix(Self.storeName) {
+            let mark = i.name.dropFirst(Self.storeName.count)
+            guard let inside = try? volume.list(i.id) else { continue }
+            guard UUID(uuidString: String(mark)) != nil, inside.contains(where: { $0.name == mark && $0.size == 0 && !$0.isFolder }) else { continue }
+            guard inside.allSatisfy({ !$0.isFolder && ($0.name == mark || Int($0.name) != nil) }) else { continue }
+            try? clear(i.id, i.name)
+        }
+        try volume.rest()
+    }
+    /// The mark goes last: until then the folder is known to be ours.
+    private func clear(_ id: UInt64, _ name: String) throws {
+        let mark = name.dropFirst(Self.storeName.count)
+        for i in try volume.list(id).sorted(by: { a, _ in a.name != mark }) { try volume.remove(i.name, in: id) }
+        try volume.remove(name, in: NTFS.root)
+    }
+}

@@ -137,11 +137,7 @@ final class Browser: NSSplitViewController {
             }
             return showKept(kept, about(new) == about(old) ? problem : nil)
         case .files:
-            guard let now else {  // taken out between two pieces of work: nothing is lost
-                filesPage?.files.close { _, _ in }
-                filesPage = nil
-                return start()
-            }
+            guard let now else { return forgetFiles() }
             shown = now
         case .work: break
         }

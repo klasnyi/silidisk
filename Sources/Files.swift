@@ -13,7 +13,7 @@ struct Item: Equatable {
 
 /// Why a file cannot be carried over.
 struct Obstacle: Equatable {
-    enum Why { case packed, link, encrypted, unreadable, unwritten, unseen, special, sameName, tooLarge, tooDeep, tooMany, attributes, name }
+    enum Why { case packed, link, encrypted, unreadable, unwritten, changing, unseen, special, sameName, tooLarge, tooDeep, tooMany, attributes, name }
     var path: String, why: Why
 }
 
@@ -30,6 +30,17 @@ private let block = 1 << 20
 
 /// Two names that become one: no format we write tells large letters from small ones or «й» from «и» with a mark.
 func sameName(_ n: String) -> String { n.precomposedStringWithCanonicalMapping.uppercased().lowercased() }
+
+/// The same name for the disk itself, as far as it can be told without it: the form of «й» and the size of letters, but «ß» is not «ss».
+/// Where this says too little, the disk refuses the second name, and nothing is lost.
+func alike(_ n: String) -> String {
+    var all = String.UnicodeScalarView()
+    for c in n.precomposedStringWithCanonicalMapping.unicodeScalars {
+        let small = c.properties.lowercaseMapping.unicodeScalars
+        all.append(small.count == 1 ? small.first! : c)
+    }
+    return String(all)
+}
 
 private func failed(_ code: Int32 = errno) -> POSIXError { POSIXError(POSIXErrorCode(rawValue: code) ?? .EIO) }
 /// A file could not be read, as against a failure to write.
