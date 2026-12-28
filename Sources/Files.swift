@@ -316,6 +316,8 @@ func target(of link: String) throws -> String {
 
 func setAttributes(_ all: [(String, Data)], on path: String) throws {
     for (name, value) in all {
+        // This one is written over what is there, and the end of a longer one would stay (seen 28.12.2026).
+        if name == XATTR_RESOURCEFORK_NAME { removexattr(path, name, XATTR_NOFOLLOW) }
         let done = value.withUnsafeBytes { setxattr(path, name, $0.baseAddress, value.count, 0, XATTR_NOFOLLOW) }
         guard done == 0 else { throw failed() }
     }

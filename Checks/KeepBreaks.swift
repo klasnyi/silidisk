@@ -261,10 +261,11 @@ func checkReturns(_ folder: String, _ desk: Desk) {
         return n < 0 ? nil : b.prefix(n)
     }
     let right = fork()
-    for n in [forked, bad] { setxattr(rootOf(i) + "/" + n, XATTR_RESOURCEFORK_NAME, "damaged", 7, 0, XATTR_NOFOLLOW) }
-    removexattr(rootOf(i) + "/" + bad, XATTR_RESOURCEFORK_NAME, XATTR_NOFOLLOW)
+    // Longer than it was, too.
+    let garbage = Data(repeating: 0x5A, count: 310_000)
+    let isDamaged = garbage.withUnsafeBytes { setxattr(rootOf(i) + "/" + forked, XATTR_RESOURCEFORK_NAME, $0.baseAddress, $0.count, 0, XATTR_NOFOLLOW) } == 0 && fork() != right
     let since = desk.back(i)
-    check("a damaged fork is written anew", right?.isEmpty == false && fork() == right, "\(String(describing: right?.count)) \(String(describing: fork()?.count))")
+    check("a damaged fork is written anew", isDamaged && right?.isEmpty == false && fork() == right && getxattr(rootOf(i) + "/" + forked, XATTR_RESOURCEFORK_NAME, nil, 0, 0, XATTR_NOFOLLOW) == 300_000, "\(String(describing: right?.count)) \(String(describing: fork()?.count))")
     let tags = [bad, "Папка"].map { getxattr(rootOf(i) + "/" + $0, label, nil, 0, 0, XATTR_NOFOLLOW) }
     check("tags somebody has put there since stay, on a folder too, and all files are back", since == nil && tags == [4, 4] && desk.isEmpty, "\(String(describing: since)) \(tags)")
     // Without them the disk has to be what it was for all that follows, dates too.

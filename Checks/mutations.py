@@ -272,6 +272,7 @@ KEEP = [  # the same with the files kept; the last word is the part of `images` 
     (S, 'if code == EPERM, let refused { throw refused }', '', 'nor another name, and it is said why', 'ntfs'),
     (Q, 'over || isBare else', 'over else', 'a name with nothing in it', 'returns'),
     (Q, 'if !theirs.isEmpty {', 'if false {', 'tags somebody has put there since', 'returns'),
+    (F, 'if name == XATTR_RESOURCEFORK_NAME { removexattr(path, name, XATTR_NOFOLLOW) }', '', 'a damaged fork is written anew', 'returns'),
     (Q, '|| byHand.contains(a.0) && !mine', '|| !mine', 'a damaged fork is written anew', 'returns'),
     (Q, ', (try? Silidisk.attributes(of: to + i.path))?.isEmpty == true {', ' {', 'tags somebody has put there since', 'returns'),
     (O, 'queue.sync { try? shelf.place.volume.forget() }', 'queue.sync {}', 'after sleep the disk is read anew', 'carrying'),
