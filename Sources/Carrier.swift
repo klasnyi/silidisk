@@ -1,4 +1,5 @@
 import Foundation
+import UniformTypeIdentifiers
 
 // Files carried between this Mac and an NTFS partition, past macOS, which only reads such disks. The same rules in both directions:
 // folders with one name become one, about every file with a name that is taken the person is asked, and a file gets its name when it is whole.
@@ -18,7 +19,7 @@ enum CarryTrouble: Error, Equatable {
 final class Carrier {
     struct Progress: Equatable { var name = "", files = 0, all = 0, bytes: Int64 = 0, allBytes: Int64 = 0 }
     enum Answer { case replace, skip, both }
-    /// The name is taken. A folder and a file cannot take each other's place.
+    /// The name is taken. A folder and a file cannot take each other's place, nor can packages.
     struct Question: Equatable {
         var new: Thing, old: Thing
         var mayReplace: Bool { !new.isFolder && !old.isFolder }
@@ -39,6 +40,13 @@ final class Carrier {
     private func key(_ t: Thing) -> String { t.at.isEmpty ? "\(t.id)" : t.at }
     private var settled = Date()
     private(set) var removes = false
+    /// Of the files that were there so many at most have gone because of new ones.
+    private(set) var replaced = 0
+
+    /// Such a folder is one file for the person: made one with another of its name it is neither the old nor the new.
+    private static func isPackage(_ t: Thing) -> Bool {
+        t.isFolder && UTType(filenameExtension: (t.name as NSString).pathExtension, conformingTo: .package)?.isDynamic == false
+    }
 
     private func note(_ path: String, _ why: Obstacle.Why) {
         leftCount += 1
@@ -50,7 +58,7 @@ final class Carrier {
     func carry(_ things: [Thing], from: Place, to: Place, _ folder: Thing) throws {
         var least: Int64 = 0
         try count(things, from, to, folder, &least)
-        let free = try to.free(folder)
+        let free = try to.free(folder, for: least)
         guard least <= free else { throw CarryTrouble.noRoom(least - free) }
         settled = Date()
         do { try copy(things, from, to, folder) } catch {
@@ -74,6 +82,11 @@ final class Carrier {
             try stop.check()
             let old = there[alike(t.name)]
             if t.isFolder {
+                var none: Int64 = 0  // all of it may be skipped
+                if old != nil, Self.isPackage(t) {
+                    try count((try? from.inside(t).0) ?? [], from, to, nil, &none)
+                    continue
+                }
                 // What cannot be read is told of when it comes to copying.
                 try autoreleasepool { try count((try? from.inside(t).0) ?? [], from, to, old?.isFolder == true && old?.why == nil ? old : nil, &least) }
             } else {
@@ -82,6 +95,11 @@ final class Carrier {
                 if old == nil { least += (t.size + 4095) / 4096 * 4096 + 1024 }
             }
         }
+    }
+
+    private func size(of t: Thing, _ from: Place) -> (Int, Int64) {
+        guard t.isFolder else { return (1, t.size) }
+        return ((try? from.inside(t).0) ?? []).filter { $0.why == nil }.map { size(of: $0, from) }.reduce((0, 0)) { ($0.0 + $1.0, $0.1 + $1.1) }
     }
 
     private func copy(_ things: [Thing], _ from: Place, _ to: Place, _ folder: Thing) throws {
@@ -101,7 +119,7 @@ final class Carrier {
         // Where large letters are not small ones both may be there: the very same name first.
         let same = there[alike(name)] ?? []
         if let old = same.first(where: { $0.name == name }) ?? same.first {
-            if t.isFolder, old.isFolder {
+            if t.isFolder, old.isFolder, !Self.isPackage(t) {
                 // Behind a link lies another place.
                 if let why = old.why { return note(t.path, why) }
                 return try fill(old, t, from, to)
@@ -116,12 +134,13 @@ final class Carrier {
             }
             switch answer! {
             case .skip:
-                (now.all, now.allBytes) = (now.all - (t.isFolder ? 0 : 1), now.allBytes - t.size)
+                let (files, bytes) = size(of: t, from)
+                (now.all, now.allBytes) = (now.all - files, now.allBytes - bytes)
                 skipped += 1
                 return
             case .both:
                 if fresh == nil { fresh = [] }  // the name made up here may be that of a file still to come
-                name = Self.another(name, t.isFolder) { there[alike($0)] != nil }
+                name = Self.another(name, t.isFolder && !Self.isPackage(t)) { there[alike($0)] != nil }
             case .replace: over = old
             }
         }
@@ -134,11 +153,12 @@ final class Carrier {
                 try fill(new, t, from, to)
                 return try to.finish(new, like: t, tags: from.tags(t))
             }
-            let free = try to.free(folder)
+            let free = try to.free(folder, for: t.size)
             guard t.size <= free else { throw CarryTrouble.noRoom(t.size - free) }
             // While a long one goes, those before it must not wait for it in memory.
             if t.size > 8 << 20, safe < now.files { try settle(to) }
             let before = now.bytes
+            if over != nil { replaced += 1 }
             do {
                 let new = try to.write(t, name, in: folder, over: over, tags: from.tags(t)) { give in
                     try from.read(t) { bytes in

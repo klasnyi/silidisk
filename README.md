@@ -1,9 +1,9 @@
 # Silidisk
 
 All your flash drives and external disks in one window, on a Mac with Apple Silicon: what is on them, which app keeps them busy, partitions, files on NTFS, which macOS itself only reads, and formatting for Windows, a Mac or a TV.
-Free and open source under the [MIT license](LICENSE), a 3 MB download.
+Free and open source under the [MIT license](LICENSE), under 4 MB to download.
 
-![Silidisk: a disk with two partitions and free space, and the page before a disk gets another format with its files kept](docs/silidisk.jpg)
+![Silidisk: a disk with two partitions and free space, and the page with files of its NTFS partition](docs/silidisk.jpg)
 
 ## What it does
 
@@ -46,10 +46,11 @@ When a whole disk gets another format, a hidden partition of it is gone, and if 
 
 “Change Files…” at a partition with NTFS opens its files. macOS asks for the password of an administrator, and until you click “Done” Finder does not show this partition; the others stay.
 
-- Folders with the same name become one. About every file with a name that is taken you are asked: replace, skip or keep both.
+- Folders with the same name become one. About every file with a name that is taken you are asked: replace, skip or keep both. A package, like an app or a photo library, is one file for this: it is skipped or kept beside.
 - A file gets its name on the disk when it is whole. Until then it lies in a folder of the app, `.silidisk-files-…`, and if the disk is pulled out in the middle, the app clears it the next time. An old file goes only when the new one is in its place, so replacing needs room for both.
-- After every piece of work the disk is marked as closed. Pulled out while nothing is copied, it needs no check in Windows.
-- Dates and the tags of Finder go with the files. Links and other additions of macOS do not; what has not been copied is named, with the reason.
+- After every piece of work the disk is marked as closed. Pulled out while nothing is copied, it needs no check in Windows. After sleep the disk is read anew: it may have been in another computer.
+- Dates and the tags of Finder go with the files. Other additions of macOS and rights do not. Links, files that Windows has packed or encrypted and files that are only in a cloud are not copied; each of them is named, with the reason.
+- If you drag files from another NTFS disk that is open in Finder, macOS reads them, and links there look like empty files.
 - There is no trash there: what is deleted is gone.
 - A disk Windows has not closed, or sleeps on, or one that is damaged, is opened only for reading, and the page says what to do.
 
@@ -93,7 +94,7 @@ It downloads the NTFS engine, builds it and puts the app into `build/Silidisk.ap
 | `Sources/Eraser.swift` | erasing a whole disk, the conditions for touching any disk, NTFS |
 | `Sources/Job.swift`, `Changer.swift` | what the person asks for, how the disk will look afterwards, and how it is done with one partition |
 | `Sources/Keeper.swift`, `Returner.swift`, `Files.swift`, `Kept.swift` | another format with the files kept: the order of the work, one file with everything that belongs to it, the copy on this Mac |
-| `Sources/Carrier.swift`, `Shelf.swift`, `NTFS.swift` | files on NTFS: how they go there and back, the partition taken from macOS and given back, the calls of the engine |
+| `Sources/Carrier.swift`, `Places.swift`, `Shelf.swift`, `NTFS.swift` | files on NTFS: how they go there and back, the two sides, the partition taken from macOS and given back, the calls of the engine |
 | `Sources/Table.swift` | a new line in the old partition table, MBR, which macOS cannot add |
 | `Sources/Reader.swift` | the disks as they are at this moment, and the events of the system |
 | `Sources/System.swift` | `diskutil`, ejecting, the password window, who keeps a disk busy |
@@ -106,7 +107,7 @@ It downloads the NTFS engine, builds it and puts the app into `build/Silidisk.ap
 Partitions are checked the same way, and Windows opens the disks they are on: formats, files, `chkdsk`.
 Keeping the files is checked on disks made by macOS and by Windows: the app is killed at every step, the disk is pulled out, formatting fails, bytes of the copy are changed, and all files have to be there in the end or be named.
 Files on NTFS go there and back, names are taken, the room ends, the disk is pulled out in the middle of a file; macOS compares every file, and Windows checks the disk with `chkdsk`.
-`./build.sh guards` takes 248 protections out of a copy of the code, one at a time, and makes sure the checks notice each. One of them is left out on your own Mac: without it macOS would erase whatever disk is connected in those seconds. On GitHub all of them run.
+`./build.sh guards` takes 269 protections out of a copy of the code, one at a time, and makes sure the checks notice each. One of them is left out on your own Mac: without it macOS would erase whatever disk is connected in those seconds. On GitHub all of them run.
 
 ## Thanks
 

@@ -2,25 +2,25 @@ import Foundation
 
 /// Files carried between this Mac and NTFS as the page does it, without the window. The judge is the driver of macOS.
 func checkCarrying(_ folder: String) {
-    do { try checkBothWays(folder); try checkTaken(folder); try checkTroubles(folder); try checkOpening(folder); try checkRemoving(folder); try checkAfterReview(folder) } catch { check("the work goes on to the end", false, "\(error)") }
+    do { try checkBothWays(folder); try checkTaken(folder); try checkTroubles(folder); try checkOpening(folder); try checkRemoving(folder); try checkAfterReview(folder); try checkSecondLook(folder) } catch { check("the work goes on to the end", false, "\(error)") }
 }
 
-private func shelf(_ i: Image) throws -> Shelf {
+func shelf(_ i: Image) throws -> Shelf {
     for bsd in i.disk.partitions.map(\.bsd) { chmod("/dev/r" + bsd, 0o600) }
     return try Shelf(i.disk, i.disk.partitions[0], ownTools, images: true)
 }
-private func ntfs(_ folder: String, _ size: String) throws -> Image {
+func ntfs(_ folder: String, _ size: String) throws -> Image {
     let i = Image(folder, size)
     try performInChecks(.erase(.windows, "ПОЛКА"), i.disk, tools: ownTools, images: true)
     return i
 }
 private func hidden(_ root: String) -> [String] { everyName(root).filter { $0.contains("/.silidisk") } }
 /// What the driver of macOS sees on the disk; `folder` is that of the image.
-private func byMac(_ i: Image, _ inner: String = "") -> [String: String] {
+func byMac(_ i: Image, _ inner: String = "") -> [String: String] {
     if rootOf(i) == "/nowhere" { insist("mount", i.disk.partitions[0].bsd) }
     return told(rootOf(i) + inner)
 }
-private func put(_ s: Shelf, _ paths: [String], _ into: Thing = DiskPlace.root, _ set: (Carrier) -> Void = { _ in }) -> (Carrier, Error?) {
+func put(_ s: Shelf, _ paths: [String], _ into: Thing = DiskPlace.root, _ set: (Carrier) -> Void = { _ in }) -> (Carrier, Error?) {
     let c = Carrier()
     c.isThere = s.isThere
     set(c)
@@ -28,7 +28,7 @@ private func put(_ s: Shelf, _ paths: [String], _ into: Thing = DiskPlace.root, 
     do { try s.work { _ in try c.carry(MacPlace.things(paths), from: MacPlace(), to: s.place, into) } } catch let e { error = e }
     return (c, error)
 }
-private func take(_ s: Shelf, _ names: [String], _ to: String, _ set: (Carrier) -> Void = { _ in }) -> (Carrier, Error?) {
+func take(_ s: Shelf, _ names: [String], _ to: String, _ set: (Carrier) -> Void = { _ in }) -> (Carrier, Error?) {
     let c = Carrier()
     c.isThere = s.isThere
     set(c)
@@ -41,7 +41,7 @@ private func take(_ s: Shelf, _ names: [String], _ to: String, _ set: (Carrier) 
     } catch let e { error = e }
     return (c, error)
 }
-private func find(_ s: Shelf, _ path: String...) throws -> Thing {
+func find(_ s: Shelf, _ path: String...) throws -> Thing {
     try path.reduce(DiskPlace.root) { at, name in
         guard let t = try s.place.inside(at).0.first(where: { $0.name == name }) else { throw CarryTrouble.damaged("no \(name)") }
         return t

@@ -26,7 +26,8 @@ protocol Place: AnyObject {
     ) throws -> Thing
     /// Whatever is done inside a folder changes its date.
     func finish(_ folder: Thing, like: Thing, tags: Data?) throws
-    func free(_ folder: Thing) throws -> Int64
+    /// Not less than there is, if so much is needed.
+    func free(_ folder: Thing, for need: Int64) throws -> Int64
     /// Everything so far is on the disk itself.
     func settle() throws
 }
@@ -49,14 +50,24 @@ final class MacPlace: Place {
         (t.made, t.changed) = (nanoseconds(s.st_birthtimespec), nanoseconds(s.st_mtimespec))
         switch s.st_mode & S_IFMT {
         case S_IFDIR: t.isFolder = true
-        case S_IFREG:
-            t.size = Int64(s.st_size)
-            // An old font: all of it lies in the resource fork, and an empty file would come out.
-            if s.st_size == 0, getxattr(at, XATTR_RESOURCEFORK_NAME, nil, 0, 0, XATTR_NOFOLLOW) > 0 { t.why = .attributes }
+        case S_IFREG: (t.size, t.why) = (Int64(s.st_size), trouble(s, at))
         case S_IFLNK: t.why = .link
         default: t.why = .special
         }
         return t
+    }
+
+    /// Something else than the content would come out, and macOS says nothing.
+    static func trouble(_ s: stat, _ at: String) -> Obstacle.Why? {
+        // To read it is to wait until all of it has come, and neither «Stop» nor sleep would be heard.
+        if s.st_flags & UInt32(SF_DATALESS) != 0 { return .cloud }
+        // An old font: all of it lies in the resource fork, and an empty file would come out.
+        if s.st_size == 0 { return getxattr(at, XATTR_RESOURCEFORK_NAME, nil, 0, 0, XATTR_NOFOLLOW) > 0 ? .attributes : nil }
+        // On another NTFS disk what Windows has packed or keeps in the cloud takes no place and comes out as zeros. So does a small file
+        // that lies in its record, but that one comes out right.
+        guard s.st_blocks == 0, s.st_size > 4096 || getxattr(at, "WofCompressedData", nil, 0, 0, XATTR_NOFOLLOW) > 0 else { return nil }
+        var fs = statfs()
+        return statfs(at, &fs) == 0 && withUnsafeBytes(of: fs.f_fstypename) { $0.starts(with: Array("ntfs".utf8)) } ? .packed : nil
     }
 
     /// What the person has chosen in Finder.
@@ -69,7 +80,13 @@ final class MacPlace: Place {
     func inside(_ folder: Thing) throws -> ([Thing], Bool) {
         // Another disk is dragged as a whole: its trash is not for this one.
         let isDisk = isConnected(folder.at)
-        let all = try Self.things(names(in: folder.at).filter { !isDisk || !isService($0) }.sorted().map { folder.at + "/" + $0 })
+        var inside = try names(in: folder.at)
+        // A disk was pulled out in the middle of a file, or the app was killed.
+        for n in inside where n.hasPrefix(Self.partName) && UUID(uuidString: String(n.dropFirst(Self.partName.count))) != nil {
+            unlink(folder.at + "/" + n)
+            inside.removeAll { $0 == n }
+        }
+        let all = Self.things(inside.filter { !isDisk || !isService($0) }.sorted().map { folder.at + "/" + $0 })
         return (all.map { Self.thing($0.at, folder.path + "/" + $0.name) }, true)
     }
     func read(_ file: Thing, _ take: (UnsafeRawBufferPointer) throws -> Void) throws {
@@ -91,8 +108,9 @@ final class MacPlace: Place {
         _ like: Thing, _ name: String, in folder: Thing, over: Thing?, tags: Data?, _ fill: ((UnsafeRawBufferPointer) throws -> Void) throws -> Void
     ) throws -> Thing {
         last = folder.at
-        let part = folder.at + "/.silidisk-" + UUID().uuidString
-        let fd = open(part, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0o644)
+        let part = folder.at + "/" + Self.partName + UUID().uuidString
+        // NTFS does not say which of them are programs; macOS itself gives this right to all files on it.
+        let fd = open(part, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0o755)
         // The whole folder is locked, not one file in it.
         guard fd >= 0 else { throw errno == EPERM ? POSIXError(.EACCES) : posix() }
         var new = like
@@ -138,10 +156,14 @@ final class MacPlace: Place {
         if let tags { _ = tags.withUnsafeBytes { setxattr(folder.at, tagsName, $0.baseAddress, $0.count, 0, XATTR_NOFOLLOW) } }
         setDates(Item(kind: like.isFolder ? .folder : .file, path: "", changed: like.changed, made: like.made), on: folder.at)
     }
-    func free(_ folder: Thing) throws -> Int64 {
+    func free(_ folder: Thing, for need: Int64) throws -> Int64 {
         var fs = statfs()
         guard statfs(folder.at, &fs) == 0 else { throw posix() }
-        return Int64(fs.f_bavail) * Int64(fs.f_bsize)
+        let now = Int64(fs.f_bavail) * Int64(fs.f_bsize)
+        guard now < need else { return now }
+        // With what macOS frees when somebody needs it. It is asked for long, so only now.
+        let more = try? URL(fileURLWithPath: folder.at).resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]).volumeAvailableCapacityForImportantUsage
+        return max(now, more ?? 0)
     }
     func settle() throws {
         guard let last else { return }
@@ -149,6 +171,8 @@ final class MacPlace: Place {
         do { try Silidisk.settle(last) } catch let e as POSIXError where [.ENOTSUP, .EINVAL, .ENOTTY, .EPERM, .EACCES].contains(e.code) {}
     }
     private var last: String?
+    /// A file that is not whole yet.
+    private static let partName = ".silidisk-"
 }
 
 final class DiskPlace: Place {
@@ -171,10 +195,20 @@ final class DiskPlace: Place {
             Thing(
                 name: i.name, path: folder.path.isEmpty ? i.name : folder.path + "/" + i.name, isFolder: i.isFolder, size: i.size, made: i.made,
                 changed: i.changed, id: i.id,
-                // Such a name leads out of the folder it would be put into. Windows makes no such names.
-                why: i.name.contains("/") || i.name == ".." ? .name : i.kind & 4 != 0 ? .encrypted : i.kind & 2 != 0 ? (i.size > 0 ? .packed : .link) : nil)
+                why: reason(i))
         }
         return (things, trouble == nil)
+    }
+    private func reason(_ i: NTFS.Item) -> Obstacle.Why? {
+        // Such a name leads out of the folder it would be put into. Windows makes no such names.
+        if i.name.contains("/") || i.name == ".." { return .name }
+        if i.kind & 4 != 0 { return .encrypted }
+        if i.kind & 2 != 0 { return i.size > 0 ? .packed : .link }
+        // Its record is damaged, and by such a size there would never be room for the others.
+        if i.size > volume.size { return .unreadable }
+        // All of it lies beside, and an empty file would come out. Our tags lie there too.
+        guard !i.isFolder, i.size == 0, i.streams > 0 else { return nil }
+        return i.streams > ((try? volume.attribute(tagsName, of: i.id)) != nil ? 1 : 0) ? .attributes : nil
     }
     private func head(_ i: NTFS.Item) -> [UInt8]? {
         var b = [UInt8](repeating: 0, count: 8)
@@ -230,7 +264,7 @@ final class DiskPlace: Place {
         if let tags { try volume.setAttribute(tagsName, of: folder.id, tags) }
         try volume.setDates(folder.id, made: like.made, changed: like.changed)
     }
-    func free(_: Thing) throws -> Int64 { try volume.free() }
+    func free(_: Thing, for _: Int64) throws -> Int64 { try volume.free() }
     func settle() throws { try volume.sync() }
 
     /// The folder for what is not whole, with a mark in it by which it is known to be ours.

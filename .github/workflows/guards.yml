@@ -31,7 +31,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        share: [0/5, 1/5, 2/5, 3/5, 4/5]
+        share: [0/8, 1/8, 2/8, 3/8, 4/8, 5/8, 6/8, 7/8]
     env:
       SILIDISK_NTFS: ${{ github.workspace }}/ntfs
       SHARE: ${{ matrix.share }}

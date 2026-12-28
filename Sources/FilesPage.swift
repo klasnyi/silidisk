@@ -12,9 +12,10 @@ final class FilesPage: NSObject {
         case remove([Thing], Int?)
         case told(String, String, [Obstacle], Int)
     }
-    let disk: Disk, partition: Partition, files: OpenFiles
+    let disk: Disk, partition: Partition
+    private(set) var files: OpenFiles
     unowned let browser: Browser
-    private(set) var way = [DiskPlace.root], look = OpenFiles.Look(things: [], whole: true, free: 0)
+    private(set) var way = [DiskPlace.root], look = OpenFiles.Look(things: [], whole: true, free: 0, onlyRead: nil)
     private(set) var carrier: Carrier?  // while the work goes on
     let table = FilesTable()
     private var panel = Panel.none, waiting: [(Errand, String, (Error?) -> Void)] = []
@@ -59,12 +60,12 @@ final class FilesPage: NSObject {
             guard browser.disks.contains(where: { $0.id == disk.id }) else { return browser.forgetFiles() }
             switch answer {
             case .success(let l):
-                (way, look) = (new, l)
+                (way, look, files.onlyRead) = (new, l, l.onlyRead)  // it may have been in another computer
                 look.things.sort { shown($0.name).localizedStandardCompare(shown($1.name)) == .orderedAscending }
                 show(p, select: select)
             case .failure:
                 if new.count > 1 { return read(p, way: new.dropLast()) }  // the folder is not there any more
-                (way, look) = (new, .init(things: [], whole: false, free: nil))
+                (way, look) = (new, .init(things: [], whole: false, free: nil, onlyRead: files.onlyRead))
                 show(p)
             }
         }
@@ -162,7 +163,7 @@ final class FilesPage: NSObject {
     private func words(_ why: NTFS.OnlyRead) -> String {
         switch why {
         case .notClosed: L("It was taken out of a computer without ejecting. Connect it to a computer with Windows, let it check the disk and eject it there.")
-        case .asleep: L("Windows sleeps on it and will come back to what it remembers. Start that computer, choose Restart, not Shut Down, and take the disk out while it is off.")
+        case .asleep: L("Windows sleeps on it and will come back to what it remembers. Start that computer, choose Restart, not Shut Down, and take the disk out as soon as the screen goes dark.")
         case .damaged: L("The disk is damaged. Copy what you can from it, then check it on a computer with Windows: This PC → Properties of the disk → Tools → Check.")
         case .smallBlocks: L("It was formatted in an unusual way, and writing to it is not safe.")
         }
@@ -314,7 +315,7 @@ final class FilesPage: NSObject {
     func fallAsleep() {
         slept = carrier != nil
         carrier?.stop.ask()
-        files.wait()
+        files.sleep()
     }
 
     private func showWork(_ title: String, _ c: Carrier) {
@@ -384,6 +385,7 @@ final class FilesPage: NSObject {
             t.isFolder ? L("a folder") : "\(Date(timeIntervalSince1970: Double(t.changed) / 1e9).formatted(format)), \(bytes(t.size))"
         }
         let toMac = q.old.at != ""
+        let inside = shown((q.new.path as NSString).deletingLastPathComponent.replacingOccurrences(of: "/", with: " › "))
         let replace = button(L("Replace")) { say(.replace) }
         replace.isEnabled = q.mayReplace
         let view = box(
@@ -391,7 +393,7 @@ final class FilesPage: NSObject {
                 column(
                     [
                         label(L("“\(shown(q.old.name))” is there already"), 13, .semibold),
-                        text(toMac ? L("On this Mac: \(about(q.old)). On the disk: \(about(q.new)).") : L("On the disk: \(about(q.old)). On this Mac: \(about(q.new)).")),
+                        text((inside.isEmpty ? "" : L("In the folder “\(inside)”.") + " ") + (toMac ? L("On this Mac: \(about(q.old)). On the disk: \(about(q.new)).") : L("On the disk: \(about(q.old)). On this Mac: \(about(q.new))."))),
                         row([replace, button(L("Skip")) { say(.skip) }, button(L("Keep Both")) { say(.both) }, others, spacer()], spacing: 8),
                     ], spacing: 9)
             ], fill: .systemOrange.withAlphaComponent(0.12))

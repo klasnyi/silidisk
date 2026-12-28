@@ -162,7 +162,11 @@ func checkImages(in folder: String, _ part: String) {
     case "keep", "refused", "broken", "returns", "single": checkKeep(folder, part)
     case "ntfs":
         checkNTFS(folder)
-        do { try checkWindowsDisk(folder, ProcessInfo.processInfo.environment["SILIDISK_NTFS"]! + "/hard.vhd") } catch { check("the work goes on to the end", false, "\(error)") }
+        do {
+            let hard = ProcessInfo.processInfo.environment["SILIDISK_NTFS"]! + "/hard.vhd"
+            try checkWindowsDisk(folder, hard)
+            try checkCloud(folder, hard)
+        } catch { check("the work goes on to the end", false, "\(error)") }
     case "writing", "pulled": checkWriting(folder, pulled: part == "pulled")
     case "carrying": checkCarrying(folder)
     case "page": checkFilesWindow(folder)

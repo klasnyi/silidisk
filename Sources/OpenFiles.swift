@@ -2,15 +2,15 @@ import AppKit
 
 /// What the page of files asks of the open partition. The answers come back on the main thread. The pictures put invented answers here.
 struct OpenFiles {
-    struct Look: Equatable { var things: [Thing], whole: Bool, free: Int64? }
+    struct Look: Equatable { var things: [Thing], whole: Bool, free: Int64?, onlyRead: NTFS.OnlyRead? }
     var onlyRead: NTFS.OnlyRead?
     var look: (Thing, @escaping (Result<Look, Error>) -> Void) -> Void
     var count: ([Thing], @escaping (Int) -> Void) -> Void
     var run: (Errand, Carrier, @escaping (Error?) -> Void) -> Void
     /// macOS gets the partition back; an error: the disk is not marked as closed.
     var close: (@escaping (Error?, [Disk]) -> Void) -> Void
-    /// Until nothing goes on there.
-    var wait: () -> Void = {}
+    /// Waits until nothing goes on there; what is known of the disk is forgotten.
+    var sleep: () -> Void = {}
 }
 enum Errand {
     case put([String], Thing), take([Thing], String), remove([Thing], Thing), folder(String, Thing), rename(Thing, String, Thing)
@@ -27,7 +27,13 @@ extension OpenFiles {
         }
         onlyRead = shelf.onlyRead
         look = { folder, done in
-            aside({ Result { let (all, whole) = try shelf.place.inside(folder); return Look(things: all, whole: whole, free: try? shelf.place.free(folder)) } }, done)
+            aside(
+                {
+                    Result {
+                        let (all, whole) = try shelf.place.inside(folder)
+                        return Look(things: all, whole: whole, free: try? shelf.place.volume.free(), onlyRead: shelf.onlyRead)
+                    }
+                }, done)
         }
         count = { things, done in aside({ Carrier.countAll(things, shelf.place.volume) }, done) }
         run = { errand, c, done in
@@ -51,7 +57,7 @@ extension OpenFiles {
                     } catch { return error }
                 }, done)
         }
-        wait = { queue.sync {} }
+        sleep = { queue.sync { try? shelf.place.volume.forget() } }
         close = { done in
             aside(
                 { () -> (Error?, [Disk]) in
@@ -90,8 +96,9 @@ extension Browser {
         }
     }
 
-    /// The partition goes back to Finder. `then`: what to do instead of showing the disk.
-    func closeFiles(_ then: (() -> Void)? = nil) {
+    /// The partition goes back to Finder. `then`: what to do instead of showing the disk; `stays`: if the disk is there and is not closed,
+    /// that is said instead.
+    func closeFiles(then: (() -> Void)? = nil, stays: @escaping () -> Void = {}) {
         guard let page = filesPage else {
             then?()
             return
@@ -104,16 +111,20 @@ extension Browser {
         page.files.close { [unowned self] error, now in
             filesPage = nil
             disks = now
+            let here = now.first { $0.id == d.id }
+            if error != nil, let here {
+                showDisk(here, .notClosed)
+                return stays()
+            }
             if let then { return then() }
-            guard let here = now.first(where: { $0.id == d.id }) else { return start() }
-            showDisk(here, error == nil ? nil : .notClosed)
+            if let here { showDisk(here) } else { start() }
         }
     }
 
     /// The person quits. Files that go on being copied are asked about, and the partition is never left without macOS.
     func leave(_ reply: @escaping (Bool) -> Void) -> NSApplication.TerminateReply {
         guard let page = filesPage else { return busy ? .terminateCancel : .terminateNow }
-        func close() { page.stop { [unowned self] in closeFiles { reply(true) } } }
+        func close() { page.stop { [unowned self] in closeFiles(then: { reply(true) }, stays: { reply(false) }) } }
         guard page.carrier != nil else {
             close()
             return .terminateLater
@@ -149,14 +160,18 @@ extension Browser {
             filesPage = nil
             disks = now
             turn(.result, now.first { $0.id == page.disk.id })
-            let words = c.removes && c.now.files > 0
-                ? L("Some of the files you were deleting are gone already, \(c.now.files) of \(c.now.all) at most. The others are not touched.")
-                : (c.now.all > 0 ? L("Files done: \(c.safe) of \(c.now.all).") + " " : "") + L("The files that were there before are not touched.")
             message(
                 "exclamationmark.triangle.fill", .systemOrange, L("The disk has stopped responding"),
-                words + " " + L("Connect the disk again; if macOS or Windows offers to check it, agree."),
+                Self.lost(c) + " " + L("Connect the disk again; if macOS or Windows offers to check it, agree."),
                 [primary(button(L("Close")) { [unowned self] in start() })])
         }
+    }
+
+    /// What has become of the files.
+    static func lost(_ c: Carrier) -> String {
+        if c.removes, c.now.files > 0 { return L("Some of the files you were deleting are gone already, \(c.now.files) of \(c.now.all) at most. The others are not touched.") }
+        let done = c.now.all > 0 ? L("Files done: \(c.safe) of \(c.now.all).") + " " : ""
+        return done + (c.replaced > 0 ? L("Of the files being replaced \(c.replaced) at most are new already. The others are not touched.") : L("The files that were there before are not touched."))
     }
 
     /// What could not be carried, and why.
@@ -173,6 +188,7 @@ extension Browser {
             case .changing: L("It was being changed at that moment")
             case .sameName: L("This name is taken")
             case .attributes: L("All of it lies in an addition of macOS that cannot be carried over")
+            case .cloud: L("It is only in iCloud. Download it to this Mac first")
             case .unwritten, .tooLarge, .tooDeep, .tooMany: L("It could not be written")
             }
         }

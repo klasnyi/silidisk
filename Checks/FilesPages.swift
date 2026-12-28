@@ -238,6 +238,40 @@ func checkFilesPages() {
     w.browser.asked = { $0(true) }
     check("or it stops, and the partition goes back", w.browser.leave { replied = $0 } == .terminateLater && w.until { replied == true } && closed == 4 && w.browser.filesPage == nil)
 
+    // The disk is there, and it has not been closed: whoever leaves has to know.
+    var stubborn = sampleFiles()
+    stubborn.close = { done in done(CarryTrouble.gone, sampleDisks) }
+    let u = open(stubborn)
+    replied = nil
+    _ = u.browser.leave { replied = $0 }
+    check("quit, but the disk is not closed: the app stays and says so", replied == false && u.texts.contains(L("The disk could not be closed properly")), "\(String(describing: replied)) \(u.texts)")
+    let x = open(stubborn)
+    x.browser.sidebar.picked(sampleDisks[0])
+    check("so it is when another disk is chosen", x.browser.shown?.id != sampleDisks[0].id && x.texts.contains(L("The disk could not be closed properly")), "\(x.texts)")
+
+    // While the Mac slept Windows has fallen asleep on the disk.
+    var why: NTFS.OnlyRead?
+    var abroad = sampleFiles()
+    abroad.look = { _, done in done(.success(.init(things: sampleThings, whole: true, free: 0, onlyRead: why))) }
+    let back = open(abroad)
+    let could = back.may(add)
+    back.page.fallAsleep()
+    why = .asleep
+    back.browser.wakeUp()
+    check("after sleep the disk may have become one that is only read", could && back.until { !back.may(add) && back.texts.contains(L("Files on this disk can only be copied from it")) }, "\(back.texts)")
+
+    // Ten folders, and in each of them a file with this name.
+    let many = open(sampleFiles { _, c, done in
+        DispatchQueue.global().async {
+            _ = try? c.ask(.init(new: Thing(name: "1.jpg", path: "Фото/Лето/1.jpg"), old: Thing(name: "1.jpg", path: "/Фото/Лето/1.jpg", id: 9)))
+            DispatchQueue.main.async { done(nil) }
+        }
+    })
+    many.page.put(["/nowhere"])
+    check("it is told in which folder the name is taken", many.until { many.says(L("In the folder “\("Фото › Лето")”.")) }, "\(many.texts)")
+    many.press(L("Skip"))
+    _ = many.until { many.page.carrier == nil }
+
     // The disk goes while the question is there.
     var dying = sampleFiles { _, _, done in DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { done(CarryTrouble.gone) } }
     dying.close = { done in done(CarryTrouble.gone, []) }
@@ -263,6 +297,10 @@ func checkFilesPages() {
     check("a program holds the partition: it is named", opening(Trouble.busy([1])).texts.contains(L("The disk is in use, it cannot be changed yet")))
     let guarded = Stage("", [protected], sampleWork([protected]))
     check("only NTFS that can be written to has the button", guarded.find(L("Change Files…")) == nil)
+    var switched = sampleDisks.first { $0.partitions.contains { $0.name == archive } }!
+    switched.writable = false
+    let card = Stage("", [switched], sampleWork([switched]))
+    check("NTFS on a disk with a switch: no button, and nobody is told there that files can be added", card.find(L("Change Files…")) == nil && card.texts.contains(L("Format: NTFS. macOS only reads such disks.")), "\(card.texts)")
 }
 
 /// The same page with a real disk, by its real buttons.

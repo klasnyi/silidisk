@@ -2,7 +2,7 @@ import Foundation
 
 /// An NTFS partition past macOS, which only reads such disks and shows some files wrong. The work is done by the layer in Rust.
 /// One caller at a time. New names go to the disk in one form of «й», as Windows writes it; names of what is there are given back
-/// exactly as `list` gave them. Whether the name is taken in the other form nobody checks here: compare by `sameName` with `list`.
+/// exactly as `list` gave them. Whether the name is taken in the other form nobody checks here: compare by `alike` with `list`.
 final class NTFS {
     struct Item: Equatable {
         var name: String, id: UInt64, size: Int64
@@ -18,14 +18,20 @@ final class NTFS {
 
     private var volume: UnsafeMutableRawPointer?
     private var fd: Int32
+    let size: Int64
+    private let sector: Int, writable: Bool
     /// Told if it was to be opened for writing: then it is open for reading.
     private(set) var onlyRead: OnlyRead?
 
     /// Takes the descriptor over.
     init(_ fd: Int32, _ size: Int64, _ sector: Int, writable: Bool) throws {
-        self.fd = fd
+        (self.fd, self.size, self.sector, self.writable) = (fd, size, sector, writable)
+        try open()
+    }
+    private func open() throws {
         var why: Int32 = 0
         try answer { disks_open_ntfs(fd, UInt64(size), UInt32(sector), writable, &volume, &why, $0, $1) }
+        onlyRead = nil
         if why != 0 { onlyRead = OnlyRead(rawValue: why) ?? .damaged }
     }
     deinit { try? close() }
@@ -36,6 +42,10 @@ final class NTFS {
             if fd >= 0 { Darwin.close(fd) }
             fd = -1
         }
+        try forget()
+    }
+    /// The same, but the disk stays open, and the next call reads it anew: while the Mac sleeps another computer may change it.
+    func forget() throws {
         guard let v = volume else { return }
         volume = nil
         try answer { disks_close_ntfs(v, $0, $1) }
@@ -125,6 +135,7 @@ final class NTFS {
     func sync() throws { try ask { disks_sync_ntfs($0, $1, $2) } }
 
     private func ask(_ work: (UnsafeMutableRawPointer, UnsafeMutablePointer<CChar>, Int) -> Int32) throws {
+        if volume == nil, fd >= 0 { try open() }
         guard let volume else { throw Refused(code: EBADF, why: "closed") }
         try answer { work(volume, $0, $1) }
     }

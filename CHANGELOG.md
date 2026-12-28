@@ -4,6 +4,7 @@
 
 - **Files on NTFS can be changed.** The new button “Change Files…” opens the files of an NTFS partition: add, replace, rename and delete them, make folders, copy to this Mac and back, also by dragging to and from Finder. It asks for the password of an administrator. macOS itself only reads such disks
 - What the app cannot do yet: save to such a disk from other programs
+- Folders and files that OneDrive keeps in step are not taken for links when the format of a disk changes with its files kept, as long as they are on the disk
 - When the format of a disk changes with the files kept, the disk is known by its own record all the way. Before, if somebody connected it again for writing while its copy was checked, and another disk with the same name took its place in Finder, a file written to it at that moment was lost; and if only its volume was disconnected while the files went back, the other disk could lose tags and files with names like “._name”
 
 ## 0.3.3

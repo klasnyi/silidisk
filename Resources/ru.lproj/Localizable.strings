@@ -303,7 +303,7 @@
 "Not all files are shown" = "Показаны не все файлы";
 "A part of this folder cannot be read, and nothing can be put here. Copy what you can to another place, then check the disk on a computer with Windows: This PC → Properties of the disk → Tools → Check." = "Часть этой папки не читается, положить сюда ничего нельзя. Скопируйте в другое место всё, что получится, а потом проверьте диск на компьютере с Windows: Этот компьютер → Свойства диска → Сервис → Проверить.";
 "It was taken out of a computer without ejecting. Connect it to a computer with Windows, let it check the disk and eject it there." = "Диск вынули из компьютера без извлечения. Подключите его к компьютеру с Windows, дайте проверить и там же извлеките.";
-"Windows sleeps on it and will come back to what it remembers. Start that computer, choose Restart, not Shut Down, and take the disk out while it is off." = "На нём спит Windows и вернётся к тому, что запомнила. Включите тот компьютер, выберите «Перезагрузка», а не «Завершение работы», и выньте диск, когда экран погаснет.";
+"Windows sleeps on it and will come back to what it remembers. Start that computer, choose Restart, not Shut Down, and take the disk out as soon as the screen goes dark." = "На нём спит Windows и вернётся к тому, что запомнила. Включите тот компьютер, выберите «Перезагрузка», а не «Завершение работы», и выньте диск, когда экран погаснет.";
 "The disk is damaged. Copy what you can from it, then check it on a computer with Windows: This PC → Properties of the disk → Tools → Check." = "Диск повреждён. Скопируйте с него всё, что получится, а потом проверьте его на компьютере с Windows: Этот компьютер → Свойства диска → Сервис → Проверить.";
 "It was formatted in an unusual way, and writing to it is not safe." = "Он отформатирован необычно, и записывать на него небезопасно.";
 "Which ones?" = "Какие?";
@@ -362,3 +362,7 @@
 "Not begun: %lld." = "Не начато: %lld.";
 "Not deleted: %lld." = "Не удалено: %lld.";
 "The folder on this Mac is not there any more, or its disk has gone." = "Папки, куда копировали, больше нет, или её диск отключён.";
+"Of the files being replaced %lld at most are new already. The others are not touched." = "Из заменяемых файлов новыми стали самое большее %lld. Остальные не затронуты.";
+"It is only in iCloud. Download it to this Mac first" = "Он только в iCloud. Сначала загрузите его на этот Mac";
+"In the folder “%@”." = "В папке «%@».";
+"Format: NTFS. macOS only reads such disks." = "Формат: NTFS. macOS такие диски только читает.";

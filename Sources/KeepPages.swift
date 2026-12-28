@@ -160,7 +160,7 @@ extension Browser {
             case .packed: L("Windows keeps it in a way of its own, and it cannot be read on a Mac")
             case .link: L("A link made by Windows, it would not work in another format")
             case .encrypted: L("Encrypted by Windows")
-            case .unreadable: L("macOS cannot read it")
+            case .unreadable, .cloud: L("macOS cannot read it")
             case .unwritten, .changing: L("It could not be written")
             case .unseen: L("macOS does not show this file")
             case .special: L("Not a file with content")

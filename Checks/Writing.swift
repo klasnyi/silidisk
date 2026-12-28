@@ -431,6 +431,9 @@ private func checkPulled(_ folder: String) throws {
 /// Puts another name of the same length in place of this one wherever it lies on the disk; tells how many times.
 func rewrite(_ i: Image, _ name: String, _ new: String) -> Int {
     func bytes(_ s: String) -> Data { Data(s.utf16.flatMap { [UInt8($0 & 255), UInt8($0 >> 8)] }) }
+    return rewrite(i, bytes(name), bytes(new))
+}
+func rewrite(_ i: Image, _ old: Data, _ new: Data) -> Int {
     let path = "/dev/r" + i.disk.partitions[0].bsd
     if !i.disk.partitions[0].mounts.isEmpty { insist("unmount", i.disk.partitions[0].bsd) }
     chmod(path, 0o600)
@@ -441,8 +444,8 @@ func rewrite(_ i: Image, _ name: String, _ new: String) -> Int {
     for at in stride(from: off_t(0), to: off_t(i.disk.partitions[0].size), by: 4096) {
         guard b.withUnsafeMutableBytes({ pread(fd, $0.baseAddress, 4096, at) }) == 4096 else { break }
         var found = false
-        while let r = b.range(of: bytes(name)) {
-            b.replaceSubrange(r, with: bytes(new))
+        while let r = b.range(of: old) {
+            b.replaceSubrange(r, with: new)
             (found, count) = (true, count + 1)
         }
         if found { guard b.withUnsafeBytes({ pwrite(fd, $0.baseAddress, 4096, at) }) == 4096 else { return 0 } }

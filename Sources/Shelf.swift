@@ -6,7 +6,8 @@ final class Shelf {
     let disk: Disk, partition: Partition
     let place: DiskPlace
     /// nil: files can be changed.
-    let onlyRead: NTFS.OnlyRead?
+    var onlyRead: NTFS.OnlyRead? { place.volume.onlyRead ?? (isRootWhole ? nil : .damaged) }
+    private let isRootWhole: Bool
     private let tools: Tools, images: Bool
 
     /// Asks for the password of macOS. Whatever goes wrong, macOS gets the partition back.
@@ -37,7 +38,7 @@ final class Shelf {
             place = DiskPlace(volume)
             do {
                 // What is not whole lies in the root, so with a damaged root there is no place for it.
-                onlyRead = try volume.onlyRead ?? (place.tidy() ? nil : .damaged)
+                isRootWhole = try volume.onlyRead != nil || place.tidy()
             } catch {
                 try? volume.close()  // or macOS could not have it
                 throw error

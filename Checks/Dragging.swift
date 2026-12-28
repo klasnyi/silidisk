@@ -81,6 +81,16 @@ func checkDragging(_ folder: String, _ there: String, _ mine: String, _ drop: CG
         main { inside.map { browser.filesPage!.go(into: $0) } }
         sleep(1)
         check("dropped on a folder it goes into it", names().contains { $0.hasPrefix("Photo") }, "\(names())")
+        // Finder shows «:» as «/», and in a name it is given «/» must not become a folder.
+        let time = folder + "/Time 12:30.txt"
+        FileManager.default.createFile(atPath: time, contents: Data("half past twelve".utf8))
+        main { browser.filesPage!.put([time]) }
+        sleep(1)
+        _ = quiet()
+        hand.drag(row("Time 12:30.txt"), drop)
+        sleep(2)
+        _ = quiet()
+        check("a name with «:» to Finder", FileManager.default.contents(atPath: there + "/Time 12:30.txt") == Data("half past twelve".utf8), "\(inFinder(there)) \(main { browser.filesPage?.told?.note ?? "" })")
         picture(folder + "/3-in-a-folder")
         main { browser.closeFiles() }
         check("done: macOS has the partition again", until { browser.filesPage == nil } && rootOf(i) != "/nowhere")

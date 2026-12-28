@@ -117,6 +117,6 @@ let sampleThings = [
 /// The page of files with invented answers. `act`: what the work comes to.
 func sampleFiles(_ onlyRead: NTFS.OnlyRead? = nil, whole: Bool = true, _ things: [Thing] = sampleThings, _ act: @escaping (Errand, Carrier, @escaping (Error?) -> Void) -> Void = { _, _, done in done(nil) }) -> OpenFiles {
     OpenFiles(
-        onlyRead: onlyRead, look: { folder, done in done(.success(.init(things: things, whole: whole, free: 188 * GB))) }, count: { _, done in done(214) }, run: act,
+        onlyRead: onlyRead, look: { folder, done in done(.success(.init(things: things, whole: whole, free: 188 * GB, onlyRead: onlyRead))) }, count: { _, done in done(214) }, run: act,
         close: { done in done(nil, sampleDisks) })
 }

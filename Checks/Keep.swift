@@ -257,6 +257,7 @@ func checkNTFS(_ folder: String) {
     desk.clear()
 
     let (i, made) = disk("hard")
+    checkPacked(i.disk.partitions[0].mounts.first ?? "/nowhere")
     let before = sum(i.file)
     var found: [Obstacle] = []
     var count = 0

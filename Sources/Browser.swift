@@ -99,8 +99,8 @@ final class Browser: NSSplitViewController {
         left.canCollapse = false
         addSplitViewItem(left)
         addSplitViewItem(NSSplitViewItem(viewController: pages))
-        sidebar.picked = { [unowned self] d in filesPage == nil ? showDisk(d) : closeFiles { [unowned self] in showDisk(d) } }
-        sidebar.pickedKept = { [unowned self] k in filesPage == nil ? showKept(k) : closeFiles { [unowned self] in showKept(k) } }
+        sidebar.picked = { [unowned self] d in filesPage == nil ? showDisk(d) : closeFiles(then: { [unowned self] in showDisk(d) }) }
+        sidebar.pickedKept = { [unowned self] k in filesPage == nil ? showKept(k) : closeFiles(then: { [unowned self] in showKept(k) }) }
         if let first = waiting.first { showKept(first) } else { start() }
     }
 
@@ -328,7 +328,7 @@ final class Browser: NSSplitViewController {
             let name = label(p.name, 13, .semibold)
             let changes = !d.locked && d.writable && format == .ntfs
             words = [
-                changes ? row([name, spacer(), button(L("Change Files…")) { [unowned self] in openFiles(d, p) }]) : name, text(space, 13, .labelColor), text(format.note),
+                changes ? row([name, spacer(), button(L("Change Files…")) { [unowned self] in openFiles(d, p) }]) : name, text(space, 13, .labelColor), text(format == .ntfs && !changes ? L("Format: NTFS. macOS only reads such disks.") : format.note),
             ]
         }
         var buttons: [NSView] = []
