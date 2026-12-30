@@ -7,7 +7,7 @@ enum Trouble: Error, Equatable {
     case busy([pid_t])  // the disk has stayed as it was
     case noAccess, odd, notClosed, unchanged(Int?)  // the same, only it went a little further
     case unread(String), spoils  // a file on NTFS could not be moved: the size is what it was
-    case onlyRead(NTFS.OnlyRead), smallTable(Int64)  // refused, nothing has been touched
+    case onlyRead(NTFS.OnlyRead), smallTable(Int64), between(Int64, Int64)  // refused, nothing has been touched
     case unfit, tooSmall(Int64, NTFS.Wall), stopped  // how large it has to be at least; the size is what it was, and so are the files
     case lost, password
     case ntfs(String)
@@ -41,7 +41,8 @@ enum Trouble: Error, Equatable {
         case .unfit: L("The size of this NTFS partition cannot be changed: there are bad places on the disk, its log is an unusual one, or its lists do not agree with each other. Copy the files to another place, and let Windows check the disk: This PC → Properties of the disk → Tools → Check. Nothing has been changed.")
         case .unread(let file): L("A place on the disk cannot be read, and the file “\(file)” lies there. The partition has the size it had, and the other files have not been changed. The disk may be failing: copy the files you need to another one.")
         case .spoils: L("The disk does not keep what is written to it: a file read back is not the same. The partition has the size it had, and the files have not been changed. The disk may be failing or a fake: copy the files you need to another one, and write nothing more to this one.")
-        case .onlyRead(let why): why.words + " " + L("Nothing on the disk has changed.")
+        case .onlyRead(let why): L("This disk must not be written to now.") + " " + why.words + " " + L("Nothing on the disk has changed.")
+        case .between(let less, let more): L("Just this size cannot be made: what Windows keeps for the disk itself lies in the way. Choose \(bytes(more)) or more, or a smaller one, down to \(bytes(less)). Nothing has been changed.")
         case .smallTable(let most): L("The partition table of this disk was made for a smaller one, as after copying a whole disk to a larger one. With it the partition can have at most \(bytes(most)). Nothing has been changed.")
         case .stopped: L("The work has been stopped. The size is what it was, and every file is there.")
         case .unchanged(let code): L("macOS could not do it, error \(code.map(String.init) ?? "?"). Nothing has been changed.")

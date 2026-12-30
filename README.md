@@ -49,7 +49,7 @@ When a whole disk gets another format, a hidden partition of it is gone, and if 
 - **exFAT and FAT32**: macOS cannot change them, so the files go to this Mac and back, as with another format, see above. The trash of the partition does not come back, and an old computer that starts from it will not any more.
 - **APFS and Mac OS Extended**: macOS does it itself. Mac OS Extended only on disks with GPT.
 
-For NTFS, exFAT and FAT32 the other partitions of the disk are disconnected until the work is done, and not a byte on them changes. A restore point of Windows is never moved: the partition can be made smaller only as far as it reaches. A disk that Windows has not closed, or on which it sleeps, is refused.
+The other partitions of the disk do not change by a byte. For NTFS they are disconnected until the work is done, for exFAT and FAT32 at the beginning and once more when the files are copied: do not open files on them meanwhile. A restore point of Windows is never moved: the partition can be made smaller only as far as it reaches. A disk that Windows has not closed, or on which it sleeps, is refused.
 
 ## Files on NTFS
 
@@ -117,7 +117,7 @@ It downloads the NTFS engine, builds it and puts the app into `build/Silidisk.ap
 Partitions are checked the same way, and Windows opens the disks they are on: formats, files, `chkdsk`.
 Keeping the files is checked on disks made by macOS and by Windows: the app is killed at every step, the disk is pulled out, formatting fails, bytes of the copy are changed, and all files have to be there in the end or be named.
 Files on NTFS go there and back, names are taken, the room ends, the disk is pulled out in the middle of a file; macOS compares every file, and Windows checks the disk with `chkdsk`.
-`./build.sh guards` takes 328 protections out of a copy of the code, one at a time, and makes sure the checks notice each. One of them is left out on your own Mac: without it macOS would erase whatever disk is connected in those seconds. On GitHub all of them run.
+`./build.sh guards` takes 334 protections out of a copy of the code, one at a time, and makes sure the checks notice each. One of them is left out on your own Mac: without it macOS would erase whatever disk is connected in those seconds. On GitHub all of them run.
 
 ## Thanks
 

@@ -80,10 +80,12 @@ func checkSizeGuards() {
     check("a volume shorter than its partition: the size may be the same, or that of the volume", Job.resize(half, half.size).suits(short) && Job.resize(half, 350 * GB / Gap.step * Gap.step).suits(short) && short.most(half) == half.size)
     check("a volume a block shorter than its partition is an ordinary one", !with { $0.partitions[0].length = first.size - 4096 }.partitions[0].isShort)
     s = Stage("", [short], work(short))
-    check("a change that was not finished is seen on the page of the disk", s.texts.contains(L("The last change of its size was not finished, the files are there. Choose the size once more: “Change Size…”.")), "\(s.texts)")
+    check("a change that was not finished is seen on the page of the disk", s.texts.contains(L("Windows and macOS see only \(bytes(350 * GB)) of this partition: a change of its size was not finished, or another program left it so. The files are there. “Change Size…” gives the rest back.")), "\(s.texts)")
+    let shut = Stage("", [{ var d = short; d.writable = false; return d }()], work(short))
+    check("and not where the size cannot be changed", !shut.texts.contains { $0.contains("“Change Size…”") || $0.contains("«Изменить размер…»") }, "\(shut.texts)")
     check("free is what the volume has free, not the partition", s.texts.contains(L("\(bytes(100 * GB)) used, \(bytes(250 * GB)) available")), "\(s.texts)")
     s.press(L("Change Size…"), 0)
-    check("it is said that the last change was not finished", s.texts.contains(L("The last change of the size was not finished: Windows and macOS see only \(bytes(350 * GB)) of this partition. The files are there. Choose a size and do it once more.")), "\(s.texts)")
+    check("it is said that the last change was not finished", s.texts.contains(L("Windows and macOS see only \(bytes(350 * GB)) of this partition: a change of its size was not finished, or another program left it so. The files are there. Choose a size.")), "\(s.texts)")
     check("nothing is to be moved for that, and nothing else is said", s.texts.contains { $0.hasPrefix(L("The files stay where they are. If the power goes in the middle, connect the disk to this Mac first, not to a computer with Windows.")) }, "\(s.texts)")
     s.press(L("Important files are copied to another place"))
     asked = []
@@ -150,16 +152,35 @@ func checkSizeGuards() {
     check("stopped by the person: the button has heard it", s.find(L("Stop"))?.isEnabled == false)
     s.wait(0.8)
     check("and it is said so", ended && s.texts.contains(Trouble.stopped.words(.resize(first, 400 * GB))), "\(s.texts)")
-    s = Stage("", [lonely], slow)
+    var last = work(disk), go: (() -> Void)?
+    last.change = { _, _, stop, said, _ in go = { stop.refuse(); said("x") } }
+    s = Stage("", [disk], last)
     s.press(L("Change Size…"), 0)
-    s.type("550")
+    s.type("400")
     s.press(L("Important files are copied to another place"))
     s.press(L("Change Size"))
-    check("larger: there is nothing to stop, and no such button", s.find(L("Stop")) == nil)
-    s.browser.moving?.ask()
-    s.wait(0.8)
+    check("until the last step the work can be stopped", s.find(L("Stop"))?.isHidden == false)
+    go?()
+    check("and then the button goes away", s.find(L("Stop"))?.isHidden ?? true)
+    let answers: [(Trouble, Trouble)] = [
+        (.refused(.notClosed), .notClosed), (.refused(.asleep), .onlyRead(.asleep)), (.refused(.damaged), .onlyRead(.damaged)),
+        (.before(.init(code: EPERM, why: "")), .unfit), (.before(.init(code: EIO, why: "")), .unfit), (.before(.init(code: ENOMEM, why: "")), .unchanged(Int(ENOMEM))),
+        (.moving(.init(code: ECANCELED, why: "")), .stopped), (.moving(.init(code: EBADMSG, why: "/a")), .unread("/a")), (.moving(.init(code: EILSEQ, why: "")), .spoils),
+        (.moving(.init(code: EIO, why: "")), .failed(nil)),
+    ]
+    check("every answer of the engine has its own words", answers.allSatisfy { $0.0 == $0.1 }, "\(answers.filter { $0.0 != $0.1 })")
+    s = Stage("", [disk], work(disk, .between(200 * GB, 450 * GB)))
+    s.press(L("Change Size…"), 0)
+    s.type("400")
+    s.press(L("Important files are copied to another place"))
+    s.press(L("Change Size"))
+    check("just this size cannot be made: another one can be chosen at once", s.find(L("Choose Another Size")) != nil && s.texts.contains { $0.contains(bytes(450 * GB)) && $0.contains(bytes(200 * GB)) }, "\(s.texts)")
+    let new = with { $0.partitions[0].used = 100_000_000 }
+    s = Stage("", [new], work(new))
+    s.press(L("Change Size…"), 0)
+    check("a nearly empty NTFS: the smallest size is told as not certain", s.texts.contains { $0.hasPrefix(L("At least about \(bytes(s.browser.least(new.partitions[0]))): so much the files need. The app knows it exactly after the password, before anything is changed.")) }, "\(s.texts)")
     for why in [NTFS.OnlyRead.asleep, .damaged, .smallBlocks] {
-        check("only for reading: the words are those of the page of files", Trouble.onlyRead(why).words(.resize(first, 400 * GB)).hasPrefix(why.words))
+        check("only for reading: the words are those of the page of files", Trouble.onlyRead(why).words(.resize(first, 400 * GB)).contains(why.words))
     }
     let away = with { $0.partitions[0].used = nil; $0.gaps = [Gap(start: first.start + first.size, size: 100 * GB)] }
     s = Stage("", [away], work(away))

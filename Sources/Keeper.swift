@@ -19,9 +19,12 @@ let listed = 200  // of files that are named to the person
 /// The person has asked to stop.
 final class Stop {
     private let lock = NSLock()
-    private var asked = false
+    private var asked = false, late = false
     func ask() { lock.withLock { asked = true } }
     var isAsked: Bool { lock.withLock { asked } }
+    /// From now on the work goes to its end.
+    func refuse() { lock.withLock { late = true } }
+    var isTooLate: Bool { lock.withLock { late } }
     func check() throws { if isAsked { throw KeepTrouble.stopped } }
     /// Signalled when the work has ended, however it did.
     let over = DispatchSemaphore(value: 0)
@@ -79,8 +82,8 @@ func performKeeping(_ job: Job, _ d: Disk, said: (String) -> Void, moved: Moved,
 
 #if CHECKS
     func performKeepingInChecks(
-        _ job: Job, _ d: Disk, moved: Moved = { _, _ in }, stop: Stop = Stop(), tools: Tools, home: URL
-    ) throws { try performKeeping(job, d, { _ in }, moved, stop, tools, images: true, home: home) }
+        _ job: Job, _ d: Disk, said: (String) -> Void = { _ in }, moved: Moved = { _, _ in }, stop: Stop = Stop(), tools: Tools, home: URL
+    ) throws { try performKeeping(job, d, said, moved, stop, tools, images: true, home: home) }
 #endif
 
 private func performKeeping(
@@ -106,6 +109,7 @@ private func performKeeping(
                 defer { close(fd) }
                 _ = try verified(before, t, images)
                 _ = try t.inTable(fd, before, p.start, size)
+                said(" ")
             }
             // The partitions beside have to let go as well. Better to know it now than when everything is copied.
             try releaseAll(before, t, images, stop)
@@ -176,7 +180,7 @@ extension Trouble {
     /// Whether something may have been written to the disk.
     fileprivate var touched: Bool {
         switch self {
-        case .gone, .changed, .locked, .image, .notWhole, .readOnly, .unsuitable, .busy, .noAccess, .odd, .notClosed, .unchanged, .unfit, .tooSmall, .stopped, .onlyRead, .smallTable: false
+        case .gone, .changed, .locked, .image, .notWhole, .readOnly, .unsuitable, .busy, .noAccess, .odd, .notClosed, .unchanged, .unfit, .tooSmall, .stopped, .onlyRead, .smallTable, .between: false
         case .lost, .password, .ntfs, .failed, .unread, .spoils: true
         }
     }

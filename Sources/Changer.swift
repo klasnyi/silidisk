@@ -55,7 +55,7 @@ func perform(_ job: Job, _ d: Disk, _ said: (String) -> Void, _ t: Tools, images
         case Trouble.failed(let code) where !begun || same: throw Trouble.unchanged(code)
         case Trouble.ntfs where !begun || same: throw Trouble.unchanged(nil)
         case Trouble.password where !begun || same: throw Trouble.noAccess
-        case Trouble.password, Trouble.ntfs, Trouble.failed, Trouble.notClosed, Trouble.stopped, Trouble.tooSmall, Trouble.unfit, Trouble.unread, Trouble.spoils, Trouble.onlyRead, Trouble.smallTable: throw error
+        case Trouble.password, Trouble.ntfs, Trouble.failed, Trouble.notClosed, Trouble.stopped, Trouble.tooSmall, Trouble.unfit, Trouble.unread, Trouble.spoils, Trouble.onlyRead, Trouble.smallTable, Trouble.between: throw error
         default: throw begun ? Trouble.failed(nil) : error
         }
     }
@@ -256,7 +256,11 @@ private func rename(
         }
         said(L("Changing the name"))
         begin()
-        do { try t.label(fd, p.size, d.sector, name) } catch { throw error as? Trouble == .notClosed ? Trouble.notClosed : .failed(nil) }
+        do { try t.label(fd, p.size, d.sector, name) } catch {
+            guard error as? Trouble == .notClosed else { throw Trouble.failed(nil) }
+            // Windows may sleep on it, and then another one must not check it.
+            throw Trouble.refused((try? NTFS(dup(fd), p.size, d.sector, writable: false))?.onlyRead ?? .notClosed)
+        }
     }
     try? t.diskutil(["mount", p.bsd]) { _ in }
 }

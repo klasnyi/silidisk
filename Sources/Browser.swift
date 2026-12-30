@@ -340,7 +340,7 @@ final class Browser: NSSplitViewController {
             let changes = !d.locked && d.writable && format == .ntfs
             words = [
                 changes ? row([name, spacer(), button(L("Change Files…")) { [unowned self] in openFiles(d, p) }]) : name, offersSize(d, p) ? row([text(space, 13, .labelColor), spacer(), button(L("Change Size…")) { [unowned self] in showSize(d, p) }]) : text(space, 13, .labelColor)]
-                + (p.isShort ? [text(L("The last change of its size was not finished, the files are there. Choose the size once more: “Change Size…”."), 13, .labelColor)] : []) + [text(format == .ntfs && !changes ? L("Format: NTFS. macOS only reads such disks.") : format.note),
+                + (p.isShort && offersSize(d, p) ? [text(L("Windows and macOS see only \(bytes(p.length!)) of this partition: a change of its size was not finished, or another program left it so. The files are there. “Change Size…” gives the rest back."), 13, .labelColor)] : []) + [text(format == .ntfs && !changes ? L("Format: NTFS. macOS only reads such disks.") : format.note),
             ]
         }
         var buttons: [NSView] = []

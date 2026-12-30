@@ -86,15 +86,18 @@ private func resizeNTFS(
             let v = try NTFS(dup(fd), at: p.start, size, d.sector, writable: true)
             left = v
             guard let why = v.onlyRead else { return v }
-            throw why == .notClosed ? Trouble.notClosed : .onlyRead(why)
-        } catch let e as NTFS.Refused { throw e.code == EIO ? Trouble.unfit : .unchanged(Int(e.code)) }
+            throw Trouble.refused(why)
+        } catch let e as NTFS.Refused { throw Trouble.before(e) }
     }
     let volume = try opened(p.size)
     do {
         let room = try volume.room(size)
-        if size < room.least { throw Trouble.tooSmall(room.least, room.wall) }
         if size > room.most { throw Trouble.unsuitable }
-    } catch let e as NTFS.Refused { throw e.code == EPERM || e.code == EIO ? Trouble.unfit : .unchanged(Int(e.code)) }
+        if size < room.least {
+            let smallest = try volume.room(0).least
+            throw smallest < size ? Trouble.between(smallest, room.least) : .tooSmall(room.least, room.wall)
+        }
+    } catch let e as NTFS.Refused { throw Trouble.before(e) }
     if stop.isAsked { throw Trouble.stopped }
     func change(_ v: NTFS) throws {
         var last = Date.distantPast
@@ -108,26 +111,37 @@ private func resizeNTFS(
             }
             left = nil
             try v.close()
-        } catch let e as NTFS.Refused {
-            switch e.code {
-            case ECANCELED: throw Trouble.stopped
-            case EBADMSG: throw Trouble.unread(e.why)
-            case EILSEQ: throw Trouble.spoils
-            default: throw Trouble.failed(nil)
-            }
-        }
+        } catch let e as NTFS.Refused { throw Trouble.moving(e) }
     }
     begin()
     if size < p.size {
         try change(volume)
+        stop.refuse()
         said(L("Changing the partition table"))
         return try write()
     }
     // Opened anew: the volume may grow only as far as the partition it was opened with.
     left = nil
     try volume.close()
+    stop.refuse()
     said(L("Changing the partition table"))
     try write()
     // The table is written: whatever goes wrong now, the size has not stayed what it was.
     do { try change(opened(size)) } catch { throw Trouble.failed(nil) }
+}
+
+/// What the engine has answered, for the person.
+extension Trouble {
+    static func refused(_ why: NTFS.OnlyRead) -> Trouble { why == .notClosed ? .notClosed : .onlyRead(why) }
+    /// Nothing has been written yet. A record that cannot be read and one that does not agree with the others are the same: the disk is to be checked.
+    static func before(_ e: NTFS.Refused) -> Trouble { e.code == EPERM || e.code == EIO ? .unfit : .unchanged(Int(e.code)) }
+    /// Files were on the move.
+    static func moving(_ e: NTFS.Refused) -> Trouble {
+        switch e.code {
+        case ECANCELED: .stopped
+        case EBADMSG: .unread(e.why)
+        case EILSEQ: .spoils
+        default: .failed(nil)
+        }
+    }
 }

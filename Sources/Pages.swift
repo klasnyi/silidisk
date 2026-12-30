@@ -313,20 +313,19 @@ extension Browser {
         case .resize(let p, _): title = L("Changing the size of “\(p.name)”")
         }
         let stop = Stop()
-        // Files on NTFS may take hours to move, and between two of them the work may be left.
         moving = job.isSize && job.purpose == .windows ? stop : nil
-        // Larger is made at once, there is nothing to stop between two files.
-        var end: [NSButton] = []
-        if moving != nil, case .resize(let p, let size) = job, size < p.size {
-            let b = button(L("Stop")) {}
-            b.run = { [unowned b] in
-                stop.ask()
-                b.isEnabled = false
-            }
-            end = [b]
+        // Files on NTFS may take hours to move, and between two of them the work may be left.
+        let halt = button(L("Stop")) {}
+        halt.run = { [unowned halt] in
+            stop.ask()
+            halt.isEnabled = false
         }
+        let end = moving == nil ? [] : [halt]
         message(d.kind.symbol, .controlAccentColor, title, L("Do not disconnect the disk until the work is done."), end, extra: [bar, words])
-        work.change(d, job, stop, { words.stringValue = $0 }) { [unowned self] trouble, now in
+        work.change(d, job, stop, {
+            words.stringValue = $0
+            halt.isHidden = stop.isTooLate
+        }) { [unowned self] trouble, now in
             (disks, moving) = (now, nil)
             defer { hasSlept = false }
             finished(trouble, d, job)
@@ -396,7 +395,9 @@ extension Browser {
         if case .resize(let p, _) = job, here {
             var known: Int64?
             if case .tooSmall(let n, _) = t { known = n }
-            if known != nil || t == .stopped {
+            var isBetween = false
+            if case .between = t { isBetween = true }
+            if known != nil || isBetween || t == .stopped {
                 let again = primary(button(L("Choose Another Size")) { [unowned self] in showSize(shown ?? d, p, least: known) })
                 let words = hasSlept && t == .stopped ? L("The Mac fell asleep, and the work was stopped before that. The size is what it was, and every file is there.") : t.words(job)
                 return message("exclamationmark.triangle.fill", .systemOrange, L("The size has not been changed"), words, [close, again])

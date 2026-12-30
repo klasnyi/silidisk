@@ -32,9 +32,9 @@ extension Browser {
         let why: String
         switch true {
         case known == nil && p.used == nil: why = L("It cannot be smaller: the partition is not connected, and nobody knows how much its files need.")
+        case format == .ntfs && known == nil: why = L("At least about \(bytes(least > 10_000_000_000 ? (least + 999_999_999) / 1_000_000_000 * 1_000_000_000 : least)): so much the files need. The app knows it exactly after the password, before anything is changed.")
         case least == Gap.least: why = L("At least \(bytes(least)): the app makes no smaller partitions.")
         case byMac: why = L("At least \(bytes(least)): so much its files and earlier states of them need.")
-        case format == .ntfs && known == nil: why = L("At least about \(bytes(least > 10_000_000_000 ? (least + 999_999_999) / 1_000_000_000 * 1_000_000_000 : least)): so much the files need. The app knows it exactly after the password, before anything is changed.")
         case format == .ntfs: why = L("At least \(bytes(least)).")
         default: why = L("At least \(bytes(least)): so much the files need.")
         }
@@ -64,7 +64,7 @@ extension Browser {
             box([column([row([label(L("New size"), 13, .semibold), field], spacing: 24), hint], spacing: 6)]), place,
         ]
         if p.isShort {
-            body.insert(box([text(L("The last change of the size was not finished: Windows and macOS see only \(bytes(p.length ?? 0)) of this partition. The files are there. Choose a size and do it once more."), 12)]), at: 2)
+            body.insert(box([text(L("Windows and macOS see only \(bytes(p.length ?? 0)) of this partition: a change of its size was not finished, or another program left it so. The files are there. Choose a size."), 12)]), at: 2)
         }
         switch format {
         case .ntfs:
@@ -86,7 +86,7 @@ extension Browser {
         case .exFAT, .fat32:
             body.append(
                 box([
-                    text(L("macOS cannot change the size of \(format.name). The app copies the files to this Mac, checks the copy, makes the partition anew, returns them and checks every file once more. The files take \(bytes(p.used ?? 0)), this Mac has \(bytes(work.room())) available.") + beside, 12),
+                    text(L("macOS cannot change the size of \(format.name). The app copies the files to this Mac, checks the copy, makes the partition anew, returns them and checks every file once more. The files take \(bytes(p.used ?? 0)), this Mac has \(bytes(work.room())) available.") + (others ? " " + L("The other partitions are disconnected at the beginning and once more when the files are copied. Do not open files on them meanwhile, or the work will be stopped. They will not change.") : ""), 12),
                     text(gone(p), 12),
                 ]))
             // Whatever may be wrong with the table is known before the files are copied.

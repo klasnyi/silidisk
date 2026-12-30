@@ -241,7 +241,12 @@ private func checkSizeThroughThisMac(_ folder: String, _ table: String) {
         check("\(kind), a partition beside is in use: it is known before anything is copied", early as? Trouble == .busy([getpid()]) && partition().mounts.count == 1 && same(), "\(String(describing: early)) \(i.disk.partitions)")
         // macOS writes small files to FAT32 slowly: there one size is enough.
         for size in kind == "ExFAT" ? [400 * MB, 800 * MB] : [400 * MB] {
-            let trouble = desk.attempt(i, .resize(partition(), size), moved: at(.format) { chmod("/dev/r" + i.disk.bsd, 0o600) })
+            var words = "", copying = ""
+            let trouble = desk.attempt(i, .resize(partition(), size), said: { words = $0 }, moved: { step, _ in
+                if step == .copy { copying = words }
+                if step == .format { chmod("/dev/r" + i.disk.bsd, 0o600) }
+            })
+            check("\(kind), \(size / MB) MB: while the files are copied nobody is told to look for a window with the password", copying != L("Waiting for the password in the macOS window"), copying)
             check("\(kind), \(size / MB) MB: the format, the name and every file are there", trouble == nil && partition().size == size && partition().format == format && partition().start == start && partition().label == name && same(), "\(String(describing: trouble)) \(difference(was.0, told(rootOf(i)))) \(partition())")
         }
         // The power goes when the partition is empty already.

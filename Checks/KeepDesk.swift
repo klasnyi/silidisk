@@ -12,11 +12,11 @@ struct Desk {
     func clear() { kept.forEach { $0.remove() } }
     func copied(_ path: String) -> String { try! FileManager.default.contentsOfDirectory(at: home, includingPropertiesForKeys: nil)[0].path + "/files/" + path }
 
-    func attempt(_ i: Image, _ job: Job, tools: Tools = ownTools, stop: Stop = Stop(), moved: @escaping Moved = { _, _ in }) -> Error? {
+    func attempt(_ i: Image, _ job: Job, tools: Tools = ownTools, stop: Stop = Stop(), said: (String) -> Void = { _ in }, moved: @escaping Moved = { _, _ in }) -> Error? {
         for bsd in [i.disk.bsd] + i.disk.partitions.map(\.bsd) { chmod("/dev/r" + bsd, 0o600) }
         return autoreleasepool {
             do {
-                try performKeepingInChecks(job, i.disk, moved: moved, stop: stop, tools: tools, home: home)
+                try performKeepingInChecks(job, i.disk, said: said, moved: moved, stop: stop, tools: tools, home: home)
                 return nil
             } catch { return error }
         }
