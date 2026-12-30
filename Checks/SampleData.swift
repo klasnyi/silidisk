@@ -49,6 +49,16 @@ var fromWindows: Disk {
     d.partitions[0].mounted = ["/Volumes/sample"]
     return d
 }
+/// The same large disk with both partitions connected.
+var toResize: Disk {
+    var d = sampleDisks[1]
+    for i in d.partitions.indices {
+        d.partitions[i].mounts = ["/Volumes/sample \(i)"]
+        d.partitions[i].mounted = d.partitions[i].mounts
+    }
+    d.gaps = [Gap(start: 801 * GB, size: 189_000 << 20)]
+    return d
+}
 let left = Kept(serial: sampleDisks[0].serial, size: sampleDisks[0].size, start: nil, name: movies, files: 1204, bytes: 12_400_000_000)
 /// The only partition has been deleted.
 var divided: Disk {
@@ -81,7 +91,7 @@ func sampleWork(
             if attempts > 1 { disks.removeAll { $0.id == d.id } }
             done(attempts == 1 ? .busy([]) : nil, disks)
         },
-        change: { d, job, said, done in
+        change: { d, job, _, said, done in
             said(L("Changing the partition table"))
             after(2) {
                 if job.purpose != nil, d.partitions.contains(where: { $0.format == nil }) { return done(.lost, disks) }

@@ -36,6 +36,16 @@ struct MBR {
         sector.replaceSubrange(
             Self.place(free)..<Self.place(free + 1), with: [0, 0xFE, 0xFF, 0xFF, 7, 0xFE, 0xFF, 0xFF] + bytes(start) + bytes(size))
     }
+
+    mutating func resize(_ start: Int64, _ size: Int64) throws {
+        let unit = Int64(sector.count)
+        guard let i = (0..<4).first(where: { !isFree($0) && line($0).start == start }), size > 0, (start + size) / unit <= 1 << 32,
+            !lines.contains(where: { $0.isOdd || $0.start > start && $0.start < start + size })
+        else { throw Trouble.odd }
+        let at = Self.place(i)
+        sector.replaceSubrange(at + 5..<at + 8, with: [0xFE, 0xFF, 0xFF])
+        sector.replaceSubrange(at + 12..<at + 16, with: (0..<4).map { UInt8(truncatingIfNeeded: (size / unit) >> (8 * $0)) })
+    }
 }
 
 /// Tables the app has read itself, or left behind after its own work: there is nothing in them that macOS does not show.
@@ -54,16 +64,19 @@ final class Known {
     func mustRead(_ d: Disk) -> Bool { d.table == .mbr && d.holes && !has(d) }
 }
 
-/// `fd` is the whole disk. The table has to be the one the person has seen: every partition is there, and nothing that was not shown.
+/// Every partition the person has seen is there, and nothing that was not shown.
+private func isTheSame(_ lines: [[Int64]], _ d: Disk) -> Bool {
+    lines.count == d.entries && d.partitions.allSatisfy { lines.contains([$0.start, $0.size]) }
+}
+
+/// `fd` is the whole disk. The table has to be the one the person has seen.
 @discardableResult
 func readTable(_ fd: Int32, _ d: Disk) throws -> MBR {
     var b = [UInt8](repeating: 0, count: d.sector)
     guard pread(fd, &b, b.count, 0) == b.count else { throw Trouble.unchanged(nil) }
     guard let table = MBR(b) else { throw Trouble.odd }
     let lines = table.lines
-    guard lines.count == d.entries, !lines.contains(where: \.isOdd),
-        d.partitions.allSatisfy({ p in lines.contains { $0.start == p.start && $0.size == p.size } })
-    else { throw Trouble.odd }
+    guard !lines.contains(where: \.isOdd), isTheSame(lines.map { [$0.start, $0.size] }, d) else { throw Trouble.odd }
     return table
 }
 
@@ -79,4 +92,140 @@ func addToTable(_ fd: Int32, _ d: Disk, _ start: Int64, _ size: Int64, _ before:
     guard pwrite(fd, table.sector, table.sector.count, 0) == table.sector.count, pread(fd, &now, now.count, 0) == now.count,
         now == table.sector
     else { throw Trouble.failed(nil) }
+}
+
+/// The new partition table, GPT: a header of one sector, a list, and a copy of both at the end of the disk. macOS never uses the copy: with
+/// a header that does not fit its list it shows no partitions at all (seen 30.12.2026).
+struct GPT {
+    /// The header and where it lies, in sectors.
+    private var head: [UInt8], copy: [UInt8], back: Int64
+    private(set) var list: [UInt8]
+    private let one: Int, sector: Int
+    private static let near: Int64 = 2  // where the first list usually lies
+    private var far: Int64 { number(copy, 72) }
+    private var place: Int64 { number(head, 72) }
+    private var last: Int64 { number(head, 48) }
+
+    init(_ fd: Int32, _ sector: Int) throws {
+        func read(_ at: Int64, _ count: Int) throws -> [UInt8] {
+            var b = [UInt8](repeating: 0, count: count)
+            guard at > 0, at < 1 << 52, pread(fd, &b, count, off_t(at) * off_t(sector)) == count else { throw Trouble.odd }
+            return b
+        }
+        func header(_ at: Int64) throws -> [UInt8] {
+            let b = try read(at, sector)
+            let size = Int(number(b, 12, 4))
+            guard b.starts(with: Array("EFI PART".utf8)), size >= 92, size <= sector, number(b, 24) == at, number(b, 16, 4) == Self.sum(b, size) else {
+                throw Trouble.odd
+            }
+            return b
+        }
+        self.sector = sector
+        head = try header(1)
+        back = number(head, 32)
+        copy = try header(back)
+        one = Int(number(head, 84, 4))
+        let count = Int(number(head, 80, 4)) * one
+        guard one >= 128, one % 8 == 0, count > 0, count <= 1 << 20, number(copy, 80, 8) == number(head, 80, 8) else { throw Trouble.odd }
+        list = try read(number(head, 72), (count + sector - 1) / sector * sector)
+        guard number(head, 88, 4) == Int64(crc32(list.prefix(count))) else { throw Trouble.odd }
+        // The copy of the list has to lie behind all partitions and before its header: it is written there without another look.
+        let sectors = Int64(list.count / sector)
+        guard far > last, far + sectors <= back, place == far || place >= Self.near && place + sectors <= number(head, 40) else { throw Trouble.odd }
+    }
+
+    private static func sum(_ b: [UInt8], _ size: Int) -> Int64 {
+        var b = Array(b.prefix(size))
+        b.replaceSubrange(16..<20, with: [0, 0, 0, 0])
+        return Int64(crc32(b[...]))
+    }
+
+    /// Those that are taken: which one, where it is, in bytes.
+    var lines: [(index: Int, start: Int64, size: Int64)] {
+        (0..<Int(number(head, 80, 4))).filter { i in list[i * one..<i * one + 16].contains { $0 != 0 } }.map { i in
+            let (from, to) = (number(list, i * one + 32), number(list, i * one + 40))
+            return (i, from * Int64(sector), (to - from + 1) * Int64(sector))
+        }
+    }
+
+    mutating func resize(_ start: Int64, _ size: Int64) throws {
+        guard let line = lines.first(where: { $0.start == start }), size > 0, size % Int64(sector) == 0,
+            // A disk copied to a larger one has a table for the smaller.
+            (start + size) / Int64(sector) - 1 <= last, !lines.contains(where: { $0.start > start && $0.start < start + size })
+        else { throw Trouble.odd }
+        put(&list, line.index * one + 40, (start + size) / Int64(sector) - 1)
+    }
+
+    /// The first header is right all the time: while its list is written, it looks at the list of the copy. `write` puts the bytes into
+    /// such a sector, and they are on the disk when it returns.
+    mutating func write(_ fd: Int32, _ write: ([UInt8], Int64) throws -> Void) throws {
+        func leading(_ h: [UInt8], to place: Int64) -> [UInt8] {
+            var h = h
+            put(&h, 72, place)
+            put(&h, 88, Int64(crc32(list.prefix(Int(number(h, 80, 4)) * one))), 4)
+            put(&h, 16, Self.sum(h, Int(number(h, 12, 4))), 4)
+            return h
+        }
+        var near = place
+        if place == far {
+            // The power has gone in the middle of this once: both headers look at one list, and it must not be touched yet.
+            near = Self.near
+            var now = list
+            guard pread(fd, &now, now.count, off_t(far) * off_t(sector)) == now.count, number(head, 40) >= near + Int64(list.count / sector) else { throw Trouble.odd }
+            let new = list
+            list = now
+            try write(now, near)
+            try write(leading(head, to: near), 1)
+            list = new
+        }
+        try write(list, far)
+        copy = leading(copy, to: far)
+        try write(copy, back)
+        try write(leading(head, to: far), 1)
+        try write(list, near)
+        head = leading(head, to: near)
+        try write(head, 1)
+    }
+}
+
+private func number(_ b: [UInt8], _ at: Int, _ count: Int = 8) -> Int64 { (0..<count).reduce(0) { $0 | Int64(b[at + $1]) << (8 * $1) } }
+private func put(_ b: inout [UInt8], _ at: Int, _ n: Int64, _ count: Int = 8) {
+    for i in 0..<count { b[at + i] = UInt8(truncatingIfNeeded: n >> (8 * i)) }
+}
+
+/// The sum of GPT, the one of ZIP and Ethernet.
+func crc32(_ b: ArraySlice<UInt8>) -> UInt32 {
+    ~b.reduce(~0) { sum, byte in (0..<8).reduce(sum ^ UInt32(byte)) { s, _ in s >> 1 ^ (s & 1 == 1 ? 0xEDB8_8320 : 0) } }
+}
+
+/// Everything written so far is on the disk after this: DKIOCSYNCHRONIZECACHE from <sys/disk.h>.
+func flush(_ fd: Int32) throws { guard ioctl(fd, 0x2000_6416) == 0 else { throw Trouble.failed(nil) } }
+
+/// The partition that starts at `start` gets another size in the table, and nothing else on the disk changes. `fd` is the whole disk, open
+/// for writing by nobody else. The table has to be the one the person has seen. `before`: what has to be done when that is known.
+func resizeInTable(_ fd: Int32, _ d: Disk, _ start: Int64, _ size: Int64, _ before: () throws -> Void) throws {
+    if d.table == .mbr {
+        var table = try readTable(fd, d)
+        try table.resize(start, size)
+        try before()
+        guard pwrite(fd, table.sector, table.sector.count, 0) == table.sector.count else { throw Trouble.failed(nil) }
+        try flush(fd)
+        guard try MBR(first(fd, d.sector))?.sector == table.sector else { throw Trouble.failed(nil) }
+        return
+    }
+    var table = try GPT(fd, d.sector)
+    guard isTheSame(table.lines.map { [$0.start, $0.size] }, d) else { throw Trouble.odd }
+    try table.resize(start, size)
+    try before()
+    try table.write(fd) { b, at in
+        guard pwrite(fd, b, b.count, off_t(at) * off_t(d.sector)) == b.count else { throw Trouble.failed(nil) }
+        try flush(fd)
+    }
+    guard try GPT(fd, d.sector).list == table.list else { throw Trouble.failed(nil) }
+}
+
+private func first(_ fd: Int32, _ sector: Int) throws -> [UInt8] {
+    var b = [UInt8](repeating: 0, count: sector)
+    guard pread(fd, &b, sector, 0) == sector else { throw Trouble.failed(nil) }
+    return b
 }

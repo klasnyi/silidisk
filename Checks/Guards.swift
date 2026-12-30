@@ -280,7 +280,7 @@ func checkGuards() {
     out.press(L("Done"))
     check("taken out after formatting: its page is not shown", !out.texts.contains("KINO"), "\(out.texts)")
     var refusing = sampleWork()
-    refusing.change = { _, _, _, done in done(.password, sampleDisks) }
+    refusing.change = { _, _, _, _, done in done(.password, sampleDisks) }
     let repeated = formatted(refusing)
     repeated.browser.update(later)
     repeated.wait(0.1)
@@ -297,7 +297,7 @@ func checkGuards() {
         "a part of a RAID set: no way to erase it",
         shared.find(L("Format Disk…"))?.isEnabled == false && shared.find(L("Open")) == nil, "\(shared.texts)")
     var vanished = sampleWork()
-    vanished.change = { _, _, _, done in done(nil, []) }
+    vanished.change = { _, _, _, _, done in done(nil, []) }
     check(
         "the disk is not found after the work: the window does not say it is ready",
         !formatted(vanished).texts.contains { $0.contains(L("The disk “\(movies)” is ready")) })

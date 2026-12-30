@@ -3,7 +3,7 @@ Run: ./build.sh guards [words]: with words, only those whose check has one of th
 import concurrent.futures as cf, glob, os, shutil, subprocess as sp, sys, tempfile, threading
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ENGINE, HEADER = os.environ['SILIDISK_LIBRARY'], os.environ['SILIDISK_HEADER']
-E, B, R, P, C, J, T, D, F, K, A, W, N, V, S, Q, H, Y, Z, O, G, X, U = (f'Sources/{n}.swift' for n in ('Eraser', 'Browser', 'Reader', 'Pages', 'Changer', 'Job', 'Table', 'Disk', 'Files', 'Keeper', 'Kept', 'KeepPages', 'NTFS', 'Views', 'System', 'Returner', 'Watch', 'Carrier', 'Shelf', 'OpenFiles', 'FilesPage', 'Places', 'FilesTable'))
+E, B, R, P, C, J, T, D, F, K, A, W, N, V, S, Q, H, Y, Z, O, G, X, U, I, L = (f'Sources/{n}.swift' for n in ('Eraser', 'Browser', 'Reader', 'Pages', 'Changer', 'Job', 'Table', 'Disk', 'Files', 'Keeper', 'Kept', 'KeepPages', 'NTFS', 'Views', 'System', 'Returner', 'Watch', 'Carrier', 'Shelf', 'OpenFiles', 'FilesPage', 'Places', 'FilesTable', 'Resizer', 'SizePage'))
 CASES = [ # file, what is there, what instead, the check that must notice
     (E, 't.disks().first(where: { $0.id == d.id }) else { throw Trouble.gone }', 't.disks().first(where: { $0.bsd == d.bsd }) else { throw Trouble.gone }', 'connected again, another record in IOKit'),
     (E, '    guard now.serial == d.serial else { throw Trouble.changed }\n', '', 'another serial number'),
@@ -79,15 +79,15 @@ CASES = [ # file, what is there, what instead, the check that must notice
     (E, 'if job.isNew {', 'if false {', 'it is not said that files have been erased'),
     (T, 'line(i).type == 0 && line(i).size == 0', 'line(i).type == 0', 'a line of type 0 with a size'),
     (T, 'line(i).type == 0 && line(i).size == 0', 'sector[Self.place(i)..<Self.place(i + 1)].allSatisfy { $0 == 0 }', 'a line with neither type nor size is free'),
-    (C, 'if job.lost != nil || job.isNew { t.known.add(after) }', 't.known.add(after)', 'renamed: the table has not been read'),
+    (C, 'if job.lost != nil || job.isNew || job.isSize { t.known.add(after) }', 't.known.add(after)', 'renamed: the table has not been read'),
     (C, '        if begun { t.known.forget(d) }\n', '', 'diskutil failed on the way: the table is not known'),
     (T, 'records: d.partitions.map(\\.id)', 'records: []', 'somebody has written to the table'),
     (C, '            _ = try verified(d, t, images)\n            said(L("Changing', '            said(L("Changing', 'another disk while the window with the password is open: the table is not touched'),
     (C, 'let same = job.isNew && now.table == .gpt && ', 'let same = ', 'it is not said that nothing has changed'),
     (C, 'if job.isDone(now, after) {', 'if true {', 'afterwards: it is not called done'),
     (C, '        case Trouble.password where !begun || same: throw Trouble.noAccess\n', '', 'no password for the table'),
-    (T, 'lines.count == d.entries, ', '', 'one more partition in the table: not touched'),
-    (T, 'd.partitions.allSatisfy({ p in lines.contains { $0.start == p.start && $0.size == p.size } })', 'true', 'a partition is not in the table: not touched'),
+    (T, 'lines.count == d.entries && ', '', 'one more partition in the table: not touched'),
+    (T, 'd.partitions.allSatisfy { lines.contains([$0.start, $0.size]) }', 'true', 'a partition is not in the table: not touched'),
     (T, '$0.isOdd || $0.start < start + size && start < $0.start + $0.size', '$0.isOdd', 'over a partition'),
     (T, '[0, 0x05, 0x0F, 0x85, 0xEE]', '[0, 0xEE]', 'an extended partition'),
     (T, '[0, 0x05, 0x0F, 0x85, 0xEE]', '[0, 0x05, 0x0F, 0x85]', 'the table that guards a GPT'),
@@ -143,6 +143,12 @@ CASES = [ # file, what is there, what instead, the check that must notice
     (W, 'if case Trouble.odd = error ?? Trouble.gone, job.place == nil {', 'if false {', 'something hidden, the whole disk'),
     (B, 'format == .ntfs && !changes ?', 'false ?', 'nobody is told there that files can be added'),
     (B, 'changes = !d.locked && d.writable && format', 'changes = !d.locked && format', 'NTFS on a disk with a switch'),
+    (L, '(![.exFAT, .fat32].contains(p.format) || p.canKeep)', 'true', 'not for exFAT that is not connected'),
+    (L, 'if format == .exFAT || format == .fat32 { showKeepWork', 'if false { showKeepWork', 'exFAT: its files go to this Mac first'),
+    (L, 'go.isEnabled = now != nil && agreed', 'go.isEnabled = now != nil', 'NTFS: not before the person has said'),
+    (J, 'size <= d.most(x) && size >= Gap.least && size % Gap.step == 0', 'size >= Gap.least && size % Gap.step == 0', 'not larger than there is place'),
+    (J, 'size >= Gap.least && size % Gap.step == 0\n                && x.format', 'size >= Gap.least\n                && x.format', 'only whole megabytes'),
+    (J, 'case .ntfs: sector == 512', 'case .ntfs: true', 'not for NTFS on sectors of 4096 bytes'),
 ]
 KEEP = [  # the same with the files kept; the last word is the part of `images` that must notice, a few at a time: they work with disks
     (H, 'guard keepsNumber else { return }', 'guard keepsNumber, node.isEmpty else { return }', 'the other disk has another number and stays as it was', 'replaced'),
@@ -300,6 +306,13 @@ KEEP = [  # the same with the files kept; the last word is the part of `images` 
     (X, 'if s.st_flags & UInt32(SF_DATALESS) != 0 { return .cloud }', '', 'only in a cloud', 'carrying'),
     (X, 'return max(now, more ?? 0)', 'return 0', 'as much room as Finder says', 'carrying'),
     (X, '{ $0.starts(with: Array("ntfs".utf8)) }) else', '{ $0.isEmpty }) else', 'dragged from another NTFS disk', 'ntfs'),
+    (I, '[.apfs, .hfs, .ntfs].contains(p.format) || copied', 'true', 'without a copy of the files: refused', 'sizes-gpt'),
+    (I, 'if size < room.least { throw Trouble.tooSmall(room.least, room.wall) }', '', 'smaller than its files', 'sizes-gpt'),
+    (I, 'return !stop.isAsked\n            }', 'return true\n            }', 'stopped by the person', 'sizes-gpt'),
+    (I, 'guard pwrite(fd, zeros, zeros.count, off_t(p.start)) == zeros.count else { throw Trouble.failed(nil) }', '', 'the way back is that very partition', 'sizes-gpt'),
+    (T, '        try write(leading(head, to: far), 1)\n        try write(list, near)', '        try write(list, near)', 'GPT, the power went after write', 'sizes-mac'),
+    (T, 'if place == far {', 'if false {', 'GPT, the power went after write', 'sizes-mac'),
+    (T, '(start + size) / Int64(sector) - 1 <= last, ', '', 'the table is for a smaller disk', 'sizes-mac'),
 ]
 # Without this protection macOS erases whatever is connected in the next five seconds, a real disk as well: never on somebody's Mac.
 if not os.environ.get('CI'): KEEP = [c for c in KEEP if c[4] != 'replaced']; print('The case with another disk connected instead is only for a Mac of GitHub')

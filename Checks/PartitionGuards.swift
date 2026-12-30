@@ -479,7 +479,7 @@ private func checkPartitionPages() {
         choosing.texts.contains { $0.contains(bytes(299_000_000_000)) && $0.contains(exchange) }, "\(choosing.texts)")
     var held = sampleWork()
     var asked: [Partition] = []
-    held.change = { _, _, _, done in done(.busy([]), sampleDisks) }
+    held.change = { _, _, _, _, done in done(.busy([]), sampleDisks) }
     held.holders = { d, _ in
         asked = d.partitions
         return []

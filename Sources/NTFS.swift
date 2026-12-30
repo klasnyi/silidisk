@@ -14,23 +14,26 @@ final class NTFS {
     struct Refused: Error, Equatable { var code: Int32, why: String }
     /// Why the disk must not be written to; the numbers are those of disks.h.
     enum OnlyRead: Int32 { case notClosed = 1, asleep, damaged, smallBlocks }
+    /// What does not let the volume be smaller.
+    enum Wall: Int32 { case files = 1, system, snapshots }
     static let root: UInt64 = 0
 
     private var volume: UnsafeMutableRawPointer?
     private var fd: Int32
+    private let start: Int64
     let size: Int64
     private let sector: Int, writable: Bool
     /// Told if it was to be opened for writing: then it is open for reading.
     private(set) var onlyRead: OnlyRead?
 
-    /// Takes the descriptor over.
-    init(_ fd: Int32, _ size: Int64, _ sector: Int, writable: Bool) throws {
-        (self.fd, self.size, self.sector, self.writable) = (fd, size, sector, writable)
+    /// Takes the descriptor over: that of the partition, or of the whole disk, and then the partition starts at `start`.
+    init(_ fd: Int32, at start: Int64 = 0, _ size: Int64, _ sector: Int, writable: Bool) throws {
+        (self.fd, self.start, self.size, self.sector, self.writable) = (fd, start, size, sector, writable)
         try open()
     }
     private func open() throws {
         var why: Int32 = 0
-        try answer { disks_open_ntfs(fd, UInt64(size), UInt32(sector), writable, &volume, &why, $0, $1) }
+        try answer { disks_open_ntfs(fd, UInt64(start), UInt64(size), UInt32(sector), writable, &volume, &why, $0, $1) }
         onlyRead = nil
         if why != 0 { onlyRead = OnlyRead(rawValue: why) ?? .damaged }
     }
@@ -136,6 +139,28 @@ final class NTFS {
         var free: UInt64 = 0
         try ask { disks_free_ntfs($0, &free, $1, $2) }
         return Int64(free)
+    }
+
+    /// How long the partition has to be at least, how long the volume thinks it is, and what does not let it be smaller.
+    func room() throws -> (least: Int64, now: Int64, wall: Wall) {
+        var (least, now, wall) = (UInt64(0), UInt64(0), Int32(0))
+        try ask { disks_room_ntfs($0, &least, &now, &wall, $1, $2) }
+        return (Int64(least), Int64(now), Wall(rawValue: wall) ?? .system)
+    }
+
+    /// The volume gets the size of such a partition with all its files. `told`: how many bytes of how many have moved; `false` stops it,
+    /// and that is ECANCELED.
+    func resize(_ size: Int64, _ told: (Int64, Int64) -> Bool) throws {
+        try withoutActuallyEscaping(told) { told in
+            var told = told
+            try withUnsafeMutablePointer(to: &told) { p in
+                try ask { v, why, room in
+                    disks_resize_ntfs(
+                        v, UInt64(size), p,
+                        { $0!.assumingMemoryBound(to: ((Int64, Int64) -> Bool).self).pointee(Int64($1), Int64($2)) }, why, room)
+                }
+            }
+        }
     }
 
     /// Everything changed so far is on the disk after this.

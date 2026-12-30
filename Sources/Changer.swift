@@ -1,17 +1,18 @@
 import Foundation
 
 /// The only way to change a disk. Takes the time it needs: not for the main thread.
-func perform(_ job: Job, _ d: Disk, said: (String) -> Void) throws { try perform(job, d, said, Tools(), images: false) }
+func perform(_ job: Job, _ d: Disk, stop: Stop = Stop(), said: (String) -> Void) throws { try perform(job, d, said, Tools(), images: false, stop) }
 
 #if CHECKS
     /// Exists only in the program with the checks, the app is built without it.
-    func performInChecks(_ job: Job, _ d: Disk, said: (String) -> Void = { _ in }, tools: Tools, images: Bool) throws {
-        try perform(job, d, said, tools, images: images)
+    func performInChecks(_ job: Job, _ d: Disk, said: (String) -> Void = { _ in }, tools: Tools, images: Bool, stop: Stop = Stop()) throws {
+        try perform(job, d, said, tools, images: images, stop)
     }
 #endif
 
 /// `images` is true only in the checks.
-func perform(_ job: Job, _ d: Disk, _ said: (String) -> Void, _ t: Tools, images: Bool) throws {
+/// `copied`: the files of the partition are on this Mac, every one of them checked.
+func perform(_ job: Job, _ d: Disk, _ said: (String) -> Void, _ t: Tools, images: Bool, _ stop: Stop = Stop(), copied: Bool = false) throws {
     if case .erase(let p, let name) = job { return try erase(d, p, name, said, t, images: images) }
     let now = try verified(d, t, images)
     guard now.places == d.places, now.table == d.table, now.entries == d.entries, let job = job.on(now) else { throw Trouble.changed }
@@ -38,6 +39,7 @@ func perform(_ job: Job, _ d: Disk, _ said: (String) -> Void, _ t: Tools, images
                 p.container.isEmpty ? ["eraseVolume", kind, first, p.bsd] : ["apfs", "deleteContainer", p.bsd, kind, first, "0"]
             ) { _ in }
             if q == .windows { try makeNTFS(d, at: p.start, job.name, said, t, images) }
+        case .resize(let p, let size): try resize(p, size, now, t, images, stop, copied, said) { begun = true }
         case .create(let g, let size, let q, _):
             try create(g, size, q, job.name, now, t, images, said) { begun = true }
         }
@@ -53,7 +55,7 @@ func perform(_ job: Job, _ d: Disk, _ said: (String) -> Void, _ t: Tools, images
         case Trouble.failed(let code) where !begun || same: throw Trouble.unchanged(code)
         case Trouble.ntfs where !begun || same: throw Trouble.unchanged(nil)
         case Trouble.password where !begun || same: throw Trouble.noAccess
-        case Trouble.password, Trouble.ntfs, Trouble.failed, Trouble.notClosed: throw error
+        case Trouble.password, Trouble.ntfs, Trouble.failed, Trouble.notClosed, Trouble.stopped, Trouble.tooSmall: throw error
         default: throw begun ? Trouble.failed(nil) : error
         }
     }
@@ -62,7 +64,7 @@ func perform(_ job: Job, _ d: Disk, _ said: (String) -> Void, _ t: Tools, images
         guard let after = t.disks().first(where: { $0.id == d.id }) else { throw Trouble.lost }
         if job.isDone(now, after) {
             // Another name says nothing of the table: it was not read for that.
-            if job.lost != nil || job.isNew { t.known.add(after) }
+            if job.lost != nil || job.isNew || job.isSize { t.known.add(after) }
             return
         }
         t.wait()
@@ -111,6 +113,9 @@ extension Job {
                 && after.partitions.contains {
                     $0.start == p.start && $0.format == p.format && $0.label.precomposedStringWithCanonicalMapping == name
                 }
+        case .resize(let p, let size):
+            return others(before, p.start..<p.start + 1) == others(after, p.start..<p.start + 1)
+                && after.partitions.contains { $0.start == p.start && $0.format == p.format && abs($0.size - size) <= Gap.step }
         case .format(let p, let q, _):
             return others(before, p.start..<p.start + 1) == others(after, p.start..<p.start + 1)
                 && after.partitions.contains { $0.start == p.start && $0.format == q.format }
@@ -216,7 +221,7 @@ private func create(
 }
 
 /// The new partition, as soon as the system knows of it.
-private func appeared(_ t: Tools, _ d: Disk, _ look: (Disk) -> Partition?) throws -> Partition {
+func appeared(_ t: Tools, _ d: Disk, _ look: (Disk) -> Partition?) throws -> Partition {
     for _ in 0..<50 {
         guard let now = t.disks().first(where: { $0.id == d.id }) else { throw Trouble.lost }
         if let new = look(now) { return new }

@@ -21,7 +21,8 @@ final class Stop {
     private let lock = NSLock()
     private var asked = false
     func ask() { lock.withLock { asked = true } }
-    func check() throws { if lock.withLock({ asked }) { throw KeepTrouble.stopped } }
+    var isAsked: Bool { lock.withLock { asked } }
+    func check() throws { if isAsked { throw KeepTrouble.stopped } }
 }
 
 /// What is going on, and how much of it is done, from 0 to 1.
@@ -53,6 +54,8 @@ extension Job {
             // What macOS does not show would be lost without a word.
             d.partitions.count == 1 && d.entries <= 2 ? d.partitions.first.flatMap { $0.canKeep ? $0 : nil } : nil
         case .format(let p, _, _): d.partitions.first { $0.start == p.start && $0.size == p.size && $0.canKeep }
+        case .resize(let p, _):
+            p.format == .exFAT || p.format == .fat32 ? d.partitions.first { $0.start == p.start && $0.size == p.size && $0.canKeep } : nil
         case .create, .delete, .rename: nil
         }
     }
@@ -110,7 +113,7 @@ private func performKeeping(
         try stop.check()
         try release(p, before, t)
         do {
-            try perform(job, now, said, t, images: images)
+            try perform(job, now, said, t, images: images, copied: true)
             said(" ")
         } catch {
             // Only what is known to have happened before anything was written lets the copy go.
@@ -157,7 +160,7 @@ extension Trouble {
     /// Whether something may have been written to the disk.
     fileprivate var touched: Bool {
         switch self {
-        case .gone, .changed, .locked, .image, .notWhole, .readOnly, .unsuitable, .busy, .noAccess, .odd, .notClosed, .unchanged: false
+        case .gone, .changed, .locked, .image, .notWhole, .readOnly, .unsuitable, .busy, .noAccess, .odd, .notClosed, .unchanged, .tooSmall, .stopped: false
         case .lost, .password, .ntfs, .failed: true
         }
     }

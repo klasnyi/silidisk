@@ -46,6 +46,7 @@ struct Stage {
     }
     /// The page on the right, without the list of disks.
     var texts: [String] { all(NSTextField.self, in: browser.splitViewItems[1].viewController.view).map(\.stringValue) }
+    func count(_ title: String) -> Int { all(ActionButton.self).filter { $0.title == title }.count }
     func find(_ title: String) -> ActionButton? { all(ActionButton.self).first { $0.title == title || $0.accessibilityLabel() == title } }
     /// `n`: which of the buttons with this title, from the top.
     func press(_ title: String, _ n: Int = 0) {

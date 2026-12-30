@@ -212,20 +212,20 @@ final class NameField: NSTextField, NSTextFieldDelegate {
     }
 }
 
-/// How much of the free place to take: a slider and a number, whichever is handier.
+/// How large a partition has to be: a slider and a number, whichever is handier.
 final class SizeField: NSView {
-    private let most: Int64, slider = NSSlider(), number = NameField(string: "")
+    private let most: Int64, least: Int64, slider = NSSlider(), number = NameField(string: "")
     private(set) var size: Int64?  // nil: what is typed is not a size that fits
     var changed: () -> Void = {}
 
-    init(_ most: Int64) {
-        self.most = most
-        size = most
+    init(_ most: Int64, least: Int64 = Gap.least, now: Int64? = nil) {
+        (self.most, self.least) = (most, least)
+        size = now ?? most
         super.init(frame: .zero)
-        slider.minValue = Double(Gap.least)
+        slider.minValue = Double(least)
         slider.maxValue = Double(most)
-        slider.doubleValue = Double(most)
-        slider.isEnabled = most > Gap.least
+        slider.doubleValue = Double(now ?? most)
+        slider.isEnabled = most > least
         slider.target = self
         slider.action = #selector(moved)
         slider.setAccessibilityLabel(L("Size"))
@@ -259,11 +259,11 @@ final class SizeField: NSView {
         let n = Double(number.stringValue.replacingOccurrences(of: ",", with: ".").filter { !$0.isWhitespace })
         // «All of it» as it was written here is all of it, though the number is rounded.
         let v = n.map { $0 == Double(shown(most)) ? most : Int64(max(0, min($0, 1e6)) * 1e9) }
-        size = v.flatMap { $0 >= Gap.least && $0 <= most ? fit($0) : nil }
+        size = v.flatMap { $0 >= least && $0 <= most ? fit($0) : nil }
         if let size { slider.doubleValue = Double(size) }
         changed()
     }
-    private func fit(_ n: Int64) -> Int64 { min(most, max(Gap.least, n) / Gap.step * Gap.step) }
+    private func fit(_ n: Int64) -> Int64 { min(most, max(least, n) / Gap.step * Gap.step) }
     private func shown(_ n: Int64) -> String { String(format: most > 20_000_000_000 ? "%.1f" : "%.2f", Double(n) / 1e9) }
     private func write() {
         number.stringValue = shown(size ?? most).replacingOccurrences(of: ".", with: locale.decimalSeparator ?? ".")

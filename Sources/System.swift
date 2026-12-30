@@ -39,9 +39,9 @@ func output(_ tool: String, _ arguments: [String]) throws -> String {
 /// Runs diskutil and hands over its lines as they come.
 func runDiskutil(_ arguments: [String], _ line: (String) -> Void) throws {
     // Not looked for by its form: the name of a volume may be «disk5» too.
-    let place = ["apfs": 2, "addPartition": 1, "partitionDisk": 1, "rename": 1][arguments[0]] ?? arguments.count - 1
+    let place = ["apfs": 2, "addPartition": 1, "partitionDisk": 1, "rename": 1, "resizeVolume": 1][arguments[0]] ?? arguments.count - 1
     let disk = String(arguments[place].firstMatch(of: #/^disk[0-9]+/#)?.output ?? "")
-    let watch = Watch(disk, keepsNumber: ["eraseDisk", "eraseVolume", "addPartition", "partitionDisk", "apfs", "rename"].contains(arguments[0]))
+    let watch = Watch(disk, keepsNumber: ["eraseDisk", "eraseVolume", "addPartition", "partitionDisk", "apfs", "rename", "resizeVolume"].contains(arguments[0]))
     defer { watch.end() }
     guard !watch.isGone else { throw Trouble.failed(nil) }  // whatever has this number a moment later is another disk
     let pipe = Pipe()
@@ -178,6 +178,11 @@ private func answer(_ arguments: [String]) throws -> [String: Any] {
 func countSnapshots(_ volume: String) throws -> Int {
     guard let all = try answer(["apfs", "listSnapshots", volume, "-plist"])["Snapshots"] as? [Any] else { throw Trouble.unchanged(nil) }
     return all.count
+}
+
+/// How small macOS can make a partition of its own.
+func leastByMac(_ p: Partition) throws -> Int64? {
+    try answer((p.container.isEmpty ? ["resizeVolume"] : ["apfs", "resizeContainer"]) + [p.bsd, "limits", "-plist"])["MinimumSizeNoGuard"] as? Int64
 }
 
 /// APFS keeps the volume locked with a password; the new format would not.

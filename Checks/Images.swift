@@ -170,6 +170,7 @@ func checkImages(in folder: String, _ part: String) {
         } catch { check("the work goes on to the end", false, "\(error)") }
     case "writing", "pulled": checkWriting(folder, pulled: part == "pulled")
     case "carrying": checkCarrying(folder)
+    case "sizes-mbr", "sizes-gpt", "sizes-mac": checkSizes(folder, part.suffix(3).uppercased())
     case "page": checkFilesWindow(folder)
     default: checkWindowAndEvents(folder)
     }
@@ -475,7 +476,7 @@ private func checkWindowAndEvents(_ folder: String) {
             do { try eject(d) } catch { trouble = error as? Trouble }
             done(trouble, mine())
         },
-        change: { d, job, said, done in
+        change: { d, job, _, said, done in
             DispatchQueue.global().async {
                 var trouble: Trouble?
                 do {

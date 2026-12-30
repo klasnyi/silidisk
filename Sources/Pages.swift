@@ -227,7 +227,7 @@ extension Browser {
             promise = L("I understand that all files on the partition “\(x.name)” will be deleted")
             was = [told(x, named: true)]
             will = [L("An empty partition. \(p.title).")]
-        case .delete(let x), .rename(let x, _):
+        case .delete(let x), .rename(let x, _), .resize(let x, _):
             title = L("Delete the partition “\(x.name)”?")
             doing = L("Delete Partition")
             warning = L("All files on the partition will be deleted and cannot be recovered")
@@ -310,9 +310,13 @@ extension Browser {
         case .create: title = L("Creating the partition “\(job.name)”")
         case .delete(let p): title = L("Deleting the partition “\(p.name)”")
         case .rename(let p, _): title = L("Renaming the partition “\(p.name)”")
+        case .resize(let p, _): title = L("Changing the size of “\(p.name)”")
         }
-        message(d.kind.symbol, .controlAccentColor, title, L("Do not disconnect the disk until the work is done."), [], extra: [bar, words])
-        work.change(d, job, { words.stringValue = $0 }) { [unowned self] trouble, now in
+        let stop = Stop()
+        // Files on NTFS may take hours to move, and between two of them the work may be left.
+        let end = job.isSize && job.purpose == .windows ? [button(L("Stop")) { stop.ask() }] : []
+        message(d.kind.symbol, .controlAccentColor, title, L("Do not disconnect the disk until the work is done."), end, extra: [bar, words])
+        work.change(d, job, stop, { words.stringValue = $0 }) { [unowned self] trouble, now in
             disks = now
             finished(trouble, d, job)
         }
@@ -324,7 +328,7 @@ extension Browser {
         if case .busy(let pids) = trouble {
             // Only the partition that was to be changed is asked about.
             var held = d
-            if let place = job.place, !job.isNew { held.partitions.removeAll { $0.start != place } }
+            if let place = job.place, !job.isNew, !job.isSize { held.partitions.removeAll { $0.start != place } }
             return showDisk(d, .held(work.holders(held, pids), changing: true))
         }
         if let trouble { showFailed(d, job, trouble) } else { showDone(d, job, before: old, kept: kept) }
@@ -338,6 +342,9 @@ extension Browser {
         case .erase:
             p = d.partitions.first
             title = L("The disk “\(d.name)” is ready")
+        case .resize(let x, _):
+            p = d.partitions.first { $0.start == x.start }
+            title = L("“\(p?.name ?? job.name)” is \(bytes(p?.size ?? 0)) now")
         case .format(let x, _, _):
             p = d.partitions.first { $0.start == x.start }
             title = L("The partition “\(p?.name ?? job.name)” is ready")
@@ -350,7 +357,8 @@ extension Browser {
         let free = p.used.map { " " + L("\(bytes(p.size - $0)) available.") } ?? ""
         message(
             "checkmark.circle.fill", .systemGreen, title,
-            (kept ? L("All files are back, and every one of them has been checked.") + " " : "") + (p.format?.note ?? "") + free,
+            (kept ? L("All files are back, and every one of them has been checked.") : job.isSize ? L("The files are in their places.") : "")
+                + (job.isSize ? free : (kept ? " " : "") + (p.format?.note ?? "") + free),
             [
                 button(L("Open in Finder")) { [unowned self] in open(p) },
                 primary(button(L("Done")) { [unowned self] in showDisk(shown ?? d) }),
@@ -367,11 +375,20 @@ extension Browser {
         case .create: title = L("The partition could not be created")
         case .delete: title = L("The partition could not be deleted")
         case .rename: title = L("The partition could not be renamed")
+        case .resize: title = L("The size could not be changed")
         }
         let close = button(L("Close")) { [unowned self] in if here { showDisk(shown ?? d) } else { start() } }
         if case .erase = job, here {
             let again = primary(button(L("Repeat")) { [unowned self] in showChoice(shown ?? d, .disk) })
             return message("xmark.circle.fill", .systemRed, title, t.words(job), [close, again])
+        }
+        if case .resize(let p, _) = job, here {
+            var known: Int64?
+            if case .tooSmall(let n, _) = t { known = n }
+            if known != nil || t == .stopped {
+                let again = primary(button(L("Choose Another Size")) { [unowned self] in showSize(shown ?? d, p, least: known) })
+                return message("exclamationmark.triangle.fill", .systemOrange, L("The size has not been changed"), t.words(job), [close, again])
+            }
         }
         message("xmark.circle.fill", .systemRed, title, t.words(job), [primary(close)])
     }

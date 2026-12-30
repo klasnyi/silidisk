@@ -4,7 +4,14 @@ import AppKit
 struct Work {
     var open: (Partition, @escaping (Bool) -> Void) -> Void
     var eject: (Disk, @escaping (Trouble?, [Disk]) -> Void) -> Void
-    var change: (Disk, Job, @escaping (String) -> Void, @escaping (Trouble?, [Disk]) -> Void) -> Void
+    var change: (Disk, Job, Stop, @escaping (String) -> Void, @escaping (Trouble?, [Disk]) -> Void) -> Void
+    /// How small macOS can make a partition of its own.
+    var least: (Partition, @escaping (Int64?) -> Void) -> Void = { p, done in
+        DispatchQueue.global(qos: .userInitiated).async {
+            let least = try? leastByMac(p)
+            DispatchQueue.main.async { done(least) }
+        }
+    }
     var holders: (Disk, [pid_t]) -> [Holder]
     /// Another format with the files kept, and the way back for files an interrupted work has left on this Mac.
     var keep: (Disk, Job, Stop, @escaping (String) -> Void, @escaping Moved, @escaping (Error?, [Disk]) -> Void) -> Void
@@ -23,8 +30,8 @@ struct Work {
                 mounts.forEach { NSWorkspace.shared.open(URL(fileURLWithPath: $0)) }
             }
         }, eject: { d, done in aside({ try Silidisk.eject(d) }, done) },
-        change: { d, job, said, done in
-            aside({ try perform(job, d) { s in DispatchQueue.main.async { said(s) } } }, done)
+        change: { d, job, stop, said, done in
+            aside({ try perform(job, d, stop: stop) { s in DispatchQueue.main.async { said(s) } } }, done)
         },
         holders: Silidisk.holders,
         keep: { d, job, stop, said, moved, done in
@@ -75,7 +82,7 @@ final class Browser: NSSplitViewController {
     let sidebar = Sidebar()
     let pages = NSViewController()
     let work: Work
-    private var page = Page.empty, notice: Notice?, ejected: UInt64 = 0
+    private(set) var page = Page.empty, notice: Notice?, ejected: UInt64 = 0
     var shown: Disk?, consent: Job?, target = Target.disk
     var keeps = true, kept: Kept?, problem: KeepTrouble.Problem?, waiting: [Kept]  // files of disks that are on this Mac
     var busy: Bool { page == .work }
@@ -328,7 +335,7 @@ final class Browser: NSSplitViewController {
             let name = label(p.name, 13, .semibold)
             let changes = !d.locked && d.writable && format == .ntfs
             words = [
-                changes ? row([name, spacer(), button(L("Change Files…")) { [unowned self] in openFiles(d, p) }]) : name, text(space, 13, .labelColor), text(format == .ntfs && !changes ? L("Format: NTFS. macOS only reads such disks.") : format.note),
+                changes ? row([name, spacer(), button(L("Change Files…")) { [unowned self] in openFiles(d, p) }]) : name, offersSize(d, p) ? row([text(space, 13, .labelColor), spacer(), button(L("Change Size…")) { [unowned self] in showSize(d, p) }]) : text(space, 13, .labelColor), text(format == .ntfs && !changes ? L("Format: NTFS. macOS only reads such disks.") : format.note),
             ]
         }
         var buttons: [NSView] = []

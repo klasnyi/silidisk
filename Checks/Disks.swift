@@ -5,6 +5,17 @@ func makeDisks(in folder: String) {
     var list: [[String: Any]] = []
     var kept: [String: String] = [:]  // the files before their disk got another format
     var dates: [String: [Int64]] = [:]  // when they were made and changed, for the disk written past macOS
+    func expect(_ w: Written) {
+        // Windows shows what a Mac writes in place of the characters it does not take.
+        func there(_ path: String) -> String {
+            path.split(separator: "/").map { n in
+                let n = n.replacing(":", with: "\u{F022}").replacing("?", with: "\u{F025}")
+                return n.hasSuffix(".") ? n.dropLast() + "\u{F029}" : n
+            }.joined(separator: "/").precomposedStringWithCanonicalMapping
+        }
+        kept = Dictionary(uniqueKeysWithValues: w.files.map { (there($0.key), sum(Data($0.value.data))) })
+        dates = Dictionary(uniqueKeysWithValues: w.files.map { (there($0.key), [$0.value.made, $0.value.changed]) })
+    }
     func disk(_ name: String, _ table: String, _ parts: [String], becomes: String? = nil, _ work: (Image, (Job) -> Void, (String) -> Partition) -> Void) {
         let i = Image(folder, "3g")
         i.layout([table] + parts)
@@ -70,16 +81,22 @@ func makeDisks(in folder: String) {
             let v = try openToWrite(i)
             let w = try writeFiles(v)
             try v.close()
-            // Windows shows what a Mac writes in place of the characters it does not take.
-            func there(_ path: String) -> String {
-                path.split(separator: "/").map { n in
-                    let n = n.replacing(":", with: "\u{F022}").replacing("?", with: "\u{F025}")
-                    return n.hasSuffix(".") ? n.dropLast() + "\u{F029}" : n
-                }.joined(separator: "/").precomposedStringWithCanonicalMapping
-            }
-            kept = Dictionary(uniqueKeysWithValues: w.files.map { (there($0.key), sum(Data($0.value.data))) })
-            dates = Dictionary(uniqueKeysWithValues: w.files.map { (there($0.key), [$0.value.made, $0.value.changed]) })
+            expect(w)
         } catch { check("written: the work goes on to the end", false, "\(error)") }
+    }
+    for table in ["MBR", "GPT"] {
+        disk("resized-" + table.lowercased(), table, ["ExFAT", "ONE", "R"]) { i, act, p in
+            act(.format(p("ONE"), .windows, "Другой размер"))
+            do {
+                let v = try openToWrite(i)
+                let w = try writeFarFiles(v, 1200)
+                try v.close()
+                insist("mount", i.disk.partitions[0].bsd)
+                act(.resize(p("Другой размер"), 700 << 20))
+                act(.resize(p("Другой размер"), 1500 << 20))
+                expect(w)
+            } catch { check("resized: the work goes on to the end", false, "\(error)") }
+        }
     }
     disk("carried", "MBR", ["ExFAT", "ONE", "R"]) { i, act, p in
         act(.format(p("ONE"), .windows, "Со страницы"))

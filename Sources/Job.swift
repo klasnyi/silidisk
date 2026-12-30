@@ -7,18 +7,20 @@ enum Job: Equatable {
     case create(Gap, Int64, Purpose, String)
     case delete(Partition)
     case rename(Partition, String)
+    case resize(Partition, Int64)  // its files stay
 
     /// The files of this partition will be lost; the whole disk is another matter.
     var lost: Partition? {
         switch self {
         case .format(let p, _, _), .delete(let p): p
-        case .erase, .create, .rename: nil
+        case .erase, .create, .rename, .resize: nil
         }
     }
 
     var purpose: Purpose? {
         switch self {
         case .erase(let p, _), .format(_, let p, _), .create(_, _, let p, _): p
+        case .resize(let p, _): p.format?.purpose
         case .delete, .rename: nil
         }
     }
@@ -27,7 +29,7 @@ enum Job: Equatable {
     var typed: String {
         switch self {
         case .erase(_, let n), .format(_, _, let n), .create(_, _, _, let n), .rename(_, let n): n
-        case .delete: ""
+        case .delete, .resize: ""
         }
     }
 
@@ -35,18 +37,19 @@ enum Job: Equatable {
     var place: Int64? {
         switch self {
         case .erase: nil
-        case .format(let p, _, _), .delete(let p), .rename(let p, _): p.start
+        case .format(let p, _, _), .delete(let p), .rename(let p, _), .resize(let p, _): p.start
         case .create(let g, _, _, _): g.start
         }
     }
     var isNew: Bool { if case .create = self { true } else { false } }
+    var isSize: Bool { if case .resize = self { true } else { false } }
 
     /// The new name, as it will be on the disk.
     var name: String {
         switch self {
         case .erase(let p, let n), .format(_, let p, let n), .create(_, _, let p, let n): p.diskName(n)
         case .rename(let x, let n): x.format?.purpose?.diskName(n) ?? n
-        case .delete(let p): p.name
+        case .delete(let p), .resize(let p, _): p.name
         }
     }
 
@@ -60,6 +63,9 @@ enum Job: Equatable {
                 && p.problem(d, part: size) == nil && p.nameProblem(n) == nil
         case .delete: d.divisible
         case .rename(let x, let n): x.canBeRenamed && x.format!.purpose!.nameProblem(n) == nil && d.writable
+        case .resize(let x, let size):
+            d.divisible && d.canResize(x) && size != x.size && size <= d.most(x) && size >= Gap.least && size % Gap.step == 0
+                && x.format!.purpose!.problem(d, part: size) == nil
         }
     }
 
@@ -73,6 +79,7 @@ enum Job: Equatable {
             return d.gaps.first { $0.start == g.start && $0.size == g.size }.map { .create($0, size, p, n) }
         case .delete(let p): return same(p).map { .delete($0) }
         case .rename(let p, let n): return same(p).map { .rename($0, n) }
+        case .resize(let p, let size): return same(p).map { .resize($0, size) }
         }
     }
 
@@ -105,6 +112,12 @@ enum Job: Equatable {
                 $0.start < $1.start
             }
         case .rename(let x, _): new.partitions[place(x)].label = name
+        case .resize(let x, let size):
+            let next = d.after(x)
+            let end = next.map { $0.start + $0.size } ?? x.start + x.size
+            new.partitions[place(x)].size = size
+            new.gaps.removeAll { $0 == next }
+            if end - x.start - size >= Gap.least { new.gaps.append(Gap(start: x.start + size, size: end - x.start - size, after: x.bsd)) }
         }
         return new
     }
@@ -118,8 +131,24 @@ extension Partition {
 extension Disk {
     /// How large the partition will be when it gets another format. diskutil gives APFS the free place right after it (see `perform`).
     func room(_ p: Partition) -> (Int64, Gap?) {
-        guard !p.container.isEmpty, let next = gaps.first(where: { abs(p.start + p.size - $0.start) <= Gap.step }) else { return (p.size, nil) }
+        guard !p.container.isEmpty, let next = after(p) else { return (p.size, nil) }
         return (next.start + next.size - p.start, next)
+    }
+
+    /// The free place right behind the partition.
+    func after(_ p: Partition) -> Gap? { gaps.first { abs(p.start + p.size - $0.start) <= Gap.step } }
+    /// How large it may become: only what is right behind it can be added.
+    func most(_ p: Partition) -> Int64 { after(p).map { ($0.start + $0.size - p.start) / Gap.step * Gap.step } ?? p.size }
+
+    /// macOS does it for its own formats, the app for NTFS; files on exFAT and FAT32 go to this Mac and back.
+    func canResize(_ p: Partition) -> Bool {
+        switch p.format {
+        case .apfs: !p.container.isEmpty
+        case .hfs: table == .gpt
+        case .ntfs: sector == 512
+        case .exFAT, .fat32: true
+        default: false
+        }
     }
 
     /// Why a partition cannot be created here.

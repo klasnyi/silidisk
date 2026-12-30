@@ -78,12 +78,12 @@ extension Browser {
         return (list, moved)
     }
 
-    private func showKeepWork(_ d: Disk, _ job: Job) {
+    func showKeepWork(_ d: Disk, _ job: Job) {
         turn(.work, d)
         let stop = Stop()
         let (list, moved) = steps([
             (.list, L("Reading the list of files")), (.copy, L("Copying the files to this Mac")), (.check, L("Checking the copy")),
-            (.format, L("Creating \(job.purpose!.format.name)")), (.back, L("Returning the files to the disk")),
+            (.format, job.isSize ? L("Changing the size") : L("Creating \(job.purpose!.format.name)")), (.back, L("Returning the files to the disk")),
             (.last, L("Checking every file on the disk")),
         ])
         let words = text(" ", 12)
@@ -91,7 +91,7 @@ extension Browser {
         let end = button(L("Stop")) { stop.ask() }
         show(
             [
-                heading(L("Changing the format of “\(job.source(d)?.name ?? d.name)”"), L("Do not disconnect the disk until the work is done.")),
+                heading(job.isSize ? L("Changing the size of “\(job.name)”") : L("Changing the format of “\(job.source(d)?.name ?? d.name)”"), L("Do not disconnect the disk until the work is done.")),
                 box([list]), words, promise,
             ], right: [end])
         work.keep(
@@ -118,15 +118,15 @@ extension Browser {
             let close = primary(button(L("Close")) { [unowned self] in if let here { showDisk(shown ?? here) } else { start() } })
             message("exclamationmark.triangle.fill", .systemOrange, title, words + " " + L("Nothing on the disk has changed.") + onlyRead(here, job), [close])
         }
-        if case Trouble.busy = error ?? Trouble.gone, !onlyRead(here, job).isEmpty { return refused(L("The format has not been changed"), L("Another program uses the disk.")) }
+        let title = job.isSize ? L("The size has not been changed") : L("The format has not been changed")
+        if case Trouble.busy = error ?? Trouble.gone, !onlyRead(here, job).isEmpty { return refused(title, L("Another program uses the disk.")) }
         if case Trouble.odd = error ?? Trouble.gone, job.place == nil {
-            return refused(L("The format has not been changed"), L("There is something on the disk that macOS does not show: a hidden or damaged partition. The files of such a disk cannot be kept. Copy them to another place yourself, then format the whole disk."))
+            return refused(title, L("There is something on the disk that macOS does not show: a hidden or damaged partition. The files of such a disk cannot be kept. Copy them to another place yourself, then format the whole disk."))
         }
         guard let e = error as? KeepTrouble else { return finished((error as? Trouble) ?? error.map { _ in .failed(nil) }, old, job, kept: true) }
-        let title = L("The format has not been changed")
         switch e {
         case .stopped:
-            if !onlyRead(here, job).isEmpty { refused(L("The format has not been changed"), L("The work has been stopped.")) } else if let here { showDisk(here) } else { start() }
+            if !onlyRead(here, job).isEmpty { refused(title, L("The work has been stopped.")) } else if let here { showDisk(here) } else { start() }
         case .waiting(let kept, let problem): showKept(kept, problem)
         case .obstacles(let all, let count): showObstacles(here, all, count, job)
         case .noRoomHere(let n): refused(L("Not enough room on this Mac"), n > 0 ? L("Free up \(bytes(n)) more and start again.") : L("Free up some room and start again."))
