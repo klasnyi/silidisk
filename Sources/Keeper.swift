@@ -96,6 +96,11 @@ private func performKeeping(
     do {
         // At once and not after an hour of copying: it needs the password.
         try readFirst(before, t, images, said)
+        if job.isSize {
+            // The partitions beside have to let go as well. Better to know it now than when everything is copied.
+            try releaseAll(before, t)
+            try t.diskutil(["mountDisk", before.bsd]) { _ in }
+        }
         let (now, root) = try alone(before, p, t, images)
         try FileManager.default.createDirectory(at: kept.inside, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         lock = Lock(kept.folder)
@@ -160,7 +165,7 @@ extension Trouble {
     /// Whether something may have been written to the disk.
     fileprivate var touched: Bool {
         switch self {
-        case .gone, .changed, .locked, .image, .notWhole, .readOnly, .unsuitable, .busy, .noAccess, .odd, .notClosed, .unchanged, .tooSmall, .stopped: false
+        case .gone, .changed, .locked, .image, .notWhole, .readOnly, .unsuitable, .busy, .noAccess, .odd, .notClosed, .unchanged, .unfit, .tooSmall, .stopped: false
         case .lost, .password, .ntfs, .failed: true
         }
     }

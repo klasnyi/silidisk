@@ -106,10 +106,12 @@ struct GPT {
     private var place: Int64 { number(head, 72) }
     private var last: Int64 { number(head, 48) }
 
-    init(_ fd: Int32, _ sector: Int) throws {
+    /// Everything here may be damaged: no number is worked with before it is known to lie on the disk of `size` bytes.
+    init(_ fd: Int32, _ sector: Int, _ size: Int64) throws {
+        let end = size / Int64(sector)
         func read(_ at: Int64, _ count: Int) throws -> [UInt8] {
             var b = [UInt8](repeating: 0, count: count)
-            guard at > 0, at < 1 << 52, pread(fd, &b, count, off_t(at) * off_t(sector)) == count else { throw Trouble.odd }
+            guard at > 0, at < end, pread(fd, &b, count, off_t(at) * off_t(sector)) == count else { throw Trouble.odd }
             return b
         }
         func header(_ at: Int64) throws -> [UInt8] {
@@ -125,13 +127,21 @@ struct GPT {
         back = number(head, 32)
         copy = try header(back)
         one = Int(number(head, 84, 4))
+        guard one >= 128, one <= 4096, one % 8 == 0 else { throw Trouble.odd }
         let count = Int(number(head, 80, 4)) * one
-        guard one >= 128, one % 8 == 0, count > 0, count <= 1 << 20, number(copy, 80, 8) == number(head, 80, 8) else { throw Trouble.odd }
+        guard count > 0, count <= 1 << 20, number(copy, 80, 8) == number(head, 80, 8) else { throw Trouble.odd }
         list = try read(number(head, 72), (count + sector - 1) / sector * sector)
         guard number(head, 88, 4) == Int64(crc32(list.prefix(count))) else { throw Trouble.odd }
         // The copy of the list has to lie behind all partitions and before its header: it is written there without another look.
         let sectors = Int64(list.count / sector)
-        guard far > last, far + sectors <= back, place == far || place >= Self.near && place + sectors <= number(head, 40) else { throw Trouble.odd }
+        guard last > 0, last < end, far > last, far < back, far + sectors <= back, place == far || place == Self.near,
+            Self.near + sectors <= number(head, 40), number(head, 40) < end,
+            // A line of the list tells of sectors on this disk, or nothing in it can be trusted.
+            (0..<Int(number(head, 80, 4))).allSatisfy({ i in
+                let (from, to) = (number(list, i * one + 32), number(list, i * one + 40))
+                return !isTaken(i) || from > 0 && from <= to && to < end
+            })
+        else { throw Trouble.odd }
     }
 
     private static func sum(_ b: [UInt8], _ size: Int) -> Int64 {
@@ -142,11 +152,13 @@ struct GPT {
 
     /// Those that are taken: which one, where it is, in bytes.
     var lines: [(index: Int, start: Int64, size: Int64)] {
-        (0..<Int(number(head, 80, 4))).filter { i in list[i * one..<i * one + 16].contains { $0 != 0 } }.map { i in
+        (0..<Int(number(head, 80, 4))).filter(isTaken).map { i in
             let (from, to) = (number(list, i * one + 32), number(list, i * one + 40))
             return (i, from * Int64(sector), (to - from + 1) * Int64(sector))
         }
     }
+
+    private func isTaken(_ i: Int) -> Bool { list[i * one..<i * one + 16].contains { $0 != 0 } }
 
     mutating func resize(_ start: Int64, _ size: Int64) throws {
         guard let line = lines.first(where: { $0.start == start }), size > 0, size % Int64(sector) == 0,
@@ -171,7 +183,7 @@ struct GPT {
             // The power has gone in the middle of this once: both headers look at one list, and it must not be touched yet.
             near = Self.near
             var now = list
-            guard pread(fd, &now, now.count, off_t(far) * off_t(sector)) == now.count, number(head, 40) >= near + Int64(list.count / sector) else { throw Trouble.odd }
+            guard pread(fd, &now, now.count, off_t(far) * off_t(sector)) == now.count else { throw Trouble.odd }
             let new = list
             list = now
             try write(now, near)
@@ -201,27 +213,29 @@ func crc32(_ b: ArraySlice<UInt8>) -> UInt32 {
 /// Everything written so far is on the disk after this: DKIOCSYNCHRONIZECACHE from <sys/disk.h>.
 func flush(_ fd: Int32) throws { guard ioctl(fd, 0x2000_6416) == 0 else { throw Trouble.failed(nil) } }
 
-/// The partition that starts at `start` gets another size in the table, and nothing else on the disk changes. `fd` is the whole disk, open
-/// for writing by nobody else. The table has to be the one the person has seen. `before`: what has to be done when that is known.
-func resizeInTable(_ fd: Int32, _ d: Disk, _ start: Int64, _ size: Int64, _ before: () throws -> Void) throws {
+/// Another size for the partition that starts at `start`, and nothing else on the disk changes. `fd` is the whole disk, open for writing by
+/// nobody else. The table has to be the one the person has seen. Nothing is written until what it gives back is called.
+func resizeInTable(_ fd: Int32, _ d: Disk, _ start: Int64, _ size: Int64) throws -> () throws -> Void {
     if d.table == .mbr {
         var table = try readTable(fd, d)
         try table.resize(start, size)
-        try before()
-        guard pwrite(fd, table.sector, table.sector.count, 0) == table.sector.count else { throw Trouble.failed(nil) }
-        try flush(fd)
-        guard try MBR(first(fd, d.sector))?.sector == table.sector else { throw Trouble.failed(nil) }
-        return
+        let new = table.sector
+        return {
+            guard pwrite(fd, new, new.count, 0) == new.count else { throw Trouble.failed(nil) }
+            try flush(fd)
+            guard try MBR(first(fd, d.sector))?.sector == new else { throw Trouble.failed(nil) }
+        }
     }
-    var table = try GPT(fd, d.sector)
+    var table = try GPT(fd, d.sector, d.size)
     guard isTheSame(table.lines.map { [$0.start, $0.size] }, d) else { throw Trouble.odd }
     try table.resize(start, size)
-    try before()
-    try table.write(fd) { b, at in
-        guard pwrite(fd, b, b.count, off_t(at) * off_t(d.sector)) == b.count else { throw Trouble.failed(nil) }
-        try flush(fd)
+    return {
+        try table.write(fd) { b, at in
+            guard pwrite(fd, b, b.count, off_t(at) * off_t(d.sector)) == b.count else { throw Trouble.failed(nil) }
+            try flush(fd)
+        }
+        guard try GPT(fd, d.sector, d.size).list == table.list else { throw Trouble.failed(nil) }
     }
-    guard try GPT(fd, d.sector).list == table.list else { throw Trouble.failed(nil) }
 }
 
 private func first(_ fd: Int32, _ sector: Int) throws -> [UInt8] {

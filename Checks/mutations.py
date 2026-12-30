@@ -313,6 +313,15 @@ KEEP = [  # the same with the files kept; the last word is the part of `images` 
     (T, '        try write(leading(head, to: far), 1)\n        try write(list, near)', '        try write(list, near)', 'GPT, the power went after write', 'sizes-mac'),
     (T, 'if place == far {', 'if false {', 'GPT, the power went after write', 'sizes-mac'),
     (T, '(start + size) / Int64(sector) - 1 <= last, ', '', 'the table is for a smaller disk', 'sizes-mac'),
+    (T, 'return !isTaken(i) || from > 0 && from <= to && to < end', 'return true', 'a partition that ends before it begins'),
+    (T, 'place == far || place == Self.near,', 'place > 0,', 'a wild number: where the list is'),
+    (I, 'if stop.isAsked { throw Trouble.stopped }', '', 'stopped before anything is written, larger too', 'sizes-gpt'),
+    (I, 'do { try change(opened(size)) } catch { throw Trouble.failed(nil) }', 'try? change(opened(size))', 'the same size once more finishes it', 'sizes-gpt'),
+    (I, 'let write = size == p.size ? {} : try t.inTable(fd, d, p.start, size)', 'let write = { try t.inTable(fd, d, p.start, size)() }', 'the same size once more finishes it', 'sizes-gpt'),
+    (J, '(size != x.size || x.isShort)', 'size != x.size', 'a volume shorter than its partition'),
+    (J, 'min(all, $0 * Int64(UInt32.max) / Gap.step * Gap.step)', 'all', 'no larger than Windows takes'),
+    (C, '(p.format?.purpose == .mac ? 4 : 1) * Gap.step', 'Gap.step', 'larger up to the end of the disk', 'sizes-mac'),
+    (E, 'case .lost where job.isSize && job.purpose == .windows:', 'case .lost where job.isSize && job.isNew:', 'nobody is told that the files are gone'),
 ]
 # Without this protection macOS erases whatever is connected in the next five seconds, a real disk as well: never on somebody's Mac.
 if not os.environ.get('CI'): KEEP = [c for c in KEEP if c[4] != 'replaced']; print('The case with another disk connected instead is only for a Mac of GitHub')

@@ -8,6 +8,8 @@ func checkSizes(_ folder: String, _ table: String) {
         return checkSizeThroughThisMac(folder, table)
     }
     checkSizeByMac(folder)
+    checkMacToTheEnd(folder)
+    checkBesideMac(folder)
     checkTableInterrupted(folder)
     checkTableOfSmallerDisk(folder)
 }
@@ -72,11 +74,37 @@ private func checkSizeOfNTFS(_ folder: String, _ table: String) {
 
     // The power goes between the volume and the table; then the same is asked for once more.
     var torn = ownTools
-    torn.resizeInTable = { _, _, _, _, _ in throw Trouble.failed(nil) }
+    torn.inTable = { _, _, _, _ in { throw Trouble.failed(nil) } }
     trouble = attempt(i, 500 * MB, torn)
     check("the table was not written: the files are there, the partition is as long as it was", trouble == .failed(nil) && i.disk.partitions[0].size == full.partitions[0].size && same(), "\(String(describing: trouble))")
     trouble = attempt(i, 500 * MB)
     check("done again, it is done", trouble == nil && i.disk.partitions[0].size == 500 * MB && same(), "\(String(describing: trouble))")
+
+    // The other way round: the table tells of more than the volume has. The page offers the same size once more.
+    var short = i.disk.partitions[0]
+    check("a volume as long as its partition is not called short", !short.isShort && short.length != nil && short.block == 4096, "\(short)")
+    let most = i.disk.most(short)
+    torn = ownTools
+    torn.inTable = { fd, d, start, size in
+        let write = try resizeInTable(fd, d, start, size)
+        return {
+            try write()
+            throw Trouble.failed(nil)
+        }
+    }
+    trouble = attempt(i, most, torn)
+    mounted()
+    short = i.disk.partitions[0]
+    check("the table is written and the volume is not larger yet: it is seen", trouble == .failed(nil) && short.size == most && short.isShort && same(), "\(String(describing: trouble)) \(short)")
+    trouble = attempt(i, most)
+    mounted()
+    check("the same size once more finishes it", trouble == nil && !i.disk.partitions[0].isShort && i.disk.partitions[0].size == most && same(), "\(String(describing: trouble)) \(i.disk.partitions[0])")
+    trouble = attempt(i, 500 * MB)
+    check("and smaller again", trouble == nil && i.disk.partitions[0].size == 500 * MB && same(), "\(String(describing: trouble))")
+
+    let halt = Stop()
+    trouble = attempt(i, 600 * MB, stop: halt) { _ in halt.ask() }
+    check("stopped before anything is written, larger too: the size is what it was", trouble == .stopped && i.disk.partitions[0].size == 500 * MB && same(), "\(String(describing: trouble))")
 
     var busy = ownTools
     busy.diskutil = { arguments, line in if arguments[0] == "unmountDisk" { throw Trouble.busy([getpid()]) } else { try runDiskutil(arguments, line) } }
@@ -170,6 +198,47 @@ private func checkSizeByMac(_ folder: String) {
     }
 }
 
+/// APFS alone on the disk gets all that is free: macOS takes it to the last sector, more than whole megabytes.
+private func checkMacToTheEnd(_ folder: String) {
+    let i = Image(folder, "3g")
+    i.layout("GPT", "APFS", "First", "R")
+    fill(rootOf(i))
+    let was = told(rootOf(i))
+    var trouble = attempt(i, 1200 * MB)
+    check("APFS alone, smaller: every file is there", trouble == nil && told(rootOf(i)) == was, "\(String(describing: trouble)) \(i.disk.partitions)")
+    trouble = attempt(i, i.disk.most(i.disk.partitions[0]))
+    check("APFS alone, larger up to the end of the disk: it is done, and it is said so", trouble == nil && i.disk.gaps.isEmpty && told(rootOf(i)) == was, "\(String(describing: trouble)) \(i.disk.partitions) \(i.disk.gaps)")
+}
+
+/// A container of APFS beside is a disk of its own for macOS, and it has to let go of this one too.
+private func checkBesideMac(_ folder: String) {
+    let i = Image(folder, "3g")
+    i.layout("GPT", "ExFAT", "FIRST", "900m", "APFS", "Second", "R")
+    fill(rootOf(i))
+    fill(rootOf(i, 1))
+    let was = (told(rootOf(i)), told(rootOf(i, 1)))
+    let desk = Desk(home: URL(fileURLWithPath: folder + "/home beside"))
+    var trouble = desk.attempt(i, .resize(i.disk.partitions[0], 400 * MB), moved: at(.format) { chmod("/dev/r" + i.disk.bsd, 0o600) }) as? Trouble
+    check("exFAT beside APFS: every file is there, on both", trouble == nil && i.disk.partitions[0].size == 400 * MB && told(rootOf(i)) == was.0 && told(rootOf(i, 1)) == was.1, "\(String(describing: trouble)) \(i.disk.partitions)")
+    chmod("/dev/r" + i.disk.partitions[0].bsd, 0o600)
+    do { try performInChecks(.format(i.disk.partitions[0], .windows, "Том"), i.disk, tools: ownTools, images: true) } catch { check("NTFS beside APFS", false, "\(error)") }
+    trouble = attempt(i, 300 * MB)
+    check("NTFS beside APFS: the size is changed, the files beside are there", trouble == nil && i.disk.partitions[0].size == 300 * MB && told(rootOf(i, 1)) == was.1, "\(String(describing: trouble)) \(i.disk.partitions)")
+}
+
+/// The whole disk for nobody else. Just connected, it is held by macOS for a moment.
+private func openWhole(_ i: Image) -> Int32 {
+    for _ in 0..<50 {
+        run("/usr/sbin/diskutil", "unmountDisk", i.bsd)
+        chmod("/dev/r" + i.bsd, 0o600)
+        let fd = open("/dev/r" + i.bsd, O_RDWR | O_EXLOCK | O_NONBLOCK)
+        if fd >= 0 { return fd }
+        usleep(200_000)
+    }
+    check("the whole disk is open", false, String(cString: strerror(errno)))
+    return -1
+}
+
 /// The power goes after each of the writes to GPT, and then once more when the work is done again.
 private func checkTableInterrupted(_ folder: String) {
     struct Cut: Error {}
@@ -177,13 +246,11 @@ private func checkTableInterrupted(_ folder: String) {
     i.layout("GPT", "ExFAT", "FIRST", "900m", "ExFAT", "SECOND", "R")
     let (first, second) = (i.disk.partitions[0], i.disk.partitions[1])
     func write(_ size: Int64, _ count: Int) {
-        run("/usr/sbin/diskutil", "unmountDisk", i.bsd)
-        chmod("/dev/r" + i.bsd, 0o600)
-        let fd = open("/dev/r" + i.bsd, O_RDWR | O_EXLOCK | O_NONBLOCK)
+        let fd = openWhole(i)
         defer { close(fd) }
         var left = count
         do {
-            var table = try GPT(fd, 512)
+            var table = try GPT(fd, 512, i.disk.size)
             try table.resize(first.start, size)
             try table.write(fd) { b, at in
                 if left == 0 { throw Cut() }
@@ -213,9 +280,7 @@ private func checkTableOfSmallerDisk(_ folder: String) {
     fill(rootOf(i))
     let was = told(rootOf(i))
     let p = i.disk.partitions[0]
-    run("/usr/sbin/diskutil", "unmountDisk", i.bsd)
-    chmod("/dev/r" + i.bsd, 0o600)
-    let fd = open("/dev/r" + i.bsd, O_RDWR | O_EXLOCK | O_NONBLOCK)
+    let fd = openWhole(i)
     func read(_ at: Int64, _ count: Int) -> [UInt8] {
         var b = [UInt8](repeating: 0, count: count)
         pread(fd, &b, count, off_t(at) * 512)

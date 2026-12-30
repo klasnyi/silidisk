@@ -1,5 +1,12 @@
 # Changes
 
+## 0.5
+
+- **The size of a partition is changed, and its files stay.** The new button “Change Size…” makes a partition smaller or larger, as far as the free space right behind it goes. On NTFS the app moves the files that are in the way on the disk itself; files on exFAT and FAT32 go to this Mac and back, and every one of them is checked; APFS and Mac OS Extended are done by macOS
+- To divide a flash drive in two, its only partition does not have to be deleted any more
+- What the app cannot do yet: move the beginning of a partition, or add free space that lies before it
+- A tag that the power cut off in the middle, on a disk whose files are being returned after an interrupted work, is written anew. A tag given to a file while its copy was waiting on this Mac does not make the disk another one
+
 ## 0.4
 
 - **Files on NTFS can be changed.** The new button “Change Files…” opens the files of an NTFS partition: add, replace, rename and delete them, make folders, copy to this Mac and back, also by dragging to and from Finder. It asks for the password of an administrator. macOS itself only reads such disks

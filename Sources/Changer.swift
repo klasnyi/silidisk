@@ -50,12 +50,12 @@ func perform(_ job: Job, _ d: Disk, _ said: (String) -> Void, _ t: Tools, images
         try? t.diskutil(["mountDisk", left.bsd]) { _ in }
         // Only where nothing could be lost the same look of the disk proves that nothing has happened: a partition erased a
         // moment ago may look the same too, and a line that macOS has not noticed yet does not show at all.
-        let same = job.isNew && now.table == .gpt && left.contents == now.contents && left.entries == now.entries
+        let same = (job.isNew || job.isSize && job.purpose == .mac) && now.table == .gpt && left.contents == now.contents && left.entries == now.entries
         switch error {
         case Trouble.failed(let code) where !begun || same: throw Trouble.unchanged(code)
         case Trouble.ntfs where !begun || same: throw Trouble.unchanged(nil)
         case Trouble.password where !begun || same: throw Trouble.noAccess
-        case Trouble.password, Trouble.ntfs, Trouble.failed, Trouble.notClosed, Trouble.stopped, Trouble.tooSmall: throw error
+        case Trouble.password, Trouble.ntfs, Trouble.failed, Trouble.notClosed, Trouble.stopped, Trouble.tooSmall, Trouble.unfit: throw error
         default: throw begun ? Trouble.failed(nil) : error
         }
     }
@@ -87,6 +87,7 @@ extension Disk {
             var p = $0
             p.id = 0
             p.used = nil
+            (p.length, p.block) = (nil, nil)
             p.mounts = []
             p.mounted = []
             p.volumes = []
@@ -115,7 +116,7 @@ extension Job {
                 }
         case .resize(let p, let size):
             return others(before, p.start..<p.start + 1) == others(after, p.start..<p.start + 1)
-                && after.partitions.contains { $0.start == p.start && $0.format == p.format && abs($0.size - size) <= Gap.step }
+                && after.partitions.contains { $0.start == p.start && $0.format == p.format && abs($0.size - size) <= (p.format?.purpose == .mac ? 4 : 1) * Gap.step }
         case .format(let p, let q, _):
             return others(before, p.start..<p.start + 1) == others(after, p.start..<p.start + 1)
                 && after.partitions.contains { $0.start == p.start && $0.format == q.format }

@@ -11,7 +11,7 @@ extension Browser {
 
     /// Whether there is anything to choose.
     func offersSize(_ d: Disk, _ p: Partition) -> Bool {
-        d.divisible && d.canResize(p) && (![.exFAT, .fat32].contains(p.format) || p.canKeep) && (least(p) < p.size || d.most(p) > p.size)
+        d.divisible && d.canResize(p) && (![.exFAT, .fat32].contains(p.format) || p.canKeep) && (least(p) < p.size || d.most(p) > p.size || p.isShort)
     }
 
     /// `known`: how small it may be, when somebody has told it for certain.
@@ -23,7 +23,7 @@ extension Browser {
         target = .partition(p)
         let (least, most) = (known.map { max(Gap.least, min($0, p.size)) } ?? least(p), d.most(p))
         let field = SizeField(most, least: least, now: chosen.map { max(least, $0) } ?? p.size)
-        let hint = text("", 12)
+        let hint = text("", 12), way = text("", 12)
         let place = NSView()
         let byMac = format == .apfs || format == .hfs
         let go = button(L("Change Size")) {}
@@ -36,10 +36,18 @@ extension Browser {
         case format == .ntfs: why = L("At least \(bytes(least)).")
         default: why = L("At least \(bytes(least)): so much the files need.")
         }
-        let limit = most > p.size ? L("At most \(bytes(most)), with the free space behind it.") : L("It cannot be larger: there is no free space right behind it.")
+        let limit = most > p.size ? L("At most \(bytes(most)), with the free space behind it.") : d.after(p) == nil ? L("It cannot be larger: there is no free space right behind it.")
+            : L("It cannot be larger: Windows takes no larger partitions with blocks of \(bytes(p.block ?? 0)).")
+        let others = d.partitions.count > 1
+        let beside = others ? " " + L("The other partitions are disconnected meanwhile, their files will not change.") : ""
+        let (smaller, larger) = (
+            L("The files stay on the disk: the app moves those that lie in the part to be cut off. Every one of them is read again in its new place. If the power goes in the middle, connect the disk to this Mac first, not to a computer with Windows.") + beside,
+            L("The files stay where they are. If the power goes in the middle, connect the disk to this Mac first, not to a computer with Windows.") + beside
+        )
         func check() {
             let now = job()
             let wrong = field.size == nil
+            if format == .ntfs { way.stringValue = (field.size ?? 0) > p.size ? larger : smaller }
             hint.stringValue =
                 wrong ? L("The size is from \(bytes(least)) to \(bytes(most)).")
                 : field.size != p.size && now == nil ? purpose.problem(d, part: field.size) ?? why + " " + limit : why + " " + limit
@@ -53,7 +61,9 @@ extension Browser {
             heading(L("The size of “\(p.name)”"), L("\(format.name), \(bytes(p.size)). Check that this is the right disk.")), diskBox(d),
             box([column([row([label(L("New size"), 13, .semibold), field], spacing: 24), hint], spacing: 6)]), place,
         ]
-        let others = d.partitions.count > 1
+        if p.isShort {
+            body.insert(box([text(L("The last change of the size was not finished: Windows and macOS see only \(bytes(p.length ?? 0)) of this partition. The files are there. Choose a size and do it once more."), 12)]), at: 2)
+        }
         switch format {
         case .ntfs:
             let tick = ActionButton(checkboxWithTitle: L("Important files are copied to another place"), target: nil, action: #selector(ActionButton.fire))
@@ -67,15 +77,15 @@ extension Browser {
                 box([
                     column(
                         [
-                            text(L("The files stay on the disk: the app moves those that lie in the part to be cut off. Every one of them is read again in its new place. If the power goes in the middle, connect the disk to this Mac first, not to a computer with Windows.") + (others ? " " + L("The other partitions are disconnected meanwhile, their files will not change.") : ""), 12),
-                            tick,
+                            way, tick,
                         ], spacing: 9)
                 ]))
             body.append(passwordBox(L("Only an administrator may write to NTFS.")))
         case .exFAT, .fat32:
             body.append(
                 box([
-                    text(L("macOS cannot change the size of \(format.name). The app copies the files to this Mac, checks the copy, makes the partition anew, returns them and checks every file once more. The files take \(bytes(p.used ?? 0)), this Mac has \(bytes(work.room())) available.") + (others ? " " + L("The other partitions are disconnected meanwhile, their files will not change.") : ""), 12)
+                    text(L("macOS cannot change the size of \(format.name). The app copies the files to this Mac, checks the copy, makes the partition anew, returns them and checks every file once more. The files take \(bytes(p.used ?? 0)), this Mac has \(bytes(work.room())) available.") + beside, 12),
+                    text(gone(p), 12),
                 ]))
             body.append(passwordBox(
                     Known.shared.mustRead(d)
@@ -103,8 +113,17 @@ extension Browser {
         }
     }
 
+    /// What does not come back when the partition is made anew.
+    private func gone(_ p: Partition) -> String {
+        var all = [L("Not carried over: the trash and earlier versions of documents."), L("If an old computer starts from this partition, it will not any more.")]
+        if p.nameAnew != p.label { all.append(L("The name will be “\(p.nameAnew)”: macOS cannot give it the one it has.")) }
+        return all.joined(separator: " ")
+    }
     private func words(_ d: Disk, _ p: Partition, _ size: Int64) -> [String] {
-        [size < p.size ? L("Smaller by \(bytes(p.size - size)).") : L("Larger by \(bytes(size - p.size)).")] + (gap(d, p, size).map { [$0] } ?? [])
+        [
+            size < p.size ? L("Smaller by \(bytes(p.size - size)).")
+                : size > p.size ? L("Larger by \(bytes(size - p.size)).") : L("All of it can be used again.")
+        ] + (gap(d, p, size).map { [$0] } ?? [])
     }
     /// What will become of the place behind it, if that is not what a person expects.
     private func gap(_ d: Disk, _ p: Partition, _ size: Int64) -> String? {

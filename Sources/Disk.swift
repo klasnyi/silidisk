@@ -61,6 +61,8 @@ struct Partition: Equatable {
     var id: UInt64 = 0  // of the record in IOKit
     var bsd = "", container = "", volumes: [String] = [], mounts: [String] = []  // container: the disk APFS makes for its volumes
     var mounted: [String] = []  // together with the volumes that are not shown, as those with the data of macOS
+    var length: Int64?, block: Int64?  // of an NTFS volume: it is shorter than its partition when a change of the size was not finished
+    var isShort: Bool { length.map { $0 + 4 << 20 < size } ?? false }
     var everything = 1  // how many volumes there are, connected or not, shown or not
     var name: String { label.isEmpty ? L("Untitled") : label }
 }

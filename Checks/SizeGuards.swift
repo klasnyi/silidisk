@@ -70,6 +70,51 @@ func checkSizeGuards() {
     s.type("345")
     check("and the page knows it from now on", s.texts.contains(L("The size is from \(bytes(350 * GB)) to \(bytes(first.size)).")), "\(s.texts)")
 
+    // The power went between the volume and the table: the same size has to be offered again, whichever of them is shorter.
+    let short = with { d in
+        d.partitions[0].length = 350 * GB
+        d.partitions[0].used = 100 * GB
+        d.gaps = []
+    }
+    let half = short.partitions[0]
+    check("a volume shorter than its partition: the size may be the same, or that of the volume", Job.resize(half, half.size).suits(short) && Job.resize(half, 350 * GB / Gap.step * Gap.step).suits(short) && short.most(half) == half.size)
+    check("a volume a block shorter than its partition is an ordinary one", !with { $0.partitions[0].length = first.size - 4096 }.partitions[0].isShort)
+    s = Stage("", [short], work(short))
+    s.press(L("Change Size…"), 0)
+    check("it is said that the last change was not finished", s.texts.contains(L("The last change of the size was not finished: Windows and macOS see only \(bytes(350 * GB)) of this partition. The files are there. Choose a size and do it once more.")), "\(s.texts)")
+    s.press(L("Important files are copied to another place"))
+    asked = []
+    s.press(L("Change Size"))
+    check("and it can be finished with the size it has", asked == ["change"], "\(asked)")
+
+    let huge = with { d in
+        d.size = 40_000 * GB
+        d.table = .gpt
+        d.partitions[0].block = 4096
+        d.partitions.removeLast()
+        d.gaps = [Gap(start: first.start + first.size, size: 39_000 * GB)]
+    }
+    check("NTFS with blocks of 4 KB: no larger than Windows takes", huge.most(huge.partitions[0]) == 4096 * Int64(UInt32.max) / Gap.step * Gap.step)
+
+    s = Stage("", [disk], work(disk))
+    s.press(L("Change Size…"), 0)
+    check("smaller: files are moved, and it is said so", s.texts.contains { $0.hasPrefix(L("The files stay on the disk: the app moves those that lie in the part to be cut off. Every one of them is read again in its new place. If the power goes in the middle, connect the disk to this Mac first, not to a computer with Windows.")) })
+    let lonely = with { $0.gaps = [Gap(start: first.start + first.size, size: 100 * GB)] }
+    s = Stage("", [lonely], work(lonely))
+    s.press(L("Change Size…"), 0)
+    s.type("550")
+    check("larger: nothing is moved, and nothing else is said", s.texts.contains { $0.hasPrefix(L("The files stay where they are. If the power goes in the middle, connect the disk to this Mac first, not to a computer with Windows.")) }, "\(s.texts)")
+    s = Stage("", [disk], work(disk))
+    s.press(L("Change Size…"), 1)
+    check("exFAT: it is said beforehand what does not come back", s.texts.contains { $0.hasPrefix(L("Not carried over: the trash and earlier versions of documents.")) })
+    let odd = with { $0.partitions[1].format = .fat32; $0.partitions[1].label = "ФИЛЬМЫ" }
+    s = Stage("", [odd], work(odd))
+    s.press(L("Change Size…"), 1)
+    check("FAT32 with a name macOS cannot give: it is said beforehand which it will be", s.texts.contains { $0.contains(L("The name will be “\("NEW VOLUME")”: macOS cannot give it the one it has.")) }, "\(s.texts)")
+    let taken = Trouble.lost.words(.resize(first, 330 * GB))
+    check("NTFS taken out in the middle: nobody is told that the files are gone", taken != Trouble.lost.words(.format(first, .windows, "")) && Trouble.lost.words(.resize(odd.partitions[1], 330 * GB)) == Trouble.lost.words(.format(first, .windows, "")))
+    checkNumbersOfTable()
+
     let full = with { $0.entries = 4 }
     s = Stage("", [full], work(full))
     s.press(L("Change Size…"), 0)
@@ -93,4 +138,44 @@ func checkSizeGuards() {
     answer?(200 * GB)
     s.wait(0.1)
     check("APFS: how small it may be is told by macOS, and the size typed meanwhile stays", s.texts.contains { $0.contains(bytes(s.browser.least(second, 220 * GB))) } && s.all(NameField.self)[0].stringValue.hasPrefix("310"), "\(s.texts)")
+}
+
+/// A GPT whose sums are right and whose numbers are not: nothing may be reckoned from them, least of all a place to write to.
+private func checkNumbersOfTable() {
+    let path = NSTemporaryDirectory() + "table \(UUID().uuidString)", size: Int64 = 1 << 30, end = size / 512
+    let fd = open(path, O_RDWR | O_CREAT | O_EXCL, 0o600)
+    defer {
+        close(fd)
+        unlink(path)
+    }
+    ftruncate(fd, size)
+    func put(_ b: inout [UInt8], _ at: Int, _ n: Int64, _ count: Int = 8) { for k in 0..<count { b[at + k] = UInt8(truncatingIfNeeded: n >> (8 * k)) } }
+    /// Fields of the header, of its copy and of the first line, by where they are.
+    func read(_ head: [Int: Int64] = [:], _ copy: [Int: Int64] = [:], _ line: [Int: Int64] = [:]) -> Trouble? {
+        var list = [UInt8](repeating: 0, count: 128 * 128)
+        for (at, n) in [0: 7, 32: 2048, 40: 409_600 - 1].merging(line, uniquingKeysWith: { $1 }) { put(&list, at, n) }
+        for (at, other, place, fields) in [(Int64(1), end - 1, Int64(2), head), (end - 1, 1, end - 33, copy)] {
+            var h = [UInt8](repeating: 0, count: 512)
+            h.replaceSubrange(0..<8, with: Array("EFI PART".utf8))
+            for (at, n, count) in [(8, 0x10000, 4), (12, 92, 4), (88, Int64(crc32(list[...])), 4), (80, 128, 4), (84, 128, 4)] { put(&h, at, n, count) }
+            for (at, n) in [24: at, 32: other, 40: 34, 48: end - 34, 72: place].merging(fields, uniquingKeysWith: { $1 }) { put(&h, at, n) }
+            put(&h, 16, Int64(crc32(h[..<92])), 4)
+            pwrite(fd, list, list.count, off_t(place) * 512)
+            pwrite(fd, h, 512, off_t(at) * 512)
+        }
+        do {
+            let t = try GPT(fd, 512, size)
+            return t.lines.map(\.size) == [(409_600 - 2048) * 512] ? nil : .changed
+        } catch { return error as? Trouble ?? .gone }
+    }
+    check("GPT: a table as it should be is read", read() == nil)
+    let far = Int64.max
+    for (name, head, copy, line) in [
+        ("where the copy is", [32: far], [:], [:]), ("where the copy is, a little less", [32: 1 << 51], [:], [:]), ("the end of the partitions", [48: far], [:], [:]),
+        ("the beginning of the partitions", [40: far], [:], [:]), ("where the list of the copy is", [:], [72: far], [:]), ("where the list is", [72: 2048], [:], [:]),
+        ("how many lines there are and how long they are", [80: -1], [80: -1], [:]), ("the end of a partition", [:], [:], [40: far]), ("a partition below nothing", [:], [:], [32: Int64.min]), ("a partition that ends before it begins", [:], [:], [40: 100]),
+    ] as [(String, [Int: Int64], [Int: Int64], [Int: Int64])] {
+        let trouble = read(head, copy, line)
+        check("GPT, a wild number: \(name)", trouble == .odd, "\(String(describing: trouble))")
+    }
 }

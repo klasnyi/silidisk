@@ -9,7 +9,8 @@ Free and open source under the [MIT license](LICENSE), under 4 MB to download.
 
 - **Shows every disk**: model, size, partitions, formats, space used. The disk of the Mac itself is there under a lock: the app cannot eject or erase it.
 - **Formats a disk by its purpose**: for Windows and Mac (exFAT), for a TV or a car stereo (FAT32), only for Mac (APFS), only for Windows (NTFS). The right partition table, MBR or GPT, is chosen for you.
-- **Changes partitions one by one**: creates them in free space, deletes, renames, gives another format. The files on the other partitions stay. To divide a flash drive in two, copy its files away, delete its only partition and create two in its place.
+- **Changes partitions one by one**: creates them in free space, deletes, renames, gives another format. The files on the other partitions stay.
+- **Changes the size of a partition with its files on it**: NTFS, exFAT, FAT32, APFS and Mac OS Extended. To divide a flash drive in two, make its only partition smaller and create another one in the free space. How it is done is described below.
 - **Changes the format and keeps the files**: from NTFS, exFAT, FAT32, APFS or Mac OS Extended to exFAT, FAT32 or APFS, a whole disk or one partition. How it is done is described below.
 - **Changes files on NTFS**: adds, replaces, renames and deletes them, makes folders, copies to the Mac and back, also by dragging to and from Finder. How it is done is described below.
 - **Creates NTFS**, which macOS cannot do. Windows has checked such disks with `chkdsk` and found nothing to correct.
@@ -22,7 +23,7 @@ A partition is closed first, and if an app has files open on it, nothing happens
 ## What it cannot do yet
 
 - **Save to NTFS from other programs.** Files there are changed in the window of the app. A document on such a disk opens in its program, but to change it, copy it to the Mac and back.
-- Change the size of a partition with files on it.
+- Move the beginning of a partition: it can only take free space right behind it. An NTFS partition cannot be smaller than the place where Windows keeps the list of files and its log, about 3 GB from the start on most disks.
 - Keep the files when the new format is NTFS, when a whole disk has several partitions or more than one hidden, or when an APFS partition has several volumes. There is no “Keep the files” on the page then, and formatting erases them.
 - Format one partition for a Mac on a disk with the old partition table, MBR: macOS loses such a partition. The whole disk can be formatted for a Mac.
 - Create a partition before the first one on a disk with GPT, or change single partitions where Windows has made logical ones.
@@ -41,6 +42,14 @@ If the disk is taken out, the app is closed or formatting fails after the copy h
 macOS shows some files on NTFS wrong and says nothing: programs packed by Windows come out as zeros, links as empty files. So the app reads the list of files on such a disk by itself, and for that macOS asks for a password.
 The trash of the disk, earlier versions of documents, the owner of a file and permissions of single users (ACL), the time when a file was last opened and the mark of Windows “from the internet” are not carried over. A file that lies in several folders at once (hard links) becomes several files.
 When a whole disk gets another format, a hidden partition of it is gone, and if a computer starts from this disk, it will not any more. The app says so before the work.
+
+## The size of a partition
+
+- **NTFS**: the files stay on the disk. Those that lie in the part to be cut off are copied to free places before it, each copy is read back from the disk and compared, and only then the file leads there. Everything is reckoned before the first change: if the files do not fit, nothing is touched. Then the volume gets the new size, and after it the partition table. If the power goes in the middle, connect the disk to a Mac with this app first, and change the size once more: until the last step the partition has the size it had, with every file. A computer with Windows opens such a disk too and may offer to check it; if the disk was cut off while it was writing the record of a file in very many pieces, that file may be damaged there. So first copy what matters to another place.
+- **exFAT and FAT32**: macOS cannot change them, so the files go to this Mac and back, as with another format, see above. The trash of the partition does not come back, and an old computer that starts from it will not any more.
+- **APFS and Mac OS Extended**: macOS does it itself, without disconnecting the partition.
+
+The other partitions of the disk are disconnected while the table is written, and not a byte on them changes. A restore point of Windows is never moved: the partition can be made smaller only as far as it reaches. A disk that Windows has not closed, or on which it sleeps, is refused.
 
 ## Files on NTFS
 

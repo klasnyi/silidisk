@@ -166,17 +166,20 @@ private func partition(_ p: Media, _ volumes: [Media], _ container: String, _ mo
     }
     let mounts = volumes.compactMap(\.mount)
     let space = (mounts.first ?? mounted.first).flatMap(stat)
+    let format = volumes.first.map { Format(kind: $0.kind!, type: $0.text(kDADiskDescriptionVolumeTypeKey)) } ?? (container.isEmpty ? nil : .apfs)
+    let length = format == .ntfs ? space.map { Int64($0.f_blocks) * Int64($0.f_bsize) } : nil
     // Volumes of APFS share the free space, so what is taken is counted from it.
-    return Partition(
+    var found = Partition(
         label: names.joined(separator: ", "), size: p.size,
         used: space.flatMap {
-            let left = p.size - Int64($0.f_bavail) * Int64($0.f_bsize)
+            let left = (length ?? p.size) - Int64($0.f_bavail) * Int64($0.f_bsize)
             return left < 0 ? nil : left
         },
-        format: volumes.first.map { Format(kind: $0.kind!, type: $0.text(kDADiskDescriptionVolumeTypeKey)) }
-            ?? (container.isEmpty ? nil : .apfs),
+        format: format,
         start: p.base, id: p.id, bsd: p.bsd, container: container, volumes: volumes.map(\.bsd), mounts: mounts,
         mounted: mounted)
+    (found.length, found.block) = (length, format == .ntfs ? space.map { Int64($0.f_bsize) } : nil)
+    return found
 }
 
 private func stat(_ path: String) -> statfs? {

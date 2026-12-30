@@ -6,7 +6,7 @@ enum Trouble: Error, Equatable {
     case gone, changed, locked, image, notWhole, readOnly, unsuitable  // refused, nothing has been touched
     case busy([pid_t])  // the disk has stayed as it was
     case noAccess, odd, notClosed, unchanged(Int?)  // the same, only it went a little further
-    case tooSmall(Int64, NTFS.Wall), stopped  // how large it has to be at least; the size is what it was, and so are the files
+    case unfit, tooSmall(Int64, NTFS.Wall), stopped  // how large it has to be at least; the size is what it was, and so are the files
     case lost, password
     case ntfs(String)
     case failed(Int?)
@@ -22,6 +22,7 @@ enum Trouble: Error, Equatable {
         case .unsuitable: L("This format, size or name does not suit the disk. Nothing has been changed.")
         case .busy: L("The disk is in use. Nothing has been changed.")
         case .noAccess: L("The app has not got access to the disk: macOS gives it only for the password. Nothing has been changed.")
+        case .odd where job.isSize: L("The partition table of this disk is damaged, or it tells of something that macOS does not show. The app does not change such a table. Nothing has been changed.")
         case .odd:
             L(
                 "There is something on the disk that macOS does not show: a hidden or damaged partition. The app does not touch single partitions of such a disk, only the whole disk can be formatted. Nothing has been changed."
@@ -35,8 +36,11 @@ enum Trouble: Error, Equatable {
             case .snapshots:
                 L("Windows keeps restore points on this partition, they end at \(bytes(least)) and cannot be moved. Delete them in Windows, or choose at least this size. Nothing has been changed.")
             }
+        case .unfit: L("The size of this NTFS partition cannot be changed: there are bad places on the disk, its log is an unusual one, or its lists do not agree with each other. Copy the files to another place, and let Windows check the disk: This PC → Properties of the disk → Tools → Check. Nothing has been changed.")
         case .stopped: L("The work has been stopped. The size is what it was, and every file is there.")
         case .unchanged(let code): L("macOS could not do it, error \(code.map(String.init) ?? "?"). Nothing has been changed.")
+        case .lost where job.isSize && job.purpose == .windows:
+            L("The disk has stopped responding. The files are on it: every one of them is either in its old place or in the new one. Connect the disk to this Mac again, look whether everything is there, and change the size once more. Do not format it.")
         case .lost:
             L("The disk has stopped responding. Take it out, connect it again and try once more. The files that were on it may be gone.")
         case .password:
@@ -86,7 +90,7 @@ struct Tools {
     var ntfs: (Int32, Int64, Int64, Int, String) throws -> Void = formatNTFS
     var label: (Int32, Int64, Int, String) throws -> Void = renameNTFS
     var table: (Int32, Disk, Int64, Int64, () throws -> Void) throws -> Void = addToTable
-    var resizeInTable: (Int32, Disk, Int64, Int64, () throws -> Void) throws -> Void = Silidisk.resizeInTable
+    var inTable: (Int32, Disk, Int64, Int64) throws -> () throws -> Void = resizeInTable
     var read: (Int32, Disk) throws -> Void = { try readTable($0, $1) }
     var known = Known.shared
     var wait: () -> Void = { usleep(100_000) }

@@ -64,7 +64,7 @@ enum Job: Equatable {
         case .delete: d.divisible
         case .rename(let x, let n): x.canBeRenamed && x.format!.purpose!.nameProblem(n) == nil && d.writable
         case .resize(let x, let size):
-            d.divisible && d.canResize(x) && size != x.size && size <= d.most(x) && size >= Gap.least && size % Gap.step == 0
+            d.divisible && d.canResize(x) && (size != x.size || x.isShort) && size <= d.most(x) && size >= Gap.least && (size % Gap.step == 0 || size == x.size)
                 && x.format!.purpose!.problem(d, part: size) == nil
         }
     }
@@ -137,8 +137,12 @@ extension Disk {
 
     /// The free place right behind the partition.
     func after(_ p: Partition) -> Gap? { gaps.first { abs(p.start + p.size - $0.start) <= Gap.step } }
-    /// How large it may become: only what is right behind it can be added.
-    func most(_ p: Partition) -> Int64 { after(p).map { ($0.start + $0.size - p.start) / Gap.step * Gap.step } ?? p.size }
+    /// How large it may become: only what is right behind it can be added, and Windows takes no NTFS volume of more than 2³² - 1 blocks.
+    func most(_ p: Partition) -> Int64 {
+        guard let next = after(p) else { return p.size }
+        let all = (next.start + next.size - p.start) / Gap.step * Gap.step
+        return p.block.map { max(p.size, min(all, $0 * Int64(UInt32.max) / Gap.step * Gap.step)) } ?? all
+    }
 
     /// macOS does it for its own formats, the app for NTFS; files on exFAT and FAT32 go to this Mac and back.
     func canResize(_ p: Partition) -> Bool {

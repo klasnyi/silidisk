@@ -141,11 +141,11 @@ final class NTFS {
         return Int64(free)
     }
 
-    /// How long the partition has to be at least, how long the volume thinks it is, and what does not let it be smaller.
-    func room() throws -> (least: Int64, now: Int64, wall: Wall) {
-        var (least, now, wall) = (UInt64(0), UInt64(0), Int32(0))
-        try ask { disks_room_ntfs($0, &least, &now, &wall, $1, $2) }
-        return (Int64(least), Int64(now), Wall(rawValue: wall) ?? .system)
+    /// How long the partition has to be at least and may be at most, and what does not let it be smaller.
+    func room() throws -> (least: Int64, most: Int64, wall: Wall) {
+        var (least, now, most, wall) = (UInt64(0), UInt64(0), UInt64(0), Int32(0))
+        try ask { disks_room_ntfs($0, &least, &now, &most, &wall, $1, $2) }
+        return (Int64(least), Int64(clamping: most), Wall(rawValue: wall) ?? .system)
     }
 
     /// The volume gets the size of such a partition with all its files. `told`: how many bytes of how many have moved; `false` stops it,

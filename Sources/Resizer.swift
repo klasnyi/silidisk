@@ -16,7 +16,7 @@ func resize(
         ) { _ in }
     }
     said(L("Closing the disk"))
-    do { try t.diskutil(["unmountDisk", d.bsd]) { _ in } } catch { throw withHolders(error, d) }
+    try releaseAll(d, t)
     said(L("Waiting for the password in the macOS window"))
     do {
         let fd = try t.open("/dev/r" + d.bsd)
@@ -26,40 +26,73 @@ func resize(
         if p.format == .ntfs {
             try resizeNTFS(fd, p, size, d, t, stop, said, begin)
         } else {
+            let write = try t.inTable(fd, d, p.start, size)
             said(L("Changing the partition table"))
-            try t.resizeInTable(fd, d, p.start, size) {
-                begin()
-                // Of the old volume nothing may come back to life.
-                let zeros = [UInt8](repeating: 0, count: 1 << 20)
-                guard pwrite(fd, zeros, zeros.count, off_t(p.start)) == zeros.count else { throw Trouble.failed(nil) }
-                try flush(fd)
-            }
+            begin()
+            // Of the old volume nothing may come back to life.
+            let zeros = [UInt8](repeating: 0, count: 1 << 20)
+            guard pwrite(fd, zeros, zeros.count, off_t(p.start)) == zeros.count else { throw Trouble.failed(nil) }
+            try flush(fd)
+            try write()
         }
     }
     if p.format != .ntfs, let purpose = p.format?.purpose {
         let new = try appeared(t, d) { $0.partitions.first { $0.start == p.start && $0.size == size } }
         said(L("Creating \(purpose.format.name)"))
-        let name = purpose.nameProblem(p.label) == nil ? purpose.diskName(p.label) : purpose.anyName
-        try t.diskutil(["eraseVolume", purpose.firstFormat(name).0, name, new.bsd]) { _ in }
+        try t.diskutil(["eraseVolume", purpose.firstFormat("").0, p.nameAnew, new.bsd]) { _ in }
     }
     said(L("Connecting the disk"))
     _ = try appeared(t, d) { $0.partitions.first { $0.start == p.start && $0.size == size } }
     try? t.diskutil(["mountDisk", d.bsd]) { _ in }
 }
 
+extension Partition {
+    /// Made anew, exFAT and FAT32 keep the name, if macOS can give it one like that.
+    var nameAnew: String {
+        guard let purpose = format?.purpose, purpose.nameProblem(label) == nil else { return format?.purpose?.anyName ?? label }
+        return purpose.diskName(label)
+    }
+}
+
+/// All partitions of the disk at once: their table is one. Spotlight and the like let go in a moment, and a locked screen when it is unlocked.
+func releaseAll(_ d: Disk, _ t: Tools) throws {
+    var tries = 0
+    while true {
+        do { return try t.diskutil(["unmountDisk", d.bsd]) { _ in } } catch {
+            let named = withHolders(error, d)
+            guard case Trouble.busy(let pids) = named, pids.allSatisfy(isBrief), tries < 100 else {
+                try? t.diskutil(["mountDisk", d.bsd]) { _ in }  // the partitions nobody holds have been closed
+                throw named
+            }
+            tries += 1
+            repeat { t.wait() } while t.screenIsLocked()
+        }
+    }
+}
+
 private func resizeNTFS(
     _ fd: Int32, _ p: Partition, _ size: Int64, _ d: Disk, _ t: Tools, _ stop: Stop, _ said: (String) -> Void, _ begin: () -> Void
 ) throws {
+    // Whatever may be wrong with the table is known before the first file moves. The same size: only the volume is shorter than it should be.
+    let write = size == p.size ? {} : try t.inTable(fd, d, p.start, size)
     said(L("Reading the list of files"))
-    // Both may be shorter than the other after a power cut, and then only one of them is left to be changed.
-    let volume = try NTFS(dup(fd), at: p.start, p.size, d.sector, writable: true)
-    var left: NTFS? = volume
+    var left: NTFS?
     defer { try? left?.close() }
-    if volume.onlyRead != nil { throw Trouble.notClosed }
+    func opened(_ size: Int64) throws -> NTFS {
+        do {
+            let v = try NTFS(dup(fd), at: p.start, size, d.sector, writable: true)
+            left = v
+            guard let why = v.onlyRead else { return v }
+            throw why == .smallBlocks ? Trouble.unfit : .notClosed
+        } catch let e as NTFS.Refused { throw Trouble.unchanged(Int(e.code)) }
+    }
+    let volume = try opened(p.size)
     do {
         let room = try volume.room()
         if size < room.least { throw Trouble.tooSmall(room.least, room.wall) }
-    } catch let e as NTFS.Refused { throw e.code == EPERM ? Trouble.notClosed : Trouble.unchanged(Int(e.code)) }
+        if size > room.most { throw Trouble.unsuitable }
+    } catch let e as NTFS.Refused { throw e.code == EPERM ? Trouble.unfit : .unchanged(Int(e.code)) }
+    if stop.isAsked { throw Trouble.stopped }
     func change(_ v: NTFS) throws {
         var last = Date.distantPast
         do {
@@ -69,27 +102,21 @@ private func resizeNTFS(
                 said(all == 0 ? L("Changing the size") : L("Moving the files: \(bytes(done)) of \(bytes(all))"))
                 return !stop.isAsked
             }
+            left = nil
             try v.close()
-        } catch let e as NTFS.Refused {
-            if e.code == ECANCELED { throw Trouble.stopped }
-            throw Trouble.failed(nil)
-        }
+        } catch let e as NTFS.Refused { throw e.code == ECANCELED ? Trouble.stopped : .failed(nil) }
     }
+    begin()
     if size < p.size {
-        begin()
         try change(volume)
-        left = nil
         said(L("Changing the partition table"))
-        return try t.resizeInTable(fd, d, p.start, size) {}
+        return try write()
     }
     // Opened anew: the volume may grow only as far as the partition it was opened with.
+    left = nil
     try volume.close()
-    left = nil
     said(L("Changing the partition table"))
-    try t.resizeInTable(fd, d, p.start, size) { begin() }
-    let larger = try NTFS(dup(fd), at: p.start, size, d.sector, writable: true)
-    left = larger
-    if larger.onlyRead != nil { throw Trouble.failed(nil) }
-    try change(larger)
-    left = nil
+    try write()
+    // The table is written: whatever goes wrong now, the size has not stayed what it was.
+    do { try change(opened(size)) } catch { throw Trouble.failed(nil) }
 }
