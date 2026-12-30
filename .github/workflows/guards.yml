@@ -27,11 +27,11 @@ jobs:
   mac:
     needs: source
     runs-on: macos-26
-    timeout-minutes: 90
+    timeout-minutes: 180
     strategy:
       fail-fast: false
       matrix:
-        share: [0/8, 1/8, 2/8, 3/8, 4/8, 5/8, 6/8, 7/8]
+        share: [0/12, 1/12, 2/12, 3/12, 4/12, 5/12, 6/12, 7/12, 8/12, 9/12, 10/12, 11/12]
     env:
       SILIDISK_NTFS: ${{ github.workspace }}/ntfs
       SHARE: ${{ matrix.share }}

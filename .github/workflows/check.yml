@@ -36,7 +36,8 @@ jobs:
         parts:
           - guards-ru guards-en real formats trouble replaced window mbr refused broken single
           - gpt partitions keep returns writing pulled carrying page ntfs
-          - sizes-mbr sizes-gpt sizes-table
+          - sizes-mbr sizes-table
+          - sizes-gpt
           - sizes-copy sizes-mac
     env:
       SILIDISK_NTFS: ${{ github.workspace }}/ntfs

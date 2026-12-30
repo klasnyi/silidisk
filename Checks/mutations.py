@@ -1,6 +1,6 @@
 """Takes the protections out of a copy of the code one by one: the check of each must turn red. `guards` has no access to real disks, `real` only reads them.
 Run: ./build.sh guards [words]: with words, only those whose check has one of them in its name: 'words|other words'."""
-import concurrent.futures as cf, glob, os, shutil, subprocess as sp, sys, tempfile, threading
+import concurrent.futures as cf, glob, os, shutil, subprocess as sp, sys, tempfile, threading, time
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ENGINE, HEADER = os.environ['SILIDISK_LIBRARY'], os.environ['SILIDISK_HEADER']
 E, B, R, P, C, J, T, D, F, K, A, W, N, V, S, Q, H, Y, Z, O, G, X, U, I, L = (f'Sources/{n}.swift' for n in ('Eraser', 'Browser', 'Reader', 'Pages', 'Changer', 'Job', 'Table', 'Disk', 'Files', 'Keeper', 'Kept', 'KeepPages', 'NTFS', 'Views', 'System', 'Returner', 'Watch', 'Carrier', 'Shelf', 'OpenFiles', 'FilesPage', 'Places', 'FilesTable', 'Resizer', 'SizePage'))
@@ -350,6 +350,8 @@ KEEP = [  # the same with the files kept; the last word is the part of `images` 
 if not os.environ.get('CI'): KEEP = [c for c in KEEP if c[4] != 'replaced']; print('The case with another disk connected instead is only for a Mac of GitHub')
 if not os.environ.get('SILIDISK_NTFS'): KEEP = [c for c in KEEP if c[4] != 'ntfs']; print('SILIDISK_NTFS is not set: what needs disks from Windows is left out')
 
+LONG = {'sizes-mbr', 'sizes-gpt'}  # half an hour each on a Mac of GitHub, the others take minutes
+
 def run(case, part=None):
     """The names of the checks that are red; None if the code could not be built."""
     with tempfile.TemporaryDirectory() as t:
@@ -365,7 +367,7 @@ def run(case, part=None):
         os.mkdir(f'{t}/i')
         for words in [['images', f'{t}/i', part]] if part else [['guards', ''], ['real', '']]:
             p = sp.Popen([f'{t}/p', *words, '-AppleLanguages', '(ru)', '-AppleLocale', 'ru_RU'], stdout=sp.PIPE, stderr=sp.DEVNULL, text=True)
-            late = threading.Timer(900 if case else 1500, p.kill); late.start()  # without a protection the app may wait for ever
+            late = threading.Timer(3600 if part in LONG else 900 if case else 1500, p.kill); late.start()  # without a protection the app may wait for ever
             last = ''
             for last in p.stdout:
                 if last.startswith('  ERROR'): red.append(last[8:].strip())
@@ -383,8 +385,8 @@ def eject(folder):
         if mine and l.startswith('/dev/disk') and 's' not in l.split()[0][9:]: sp.run(['hdiutil', 'detach', l.split()[0], '-force'], capture_output=True)
 
 def look(case):
-    part = case[4] if case and len(case) > 4 else None
-    return run(None if case[0] == '' else case, part)
+    part, begun = case[4] if case and len(case) > 4 else None, time.monotonic()
+    return run(None if case[0] == '' else case, part), round((time.monotonic() - begun) / 60)
 
 def go(cases, at_once):
     """Tells of every case as soon as it is done."""
@@ -392,11 +394,11 @@ def go(cases, at_once):
     with cf.ThreadPoolExecutor(at_once) as pool:
         works = {pool.submit(look, c): c for c in cases}
         for w in cf.as_completed(works):
-            c, red = works[w], w.result()
+            c, (red, minutes) = works[w], w.result()
             # The code as it is has to be green, or the red of a mutation would mean nothing.
             ok = red == [] if c[0] == '' else red is not None and any(c[3] in l for l in red)
             bad |= not ok
-            print('  noticed ' if ok else '  MISSED  ', c[3], '' if ok else red, flush=True)
+            print('  noticed ' if ok else '  MISSED  ', c[3], f'({minutes} min)', '' if ok else red, flush=True)
     return bad
 
 if words := ' '.join(sys.argv[1:]):
@@ -404,7 +406,10 @@ if words := ' '.join(sys.argv[1:]):
     if lost := [w for w in words if not any(w in c[3] for c in CASES + KEEP)]: sys.exit(f'There is no such protection: {lost}')
     CASES, KEEP = ([c for c in l if any(w in c[3] for w in words)] for l in (CASES, KEEP))
 if share := os.environ.get('SHARE'):  # «0/5»: the first of five parts, for as many machines
-    k, n = map(int, share.split('/')); CASES, KEEP = CASES[k::n], KEEP[k::n]
+    k, n = map(int, share.split('/')); CASES = CASES[k::n]
+    # The cases of one part go to one machine: the code as it is has to pass every part there first. A long one counts for eight.
+    KEEP = [c for c in sorted(KEEP, key=lambda c: c[4]) for _ in range(8 if c[4] in LONG else 1)]
+    KEEP = [c for j, c in enumerate(KEEP) if j * n // len(KEEP) == k and (j == 0 or KEEP[j - 1] is not c)]
 if not CASES + KEEP: sys.exit('Nothing to check')
 # Those without disks mostly wait, so many go at the same time: AT_ONCE. Without one of the protections the disks of a neighbour are erased.
 works = [([('', '', '', 'the code as it is')] + CASES, int(os.environ.get('AT_ONCE', 5)))] if CASES else []
