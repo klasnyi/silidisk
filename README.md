@@ -1,9 +1,9 @@
 # Silidisk
 
-All your flash drives and external disks in one window, on a Mac with Apple Silicon: what is on them, which app keeps them busy, partitions, files on NTFS, which macOS itself only reads, and formatting for Windows, a Mac or a TV.
+All your flash drives and external disks in one window, on a Mac with Apple Silicon: what is on them, which app keeps them busy, partitions and their sizes, files on NTFS, which macOS itself only reads, and formatting for Windows, a Mac or a TV.
 Free and open source under the [MIT license](LICENSE), under 4 MB to download.
 
-![Silidisk: a disk with two partitions and free space, and the page with files of its NTFS partition](docs/silidisk.jpg)
+![Silidisk: a disk with two partitions and free space, and the page that makes its NTFS partition smaller](docs/silidisk.jpg)
 
 ## What it does
 

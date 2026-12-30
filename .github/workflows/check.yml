@@ -32,11 +32,12 @@ jobs:
     timeout-minutes: 50
     strategy:
       fail-fast: false
-      matrix:  # no more than three: a job that waits for a Mac longer than a quarter of an hour is cancelled
+      matrix:  # as few as fit into the time: a job that waits for a Mac longer than a quarter of an hour is cancelled
         parts:
           - guards-ru guards-en real formats trouble replaced window mbr refused broken single
           - gpt partitions keep returns writing pulled carrying page ntfs
-          - sizes-mbr sizes-gpt sizes-copy sizes-mac sizes-table
+          - sizes-mbr sizes-gpt sizes-table
+          - sizes-copy sizes-mac
     env:
       SILIDISK_NTFS: ${{ github.workspace }}/ntfs
     steps:
