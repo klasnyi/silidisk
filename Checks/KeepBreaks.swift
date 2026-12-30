@@ -253,6 +253,15 @@ func checkReturns(_ folder: String, _ desk: Desk) {
     let label = "com.apple.metadata:_kMDItemUserTags"
     setxattr(rootOf(i) + "/" + bad, label, "mine", 4, 0, XATTR_NOFOLLOW)
     setxattr(rootOf(i) + "/Папка", label, "mine", 4, 0, XATTR_NOFOLLOW)
+    // The power went while macOS was writing this one: its end is zeros. Nor is that the work of a person.
+    let (torn, plist) = ("Папка/7.bin", try! PropertyListSerialization.data(fromPropertyList: ["Важное\n6"], format: .binary, options: 0))
+    let half = plist.prefix(20) + Data(count: plist.count - 20)
+    func labelled(_ path: String) -> String? {
+        var b = Data(count: 200)
+        let n = b.withUnsafeMutableBytes { getxattr(rootOf(i) + "/" + path, label, $0.baseAddress, 200, 0, XATTR_NOFOLLOW) }
+        return n < 0 ? nil : String(data: b.prefix(n), encoding: .utf8)
+    }
+    let isTorn = half.withUnsafeBytes { setxattr(rootOf(i) + "/" + torn, label, $0.baseAddress, half.count, 0, XATTR_NOFOLLOW) } == 0 && labelled(torn) != "метка 1"
     // And what lies in the fork of another one has come damaged: that is not the work of a person.
     let forked = "Папка/11.bin"
     func fork() -> Data? {
@@ -266,17 +275,24 @@ func checkReturns(_ folder: String, _ desk: Desk) {
     let isDamaged = garbage.withUnsafeBytes { setxattr(rootOf(i) + "/" + forked, XATTR_RESOURCEFORK_NAME, $0.baseAddress, $0.count, 0, XATTR_NOFOLLOW) } == 0 && fork() != right
     let since = desk.back(i)
     check("a damaged fork is written anew", isDamaged && right?.isEmpty == false && fork() == right && getxattr(rootOf(i) + "/" + forked, XATTR_RESOURCEFORK_NAME, nil, 0, 0, XATTR_NOFOLLOW) == 300_000, "\(String(describing: right?.count)) \(String(describing: fork()?.count))")
+    check("a tag torn by the power is written anew", isTorn && labelled(torn) == "метка 1", "\(isTorn) \(String(describing: labelled(torn)))")
     let tags = [bad, "Папка"].map { getxattr(rootOf(i) + "/" + $0, label, nil, 0, 0, XATTR_NOFOLLOW) }
     check("tags somebody has put there since stay, on a folder too, and all files are back", since == nil && tags == [4, 4] && desk.isEmpty, "\(String(describing: since)) \(tags)")
     // Without them the disk has to be what it was for all that follows, dates too.
-    let both = [bad, "Папка"].map { rootOf(i) + "/" + $0 }
-    let dates = both.map { p in
-        var s = stat()
-        lstat(p, &s)
-        return [s.st_atimespec, s.st_mtimespec]
+    func both() -> [String] { [bad, "Папка"].map { rootOf(i) + "/" + $0 } }
+    func times() -> [[timespec]] {
+        both().map { p in
+            var s = stat()
+            lstat(p, &s)
+            return [s.st_atimespec, s.st_mtimespec]
+        }
     }
-    for p in both { removexattr(p, label, XATTR_NOFOLLOW) }
-    for (p, d) in zip(both, dates) { utimensat(AT_FDCWD, p, d, AT_SYMLINK_NOFOLLOW) }
+    func untag(_ dates: [[timespec]]) {
+        let both = both()
+        for p in both { removexattr(p, label, XATTR_NOFOLLOW) }
+        for (p, d) in zip(both, dates) { utimensat(AT_FDCWD, p, d, AT_SYMLINK_NOFOLLOW) }
+    }
+    untag(times())
     check("the disk is what it was", whole(), difference(was, files()))
 
     trouble = desk.attempt(i, .both, moved: at(.format) { flip(desk.copied(bad)) })
@@ -294,6 +310,17 @@ func checkReturns(_ folder: String, _ desk: Desk) {
     check("a tag of the copy is lost: the file is named", desk.back(i) == only("фото.bin", .damaged) && some("фото.bin", "Папка"), difference(was, files()))
     setxattr(desk.copied("фото.bin"), tag, "метка 0", 12, 0, 0)
     check("all are whole again: all files are back", desk.back(i) == nil && whole(), difference(was, files()))
+
+    // The app was killed right before formatting, and in Finder the person has given a file a tag.
+    let stopped = desk.die(i, at: .format)
+    for word in ["unmountDisk", "mountDisk"] { run("/usr/sbin/diskutil", word, i.disk.bsd) }
+    let untouched = times()
+    setxattr(rootOf(i) + "/" + bad, label, "mine", 4, 0, XATTR_NOFOLLOW)
+    let same = desk.back(i)
+    check("a new tag does not make it another disk, and the tag stays", stopped && same == nil && desk.isEmpty && labelled(bad) == "mine", "\(String(describing: same)) \(String(describing: labelled(bad)))")
+    desk.clear()
+    untag(untouched)
+    check("the disk is what it was once more", whole(), difference(was, files()))
 
     // The app was killed right before formatting, and the person went on with the disk.
     let died = desk.die(i, at: .format)

@@ -56,12 +56,14 @@ private func returned(_ kept: Kept, _ d: Disk, _ t: Tools, _ images: Bool, _ mov
         do {
             try List.each(kept.list) { i in
                 if isLoose(i) { return }
+                // Before anything is returned the question is only whether this is the disk: a new tag does not make it another one.
+                let hands = onlyFirst && !owned(i) ? byHand : theirs[i.path]
                 do {
-                    try same(i, root + "/" + i.path, on: root, attributes: !owned(i) && theirs[i.path] == nil) {
+                    try same(i, root + "/" + i.path, on: root, attributes: !owned(i) && hands == nil) {
                         done += Int64($0)
                         moved(.last, Double(done) / all)
                     }
-                    if let hands = theirs[i.path] {
+                    if let hands {
                         func ours(_ path: String) throws -> String { try sum(Silidisk.attributes(of: path).filter { !hands.contains($0.0) }) }
                         guard let now = try? ours(root + "/" + i.path), try now == ours(from + i.path) else { throw Different() }
                     }
@@ -194,7 +196,7 @@ private func put(_ i: Item, _ from: String, _ to: String, on root: String, over:
             // Any other difference in what has come from the disk is damage, and it is written anew.
             if attributes, let mine = try? Silidisk.attributes(of: from), sum(mine) == i.attributes {
                 let new = try Silidisk.attributes(of: to).filter { a in
-                    !mine.contains { $0.0 == a.0 } || byHand.contains(a.0) && !mine.contains { $0 == a }
+                    !mine.contains { $0.0 == a.0 } || byHand.contains(a.0) && isWhole(a) && !mine.contains { $0 == a }
                 }
                 let theirs = Set(new.map(\.0))
                 if !theirs.isEmpty {
@@ -230,6 +232,10 @@ private func put(_ i: Item, _ from: String, _ to: String, on root: String, over:
         try setAttributes(extra, on: to)
     }
     return []
+}
+/// The power may go while macOS writes a tag or a comment, and the end of it is lost.
+private func isWhole(_ a: (String, Data)) -> Bool {
+    !a.0.hasPrefix("com.apple.metadata:") || (try? PropertyListSerialization.propertyList(from: a.1, format: nil)) != nil
 }
 /// What a person changes in Finder.
 private let byHand: Set = [XATTR_FINDERINFO_NAME, "com.apple.metadata:_kMDItemUserTags", "com.apple.metadata:kMDItemFinderComment"]
