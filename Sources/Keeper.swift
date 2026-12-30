@@ -23,6 +23,8 @@ final class Stop {
     func ask() { lock.withLock { asked = true } }
     var isAsked: Bool { lock.withLock { asked } }
     func check() throws { if isAsked { throw KeepTrouble.stopped } }
+    /// Signalled when the work has ended, however it did.
+    let over = DispatchSemaphore(value: 0)
 }
 
 /// What is going on, and how much of it is done, from 0 to 1.
@@ -97,6 +99,14 @@ private func performKeeping(
         // At once and not after an hour of copying: it needs the password.
         try readFirst(before, t, images, said)
         if job.isSize {
+            // In the old table nothing can be wrong that macOS does not show: `readFirst` has looked. The new one is read here.
+            if case .resize(let p, let size) = job, before.table == .gpt {
+                said(L("Waiting for the password in the macOS window"))
+                let fd = try t.openToRead("/dev/r" + before.bsd)
+                defer { close(fd) }
+                _ = try verified(before, t, images)
+                _ = try t.inTable(fd, before, p.start, size)
+            }
             // The partitions beside have to let go as well. Better to know it now than when everything is copied.
             try releaseAll(before, t, images, stop)
         }
@@ -166,8 +176,8 @@ extension Trouble {
     /// Whether something may have been written to the disk.
     fileprivate var touched: Bool {
         switch self {
-        case .gone, .changed, .locked, .image, .notWhole, .readOnly, .unsuitable, .busy, .noAccess, .odd, .notClosed, .unchanged, .unfit, .tooSmall, .stopped: false
-        case .lost, .password, .ntfs, .failed: true
+        case .gone, .changed, .locked, .image, .notWhole, .readOnly, .unsuitable, .busy, .noAccess, .odd, .notClosed, .unchanged, .unfit, .tooSmall, .stopped, .onlyRead, .smallTable: false
+        case .lost, .password, .ntfs, .failed, .unread, .spoils: true
         }
     }
 }

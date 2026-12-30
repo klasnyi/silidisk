@@ -141,15 +141,17 @@ final class NTFS {
         return Int64(free)
     }
 
-    /// How long the partition has to be at least and may be at most, and what does not let it be smaller.
-    func room() throws -> (least: Int64, most: Int64, wall: Wall) {
+    /// How long the partition has to be at least and may be at most, and what does not let it be smaller. `least` is not below `wanted`, and
+    /// equal to it if that very size can be made: not every one above the smallest can.
+    func room(_ wanted: Int64) throws -> (least: Int64, most: Int64, wall: Wall) {
         var (least, now, most, wall) = (UInt64(0), UInt64(0), UInt64(0), Int32(0))
-        try ask { disks_room_ntfs($0, &least, &now, &most, &wall, $1, $2) }
+        try ask { disks_room_ntfs($0, UInt64(wanted), &least, &now, &most, &wall, $1, $2) }
         return (Int64(least), Int64(clamping: most), Wall(rawValue: wall) ?? .system)
     }
 
     /// The volume gets the size of such a partition with all its files. `told`: how many bytes of how many have moved; `false` stops it,
-    /// and that is ECANCELED.
+    /// and that is ECANCELED. EBADMSG: a file cannot be read, `why` is its path. EILSEQ: the disk does not keep
+    /// what is written. After both the size is what it was.
     func resize(_ size: Int64, _ told: (Int64, Int64) -> Bool) throws {
         try withoutActuallyEscaping(told) { told in
             var told = told
@@ -172,7 +174,7 @@ final class NTFS {
         try answer { work(volume, $0, $1) }
     }
     private func answer(_ work: (UnsafeMutablePointer<CChar>, Int) -> Int32) throws {
-        var why = [CChar](repeating: 0, count: 256)
+        var why = [CChar](repeating: 0, count: 4096)  // it may be the path of a file
         let code = work(&why, why.count)
         guard code == 0 else { throw Refused(code: code, why: String(cString: why)) }
     }

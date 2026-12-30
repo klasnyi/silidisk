@@ -80,6 +80,7 @@ func checkSizeGuards() {
     check("a volume shorter than its partition: the size may be the same, or that of the volume", Job.resize(half, half.size).suits(short) && Job.resize(half, 350 * GB / Gap.step * Gap.step).suits(short) && short.most(half) == half.size)
     check("a volume a block shorter than its partition is an ordinary one", !with { $0.partitions[0].length = first.size - 4096 }.partitions[0].isShort)
     s = Stage("", [short], work(short))
+    check("a change that was not finished is seen on the page of the disk", s.texts.contains(L("The last change of its size was not finished, the files are there. Choose the size once more: “Change Size…”.")), "\(s.texts)")
     check("free is what the volume has free, not the partition", s.texts.contains(L("\(bytes(100 * GB)) used, \(bytes(250 * GB)) available")), "\(s.texts)")
     s.press(L("Change Size…"), 0)
     check("it is said that the last change was not finished", s.texts.contains(L("The last change of the size was not finished: Windows and macOS see only \(bytes(350 * GB)) of this partition. The files are there. Choose a size and do it once more.")), "\(s.texts)")
@@ -113,6 +114,61 @@ func checkSizeGuards() {
     s = Stage("", [odd], work(odd))
     s.press(L("Change Size…"), 1)
     check("FAT32 with a name macOS cannot give: it is said beforehand which it will be", s.texts.contains { $0.contains(L("The name will be “\("NEW VOLUME")”: macOS cannot give it the one it has.")) }, "\(s.texts)")
+    s = Stage("", [disk], work(disk, .unread("/Фото/1.jpg")))
+    s.press(L("Change Size…"), 0)
+    s.type("400")
+    s.press(L("Important files are copied to another place"))
+    s.press(L("Change Size"))
+    check("a file that cannot be read is named", s.texts.contains { $0.contains("/Фото/1.jpg") }, "\(s.texts)")
+    var ended = false
+    var slow = work(disk)
+    slow.change = { _, _, stop, _, done in
+        DispatchQueue.global().async {
+            while !stop.isAsked { usleep(1000) }
+            usleep(500_000)
+            ended = true
+            stop.over.signal()
+            DispatchQueue.main.async { done(.stopped, [disk]) }
+        }
+    }
+    s = Stage("", [disk], slow)
+    s.press(L("Change Size…"), 0)
+    s.type("400")
+    s.press(L("Important files are copied to another place"))
+    s.press(L("Change Size"))
+    s.browser.fallAsleep()
+    check("the Mac falls asleep: the work has ended before that", ended)
+    s.wait(0.2)
+    check("and it is said why, and that the size is what it was", s.texts.contains(L("The Mac fell asleep, and the work was stopped before that. The size is what it was, and every file is there.")) && s.browser.moving == nil, "\(s.texts)")
+    ended = false
+    s = Stage("", [disk], slow)
+    s.press(L("Change Size…"), 0)
+    s.type("400")
+    s.press(L("Important files are copied to another place"))
+    s.press(L("Change Size"))
+    s.press(L("Stop"))
+    check("stopped by the person: the button has heard it", s.find(L("Stop"))?.isEnabled == false)
+    s.wait(0.8)
+    check("and it is said so", ended && s.texts.contains(Trouble.stopped.words(.resize(first, 400 * GB))), "\(s.texts)")
+    s = Stage("", [lonely], slow)
+    s.press(L("Change Size…"), 0)
+    s.type("550")
+    s.press(L("Important files are copied to another place"))
+    s.press(L("Change Size"))
+    check("larger: there is nothing to stop, and no such button", s.find(L("Stop")) == nil)
+    s.browser.moving?.ask()
+    s.wait(0.8)
+    for why in [NTFS.OnlyRead.asleep, .damaged, .smallBlocks] {
+        check("only for reading: the words are those of the page of files", Trouble.onlyRead(why).words(.resize(first, 400 * GB)).hasPrefix(why.words))
+    }
+    let away = with { $0.partitions[0].used = nil; $0.gaps = [Gap(start: first.start + first.size, size: 100 * GB)] }
+    s = Stage("", [away], work(away))
+    s.press(L("Change Size…"), 0)
+    check("not connected: it is not said how much the files need", s.texts.contains { $0.hasPrefix(L("It cannot be smaller: the partition is not connected, and nobody knows how much its files need.")) }, "\(s.texts)")
+    let empty = with { $0.partitions[1].used = 1_000_000 }
+    s = Stage("", [empty], work(empty))
+    s.press(L("Change Size…"), 1)
+    check("nearly empty: the smallest size is that of the app, not of the files", s.texts.contains { $0.hasPrefix(L("At least \(bytes(Gap.least)): the app makes no smaller partitions.")) }, "\(s.texts)")
     let taken = Trouble.lost.words(.resize(first, 330 * GB))
     check("NTFS taken out in the middle: nobody is told that the files are gone", taken != Trouble.lost.words(.format(first, .windows, "")) && Trouble.lost.words(.resize(odd.partitions[1], 330 * GB)) == Trouble.lost.words(.format(first, .windows, "")))
     checkNumbersOfTable()
@@ -123,7 +179,7 @@ func checkSizeGuards() {
     s.type("400")
     check("four partitions on MBR: it is said beforehand that there can be no new one", s.texts.contains(L("There can be no new partition in the free place: the table of this disk takes four at most.")))
     s.type("499.9")
-    check("too little is set free: it is said beforehand", s.texts.contains(L("The free place will be too small for a partition: the app shows them from \(bytes(Gap.least)).")), "\(s.texts)")
+    check("too little is set free: it is said beforehand", s.texts.contains(L("The free place will be too small for a partition, and it cannot be added back later: the app shows such places from \(bytes(Gap.least)).")), "\(s.texts)")
 
     // macOS tells of its own formats, and it takes a moment.
     let mine = with { d in
@@ -152,6 +208,36 @@ private func checkNumbersOfTable() {
     }
     ftruncate(fd, size)
     func put(_ b: inout [UInt8], _ at: Int, _ n: Int64, _ count: Int = 8) { for k in 0..<count { b[at + k] = UInt8(truncatingIfNeeded: n >> (8 * k)) } }
+
+    // The old table: two partitions, 1 to 101 MB and 201 to 301 MB.
+    let MB: Int64 = 1 << 20
+    func old(_ second: UInt8 = 7) -> Trouble? { odd {
+        var b = [UInt8](repeating: 0, count: 512)
+        for (n, kind, from) in [(0, UInt8(7), Int64(2048)), (1, second, 201 * 2048)] {
+            b[446 + 16 * n + 4] = kind
+            put(&b, 446 + 16 * n + 8, from, 4)
+            put(&b, 446 + 16 * n + 12, 100 * 2048, 4)
+        }
+        (b[510], b[511]) = (0x55, 0xAA)
+        pwrite(fd, b, 512, 0)
+    } }
+    var disk = sampleDisks[1]
+    (disk.table, disk.size, disk.entries) = (.mbr, size, 2)
+    for (n, start) in [MB, 201 * MB].enumerated() { (disk.partitions[n].start, disk.partitions[n].size) = (start, 100 * MB) }
+    func odd(_ write: () -> Void = {}) -> Trouble? {
+        write()
+        do { _ = try resizeInTable(fd, disk, MB, 150 * MB) } catch { return error as? Trouble ?? .gone }
+        return nil
+    }
+    check("MBR: the partition may grow up to its neighbour", old() == nil)
+    check("MBR: not over it", { do { _ = try resizeInTable(fd, disk, MB, 250 * MB); return false } catch { return error as? Trouble == .odd } }())
+    check("MBR: not where Windows has made logical partitions", old(0x0F) == .odd)
+    disk.partitions[1].start += MB
+    check("MBR: not if the table has changed since the person has seen it", old() == .odd)
+    disk.partitions[1].start -= MB
+    disk.entries = 1
+    check("MBR: not if it tells of something macOS does not show", old() == .odd)
+
     /// Fields of the header, of its copy and of the first line, by where they are.
     func read(_ head: [Int: Int64] = [:], _ copy: [Int: Int64] = [:], _ line: [Int: Int64] = [:]) -> Trouble? {
         var list = [UInt8](repeating: 0, count: 128 * 128)
@@ -172,6 +258,32 @@ private func checkNumbersOfTable() {
         } catch { return error as? Trouble ?? .gone }
     }
     check("GPT: a table as it should be is read", read() == nil)
+    (disk.table, disk.partitions) = (.gpt, [disk.partitions[0]])
+    var sector = [UInt8](repeating: 0, count: 512)
+    (sector[450], sector[510], sector[511]) = (0xEE, 0x55, 0xAA)
+    pwrite(fd, sector, 512, 0)
+    (disk.partitions[0].start, disk.partitions[0].size) = (2048 * 512, (409_600 - 2048) * 512)
+    check("GPT: the table is the one the person has seen", odd() == nil)
+    disk.entries = 2
+    check("GPT: not if it tells of something macOS does not show", odd() == .odd)
+    disk.entries = 1
+    disk.partitions[0].size -= MB
+    check("GPT: not if the table has changed since the person has seen it", odd() == .odd)
+    sector[466] = 7
+    pwrite(fd, sector, 512, 0)
+    disk.partitions[0].size += MB
+    check("GPT: not with a second list of partitions for old systems", odd() == .odd)
+    sector[466] = 0
+    pwrite(fd, sector, 512, 0)
+    check("GPT: with the usual guard in its place", odd() == nil)
+    for (what, at) in [("header", off_t(512 + 60)), ("list", 2 * 512 + 60), ("copy", off_t(end - 1) * 512 + 60)] {
+        _ = read()
+        var byte: UInt8 = 0
+        pread(fd, &byte, 1, at)
+        byte ^= 1
+        pwrite(fd, &byte, 1, at)
+        check("GPT: one wrong byte in the \(what)", { do { _ = try GPT(fd, 512, size); return false } catch { return error as? Trouble == .odd } }())
+    }
     let far = Int64.max
     for (name, head, copy, line) in [
         ("a partition that ends before it begins", [:], [:], [40: 100]), ("where the copy is", [32: far], [:], [:]), ("where the copy is, a little less", [32: 1 << 51], [:], [:]), ("the end of the partitions", [48: far], [:], [:]),

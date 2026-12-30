@@ -161,9 +161,10 @@ struct GPT {
     private func isTaken(_ i: Int) -> Bool { list[i * one..<i * one + 16].contains { $0 != 0 } }
 
     mutating func resize(_ start: Int64, _ size: Int64) throws {
-        guard let line = lines.first(where: { $0.start == start }), size > 0, size % Int64(sector) == 0,
-            // A disk copied to a larger one has a table for the smaller.
-            (start + size) / Int64(sector) - 1 <= last, !lines.contains(where: { $0.start > start && $0.start < start + size })
+        // A disk copied to a larger one has a table for the smaller.
+        let most = (last + 1) * Int64(sector) - start
+        guard size <= most else { throw Trouble.smallTable(most / Gap.step * Gap.step) }
+        guard let line = lines.first(where: { $0.start == start }), size > 0, size % Int64(sector) == 0, !lines.contains(where: { $0.start > start && $0.start < start + size })
         else { throw Trouble.odd }
         put(&list, line.index * one + 40, (start + size) / Int64(sector) - 1)
     }
@@ -226,6 +227,9 @@ func resizeInTable(_ fd: Int32, _ d: Disk, _ start: Int64, _ size: Int64) throws
             guard try MBR(first(fd, d.sector))?.sector == new else { throw Trouble.failed(nil) }
         }
     }
+    // Boot Camp and some other programs keep a second list of partitions for old systems there. It would go on telling of the old size.
+    let old = try first(fd, d.sector)
+    guard (0..<4).allSatisfy({ [0, 0xEE].contains(old[446 + 16 * $0 + 4]) }) else { throw Trouble.odd }
     var table = try GPT(fd, d.sector, d.size)
     guard isTheSame(table.lines.map { [$0.start, $0.size] }, d) else { throw Trouble.odd }
     try table.resize(start, size)

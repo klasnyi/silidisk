@@ -150,7 +150,7 @@ func sum(_ d: Data) -> String { SHA256.hash(data: d).map { String(format: "%02x"
 /// The mark Windows and the engine leave on a disk they work with, read here without the engine; nil: it is not where it always is.
 /// `turned`: and it is changed, as if somebody else had left the disk so. `held`: who works with the disk lets nobody else open it.
 @discardableResult
-private func isMarked(_ i: Image, turned: Bool = false, held: Int32? = nil) -> Bool? {
+func isMarked(_ i: Image, turned: Bool = false, held: Int32? = nil) -> Bool? {
     let path = "/dev/r" + i.disk.partitions[0].bsd
     chmod(path, 0o600)
     let fd = held ?? open(path, turned ? O_RDWR : O_RDONLY)

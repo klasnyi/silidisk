@@ -31,7 +31,10 @@ struct Work {
             }
         }, eject: { d, done in aside({ try Silidisk.eject(d) }, done) },
         change: { d, job, stop, said, done in
-            aside({ try perform(job, d, stop: stop) { s in DispatchQueue.main.async { said(s) } } }, done)
+            aside({
+                defer { stop.over.signal() }
+                try perform(job, d, stop: stop) { s in DispatchQueue.main.async { said(s) } }
+            }, done)
         },
         holders: Silidisk.holders,
         keep: { d, job, stop, said, moved, done in
@@ -86,6 +89,7 @@ final class Browser: NSSplitViewController {
     var shown: Disk?, consent: Job?, target = Target.disk
     var keeps = true, kept: Kept?, problem: KeepTrouble.Problem?, waiting: [Kept]  // files of disks that are on this Mac
     var busy: Bool { page == .work }
+    var moving: Stop?, hasSlept = false  // files on NTFS move to other places; the Mac fell asleep meanwhile
     var filesPage: FilesPage?
     var asked: ((@escaping (Bool) -> Void) -> Void)?  // the checks answer here instead of the person
 
@@ -335,7 +339,8 @@ final class Browser: NSSplitViewController {
             let name = label(p.name, 13, .semibold)
             let changes = !d.locked && d.writable && format == .ntfs
             words = [
-                changes ? row([name, spacer(), button(L("Change Files…")) { [unowned self] in openFiles(d, p) }]) : name, offersSize(d, p) ? row([text(space, 13, .labelColor), spacer(), button(L("Change Size…")) { [unowned self] in showSize(d, p) }]) : text(space, 13, .labelColor), text(format == .ntfs && !changes ? L("Format: NTFS. macOS only reads such disks.") : format.note),
+                changes ? row([name, spacer(), button(L("Change Files…")) { [unowned self] in openFiles(d, p) }]) : name, offersSize(d, p) ? row([text(space, 13, .labelColor), spacer(), button(L("Change Size…")) { [unowned self] in showSize(d, p) }]) : text(space, 13, .labelColor)]
+                + (p.isShort ? [text(L("The last change of its size was not finished, the files are there. Choose the size once more: “Change Size…”."), 13, .labelColor)] : []) + [text(format == .ntfs && !changes ? L("Format: NTFS. macOS only reads such disks.") : format.note),
             ]
         }
         var buttons: [NSView] = []

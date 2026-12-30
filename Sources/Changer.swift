@@ -55,7 +55,7 @@ func perform(_ job: Job, _ d: Disk, _ said: (String) -> Void, _ t: Tools, images
         case Trouble.failed(let code) where !begun || same: throw Trouble.unchanged(code)
         case Trouble.ntfs where !begun || same: throw Trouble.unchanged(nil)
         case Trouble.password where !begun || same: throw Trouble.noAccess
-        case Trouble.password, Trouble.ntfs, Trouble.failed, Trouble.notClosed, Trouble.stopped, Trouble.tooSmall, Trouble.unfit: throw error
+        case Trouble.password, Trouble.ntfs, Trouble.failed, Trouble.notClosed, Trouble.stopped, Trouble.tooSmall, Trouble.unfit, Trouble.unread, Trouble.spoils, Trouble.onlyRead, Trouble.smallTable: throw error
         default: throw begun ? Trouble.failed(nil) : error
         }
     }

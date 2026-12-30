@@ -29,7 +29,7 @@ jobs:
   mac:
     needs: source
     runs-on: macos-26
-    timeout-minutes: 50
+    timeout-minutes: 75
     strategy:
       fail-fast: false
       matrix:  # as few as fit into the time: a job that waits for a Mac longer than a quarter of an hour is cancelled

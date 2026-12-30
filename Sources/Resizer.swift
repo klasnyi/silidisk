@@ -68,7 +68,7 @@ func releaseAll(_ d: Disk, _ t: Tools, _ images: Bool, _ stop: Stop) throws {
                 throw named
             }
             tries += 1
-            repeat { t.wait() } while t.screenIsLocked()
+            repeat { t.wait() } while t.screenIsLocked() && !stop.isAsked
         }
     }
 }
@@ -86,28 +86,36 @@ private func resizeNTFS(
             let v = try NTFS(dup(fd), at: p.start, size, d.sector, writable: true)
             left = v
             guard let why = v.onlyRead else { return v }
-            throw why == .smallBlocks ? Trouble.unfit : .notClosed
-        } catch let e as NTFS.Refused { throw Trouble.unchanged(Int(e.code)) }
+            throw why == .notClosed ? Trouble.notClosed : .onlyRead(why)
+        } catch let e as NTFS.Refused { throw e.code == EIO ? Trouble.unfit : .unchanged(Int(e.code)) }
     }
     let volume = try opened(p.size)
     do {
-        let room = try volume.room()
+        let room = try volume.room(size)
         if size < room.least { throw Trouble.tooSmall(room.least, room.wall) }
         if size > room.most { throw Trouble.unsuitable }
-    } catch let e as NTFS.Refused { throw e.code == EPERM ? Trouble.unfit : .unchanged(Int(e.code)) }
+    } catch let e as NTFS.Refused { throw e.code == EPERM || e.code == EIO ? Trouble.unfit : .unchanged(Int(e.code)) }
     if stop.isAsked { throw Trouble.stopped }
     func change(_ v: NTFS) throws {
         var last = Date.distantPast
         do {
             try v.resize(size) { done, all in
-                guard Date().timeIntervalSince(last) > 0.2 else { return !stop.isAsked }  // thousands of small files a second
-                last = Date()
-                said(all == 0 ? L("Changing the size") : L("Moving the files: \(bytes(done)) of \(bytes(all))"))
+                if Date().timeIntervalSince(last) > 0.2 {  // thousands of small files a second
+                    last = Date()
+                    said(all == 0 ? L("Changing the size") : L("Moving the files: \(bytes(done)) of \(bytes(all))"))
+                }
                 return !stop.isAsked
             }
             left = nil
             try v.close()
-        } catch let e as NTFS.Refused { throw e.code == ECANCELED ? Trouble.stopped : .failed(nil) }
+        } catch let e as NTFS.Refused {
+            switch e.code {
+            case ECANCELED: throw Trouble.stopped
+            case EBADMSG: throw Trouble.unread(e.why)
+            case EILSEQ: throw Trouble.spoils
+            default: throw Trouble.failed(nil)
+            }
+        }
     }
     begin()
     if size < p.size {

@@ -7,7 +7,7 @@ final class Delegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ n: Notification) {
         _ = watcher
         let sleep = NSWorkspace.shared.notificationCenter
-        sleep.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: nil) { [browser] _ in browser.filesPage?.fallAsleep() }
+        sleep.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: nil) { [browser] _ in browser.fallAsleep() }
         sleep.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: nil) { [browser] _ in browser.wakeUp() }
     }
     /// Copying files brings no event about the disk, so the numbers are read again when the person comes back.

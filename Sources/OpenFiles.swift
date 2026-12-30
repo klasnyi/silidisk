@@ -167,6 +167,14 @@ extension Browser {
         a.addButton(withTitle: L("Go On")).keyEquivalent = "\u{1b}"
         a.beginSheetModal(for: window) { answer($0 == .alertFirstButtonReturn) }
     }
+    /// While the Mac sleeps another computer may change the disk. So nothing goes on with it afterwards: the work ends before that.
+    /// macOS waits for this half a minute at most.
+    func fallAsleep() {
+        filesPage?.fallAsleep()
+        hasSlept = moving != nil
+        moving?.ask()
+        _ = moving?.over.wait(timeout: .now() + 25)
+    }
     /// After sleep the disk may be another one; if it is not there any more, `update` tells.
     func wakeUp() {
         guard let page = filesPage else { return }

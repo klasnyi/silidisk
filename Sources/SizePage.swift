@@ -31,12 +31,14 @@ extension Browser {
         func job() -> Job? { field.size.map { .resize(p, $0) }.flatMap { $0.suits(d) ? $0 : nil } }
         let why: String
         switch true {
+        case known == nil && p.used == nil: why = L("It cannot be smaller: the partition is not connected, and nobody knows how much its files need.")
+        case least == Gap.least: why = L("At least \(bytes(least)): the app makes no smaller partitions.")
         case byMac: why = L("At least \(bytes(least)): so much its files and earlier states of them need.")
         case format == .ntfs && known == nil: why = L("At least about \(bytes(least > 10_000_000_000 ? (least + 999_999_999) / 1_000_000_000 * 1_000_000_000 : least)): so much the files need. The app knows it exactly after the password, before anything is changed.")
         case format == .ntfs: why = L("At least \(bytes(least)).")
         default: why = L("At least \(bytes(least)): so much the files need.")
         }
-        let limit = most > p.size ? L("At most \(bytes(most)), with the free space behind it.") : d.after(p) == nil ? L("It cannot be larger: there is no free space right behind it.")
+        let limit = most > p.size ? L("At most \(bytes(most)), with the free space behind it.") : d.after(p) == nil ? L("It cannot be larger: there is no free space of \(bytes(Gap.least)) or more right behind it.")
             : L("It cannot be larger: Windows takes no larger partitions with blocks of \(bytes(p.block ?? 0)).")
         let others = d.partitions.count > 1
         let beside = others ? " " + L("The other partitions are disconnected meanwhile, their files will not change.") : ""
@@ -87,10 +89,12 @@ extension Browser {
                     text(L("macOS cannot change the size of \(format.name). The app copies the files to this Mac, checks the copy, makes the partition anew, returns them and checks every file once more. The files take \(bytes(p.used ?? 0)), this Mac has \(bytes(work.room())) available.") + beside, 12),
                     text(gone(p), 12),
                 ]))
+            // Whatever may be wrong with the table is known before the files are copied.
+            let reads = d.table == .gpt || Known.shared.mustRead(d)
             body.append(passwordBox(
-                    Known.shared.mustRead(d)
+                    reads
                         ? L("At once, to read the partition table and see that nothing is hidden in the free space, and when the files are copied: the app changes the table itself.")
-                        : L("When the files are copied: the app changes the partition table itself."), twice: Known.shared.mustRead(d)))
+                        : L("When the files are copied: the app changes the partition table itself."), twice: reads))
         default:
             body.append(box([text(L("macOS does this itself. The files stay where they are.") + (others ? " " + L("The other partitions and their files will not change.") : ""), 12)]))
         }
@@ -129,7 +133,7 @@ extension Browser {
     private func gap(_ d: Disk, _ p: Partition, _ size: Int64) -> String? {
         let free = d.most(p) - size
         guard size < p.size, free > 0 else { return nil }
-        if free < Gap.least { return L("The free place will be too small for a partition: the app shows them from \(bytes(Gap.least)).") }
+        if free < Gap.least { return L("The free place will be too small for a partition, and it cannot be added back later: the app shows such places from \(bytes(Gap.least)).") }
         return d.table == .mbr && d.entries > 3
             ? L("There can be no new partition in the free place: the table of this disk takes four at most.") : nil
     }

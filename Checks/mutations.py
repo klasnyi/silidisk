@@ -154,6 +154,16 @@ CASES = [ # file, what is there, what instead, the check that must notice
     (J, '(size != x.size || x.isShort)', 'size != x.size', 'a volume shorter than its partition'),
     (J, 'min(all, $0 * Int64(UInt32.max)', 'min(all, $0 * Int64(UInt32.max) * 99', 'no larger than Windows takes'),
     (E, 'case .lost where job.isSize && job.purpose == .windows:', 'case .lost where job.isSize && job.isNew:', 'nobody is told that the files are gone'),
+    (T, 'number(b, 16, 4) == Self.sum(b, size) else', 'size > 0 else', 'GPT: one wrong byte in the header'),
+    (T, 'guard number(head, 88, 4) == Int64(crc32(list.prefix(count))) else', 'guard count > 0 else', 'GPT: one wrong byte in the list'),
+    (T, 'guard isTheSame(table.lines.map { [$0.start, $0.size] }, d) else', 'guard d.size > 0 else', 'GPT: not if the table has changed'),
+    (T, 'guard !lines.contains(where: \\.isOdd), isTheSame(lines.map { [$0.start, $0.size] }, d) else', 'guard !lines.contains(where: \\.isOdd) else', 'MBR: not if the table has changed'),
+    (T, '!lines.contains(where: { $0.isOdd || $0.start > start && $0.start < start + size })', 'true', 'MBR: not over it'),
+    ('Sources/OpenFiles.swift', '_ = moving?.over.wait(timeout: .now() + 25)', '', 'the work has ended before that'),
+    (P, '(disks, moving) = (now, nil)', 'disks = now', 'and it is said why, and that the size'),
+    (T, 'guard (0..<4).allSatisfy({ [0, 0xEE].contains(old[446 + 16 * $0 + 4]) }) else { throw Trouble.odd }', '', 'not with a second list of partitions'),
+    (P, 'case .resize(let p, let size) = job, size < p.size {', 'case .resize(let p, let size) = job, size < p.size || size > p.size {', 'there is nothing to stop, and no such button'),
+    (P, 'let words = hasSlept && t == .stopped ?', 'let words = !hasSlept && t == .stopped ?', 'and it is said why, and that the size'),
 ]
 KEEP = [  # the same with the files kept; the last word is the part of `images` that must notice, a few at a time: they work with disks
     (H, 'guard keepsNumber else { return }', 'guard keepsNumber, node.isEmpty else { return }', 'the other disk has another number and stays as it was', 'replaced'),
@@ -226,7 +236,7 @@ KEEP = [  # the same with the files kept; the last word is the part of `images` 
     (K, '        try stop.check()\n        try release(p, before, t)\n', '        try release(p, before, t)\n', 'stopped at «format»', 'refused'),
     (K, '        try release(p, before, t)\n        do {', '        do {', 'the screen is locked at «check»', 'returns'),
     (K, '    } catch is Unread { throw KeepTrouble.badCopy }\n    try kept.note()', '    } catch {}\n    try kept.note()', 'the copy has changed before the disk is formatted', 'refused'),
-    (K, 'case .lost, .password, .ntfs, .failed: true', 'case .lost, .password, .ntfs, .failed: false', 'macOS says only that it has failed', 'broken'),
+    (K, 'case .lost, .password, .ntfs, .failed, .unread, .spoils: true', 'case .lost, .password, .ntfs, .failed, .unread, .spoils: false', 'macOS says only that it has failed', 'broken'),
     (Q, 'if doubles, i.attributes.isEmpty, !owned(i), (try? Silidisk.attributes(of: to + i.path))?.isEmpty == true { unlink(double(of: to + i.path)) }', '', 'no «._» files', 'keep'),
     (Q, 'guard count == 0 else {', 'guard count >= 0 else {', 'a byte has changed on the new disk', 'returns'),
     (Q, '    guard whole || !there || over || isBare else { throw Unreturned.Why.changed }\n', '    _ = isBare\n', "somebody's other file with this name", 'returns'),
@@ -317,12 +327,16 @@ KEEP = [  # the same with the files kept; the last word is the part of `images` 
     (I, 'guard pwrite(fd, zeros, zeros.count, off_t(p.start)) == zeros.count else { throw Trouble.failed(nil) }', '', 'the way back is that very partition', 'sizes-copy'),
     (T, '        try write(leading(head, to: far), 1)\n        try write(list, near)', '        try write(list, near)', 'GPT, the power went after write', 'sizes-table'),
     (T, 'if place == far {', 'if false {', 'GPT, the power went after write', 'sizes-table'),
-    (T, '(start + size) / Int64(sector) - 1 <= last, ', '', 'the table is for a smaller disk', 'sizes-table'),
+    (T, 'guard size <= most else { throw Trouble.smallTable(most / Gap.step * Gap.step) }', '', 'the table is for a smaller disk', 'sizes-table'),
+    (K, '                _ = try t.inTable(fd, before, p.start, size)\n', '', 'it is said before the files are copied', 'sizes-table'),
     (I, '    if stop.isAsked { throw Trouble.stopped }\n    func change', '    func change', 'stopped before anything is written, larger too', 'sizes-gpt'),
+    (I, '        _ = try verified(d, t, images)\n        if p.format == .ntfs', '        if p.format == .ntfs', 'not there any more after the password', 'sizes-gpt'),
+    (I, 'guard let why = v.onlyRead else { return v }', 'guard let why = v.onlyRead, size < 0 else { return v }', 'not closed by Windows: another size is refused', 'sizes-gpt'),
+    (I, '            case EBADMSG: throw Trouble.unread(e.why)\n', '', 'a place cannot be read: the file is named', 'sizes-gpt'),
     (I, '        _ = try verified(d, t, images)\n        if stop.isAsked', '        if stop.isAsked', 'the disk that comes instead is not closed', 'sizes-gpt'),
     (I, '        if stop.isAsked { throw Trouble.stopped }\n        do { return', '        do { return', 'the person may stop waiting', 'sizes-gpt'),
     (K, '            try releaseAll(before, t, images, stop)\n', '', 'it is known before anything is copied', 'sizes-copy'),
-    (I, 'do { try change(opened(size)) } catch { throw Trouble.failed(nil) }', 'try? change(opened(size))', 'the same size once more finishes it', 'sizes-gpt'),
+    (I, 'do { try change(opened(size)) } catch { throw Trouble.failed(nil) }', '', 'the same size once more finishes it', 'sizes-gpt'),
     (I, 'let write = try t.inTable(fd, d, p.start, size)\n    said(', 'let write = { try t.inTable(fd, d, p.start, size)() }\n    said(', 'it is known before the files move', 'sizes-gpt'),
     (C, '(p.format?.purpose == .mac ? 4 : 1) * Gap.step', 'Gap.step', 'larger up to the end of the disk', 'sizes-mac'),
 ]
@@ -345,7 +359,7 @@ def run(case, part=None):
         os.mkdir(f'{t}/i')
         for words in [['images', f'{t}/i', part]] if part else [['guards', ''], ['real', '']]:
             p = sp.Popen([f'{t}/p', *words, '-AppleLanguages', '(ru)', '-AppleLocale', 'ru_RU'], stdout=sp.PIPE, stderr=sp.DEVNULL, text=True)
-            late = threading.Timer(420 if case else 1200, p.kill); late.start()  # without a protection the app may wait for ever
+            late = threading.Timer(900 if case else 1500, p.kill); late.start()  # without a protection the app may wait for ever
             last = ''
             for last in p.stdout:
                 if last.startswith('  ERROR'): red.append(last[8:].strip())
