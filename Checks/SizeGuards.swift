@@ -80,8 +80,10 @@ func checkSizeGuards() {
     check("a volume shorter than its partition: the size may be the same, or that of the volume", Job.resize(half, half.size).suits(short) && Job.resize(half, 350 * GB / Gap.step * Gap.step).suits(short) && short.most(half) == half.size)
     check("a volume a block shorter than its partition is an ordinary one", !with { $0.partitions[0].length = first.size - 4096 }.partitions[0].isShort)
     s = Stage("", [short], work(short))
+    check("free is what the volume has free, not the partition", s.texts.contains(L("\(bytes(100 * GB)) used, \(bytes(250 * GB)) available")), "\(s.texts)")
     s.press(L("Change Size…"), 0)
     check("it is said that the last change was not finished", s.texts.contains(L("The last change of the size was not finished: Windows and macOS see only \(bytes(350 * GB)) of this partition. The files are there. Choose a size and do it once more.")), "\(s.texts)")
+    check("nothing is to be moved for that, and nothing else is said", s.texts.contains { $0.hasPrefix(L("The files stay where they are. If the power goes in the middle, connect the disk to this Mac first, not to a computer with Windows.")) }, "\(s.texts)")
     s.press(L("Important files are copied to another place"))
     asked = []
     s.press(L("Change Size"))
@@ -160,7 +162,8 @@ private func checkNumbersOfTable() {
             for (at, n, count) in [(8, 0x10000, 4), (12, 92, 4), (88, Int64(crc32(list[...])), 4), (80, 128, 4), (84, 128, 4)] { put(&h, at, n, count) }
             for (at, n) in [24: at, 32: other, 40: 34, 48: end - 34, 72: place].merging(fields, uniquingKeysWith: { $1 }) { put(&h, at, n) }
             put(&h, 16, Int64(crc32(h[..<92])), 4)
-            pwrite(fd, list, list.count, off_t(place) * 512)
+            // Where the header says, if there is such a place.
+            pwrite(fd, list, list.count, off_t(fields[72].flatMap { $0 < end ? $0 : nil } ?? place) * 512)
             pwrite(fd, h, 512, off_t(at) * 512)
         }
         do {
@@ -171,9 +174,9 @@ private func checkNumbersOfTable() {
     check("GPT: a table as it should be is read", read() == nil)
     let far = Int64.max
     for (name, head, copy, line) in [
-        ("where the copy is", [32: far], [:], [:]), ("where the copy is, a little less", [32: 1 << 51], [:], [:]), ("the end of the partitions", [48: far], [:], [:]),
+        ("a partition that ends before it begins", [:], [:], [40: 100]), ("where the copy is", [32: far], [:], [:]), ("where the copy is, a little less", [32: 1 << 51], [:], [:]), ("the end of the partitions", [48: far], [:], [:]),
         ("the beginning of the partitions", [40: far], [:], [:]), ("where the list of the copy is", [:], [72: far], [:]), ("where the list is", [72: 2048], [:], [:]),
-        ("how many lines there are and how long they are", [80: -1], [80: -1], [:]), ("the end of a partition", [:], [:], [40: far]), ("a partition below nothing", [:], [:], [32: Int64.min]), ("a partition that ends before it begins", [:], [:], [40: 100]),
+        ("how many lines there are and how long they are", [80: -1], [80: -1], [:]), ("the end of a partition", [:], [:], [40: far]), ("a partition below nothing", [:], [:], [32: Int64.min]),
     ] as [(String, [Int: Int64], [Int: Int64], [Int: Int64])] {
         let trouble = read(head, copy, line)
         check("GPT, a wild number: \(name)", trouble == .odd, "\(String(describing: trouble))")

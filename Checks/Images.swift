@@ -170,7 +170,7 @@ func checkImages(in folder: String, _ part: String) {
         } catch { check("the work goes on to the end", false, "\(error)") }
     case "writing", "pulled": checkWriting(folder, pulled: part == "pulled")
     case "carrying": checkCarrying(folder)
-    case "sizes-mbr", "sizes-gpt", "sizes-mac": checkSizes(folder, part.suffix(3).uppercased())
+    case "sizes-mbr", "sizes-gpt", "sizes-copy", "sizes-mac", "sizes-table": checkSizes(folder, String(part.dropFirst(6)))
     case "page": checkFilesWindow(folder)
     default: checkWindowAndEvents(folder)
     }

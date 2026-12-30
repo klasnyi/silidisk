@@ -45,9 +45,9 @@ When a whole disk gets another format, a hidden partition of it is gone, and if 
 
 ## The size of a partition
 
-- **NTFS**: the files stay on the disk. Those that lie in the part to be cut off are copied to free places before it, each copy is read back from the disk and compared, and only then the file leads there. Everything is reckoned before the first change: if the files do not fit, nothing is touched. Then the volume gets the new size, and after it the partition table. If the power goes in the middle, connect the disk to a Mac with this app first, and change the size once more: until the last step the partition has the size it had, with every file. A computer with Windows opens such a disk too and may offer to check it; if the disk was cut off while it was writing the record of a file in very many pieces, that file may be damaged there. So first copy what matters to another place.
+- **NTFS**: the files stay on the disk. Those that lie in the part to be cut off are copied to free places before it, each copy is read back from the disk and compared, and only then the file leads there. Everything is reckoned before the first change: if the files do not fit, nothing is touched. Then the volume gets the new size, and after it the partition table; larger, the other way round. If the power goes in the middle, connect the disk to a Mac with this app first: every file is there, and the size can be changed once more. A computer with Windows opens such a disk too and may offer to check it; if the disk was cut off while it was writing the record of a file in very many pieces, that file may be damaged there. So first copy what matters to another place.
 - **exFAT and FAT32**: macOS cannot change them, so the files go to this Mac and back, as with another format, see above. The trash of the partition does not come back, and an old computer that starts from it will not any more.
-- **APFS and Mac OS Extended**: macOS does it itself, without disconnecting the partition.
+- **APFS and Mac OS Extended**: macOS does it itself. Mac OS Extended only on disks with GPT.
 
 The other partitions of the disk are disconnected while the table is written, and not a byte on them changes. A restore point of Windows is never moved: the partition can be made smaller only as far as it reaches. A disk that Windows has not closed, or on which it sleeps, is refused.
 
@@ -69,7 +69,7 @@ The other partitions of the disk are disconnected while the table is written, an
 2. Open Silidisk. macOS will refuse the first time, because the app is not notarized by Apple.
 3. Go to System Settings → Privacy & Security, find the message about Silidisk at the bottom and click **Open Anyway**. You need to do this once for each version you download.
 
-macOS asks for the password of an administrator for NTFS and for partitions on a disk with the old partition table, MBR, when it has free space. The window is its own, the app does not see the password. Before that the app says why.
+macOS asks for the password of an administrator for NTFS, to change the size of exFAT and FAT32, and for partitions on a disk with the old partition table, MBR, when it has free space. The window is its own, the app does not see the password. Before that the app says why.
 
 To remove Silidisk, move it to the Trash. It keeps no settings. If files of a disk are still waiting on this Mac, return them first.
 
@@ -104,7 +104,8 @@ It downloads the NTFS engine, builds it and puts the app into `build/Silidisk.ap
 | `Sources/Job.swift`, `Changer.swift` | what the person asks for, how the disk will look afterwards, and how it is done with one partition |
 | `Sources/Keeper.swift`, `Returner.swift`, `Files.swift`, `Kept.swift` | another format with the files kept: the order of the work, one file with everything that belongs to it, the copy on this Mac |
 | `Sources/Carrier.swift`, `Places.swift`, `Shelf.swift`, `NTFS.swift` | files on NTFS: how they go there and back, the two sides, the partition taken from macOS and given back, the calls of the engine |
-| `Sources/Table.swift` | a new line in the old partition table, MBR, which macOS cannot add |
+| `Sources/Resizer.swift`, `SizePage.swift` | another size of a partition with the files on it |
+| `Sources/Table.swift` | the partition tables: a new line in MBR, which macOS cannot add, and another size in MBR and GPT |
 | `Sources/Reader.swift` | the disks as they are at this moment, and the events of the system |
 | `Sources/System.swift` | `diskutil`, ejecting, the password window, who keeps a disk busy |
 | `Sources/Watch.swift` | what happens when a disk is taken out in the middle: no other disk gets its number |
@@ -116,7 +117,7 @@ It downloads the NTFS engine, builds it and puts the app into `build/Silidisk.ap
 Partitions are checked the same way, and Windows opens the disks they are on: formats, files, `chkdsk`.
 Keeping the files is checked on disks made by macOS and by Windows: the app is killed at every step, the disk is pulled out, formatting fails, bytes of the copy are changed, and all files have to be there in the end or be named.
 Files on NTFS go there and back, names are taken, the room ends, the disk is pulled out in the middle of a file; macOS compares every file, and Windows checks the disk with `chkdsk`.
-`./build.sh guards` takes 287 protections out of a copy of the code, one at a time, and makes sure the checks notice each. One of them is left out on your own Mac: without it macOS would erase whatever disk is connected in those seconds. On GitHub all of them run.
+`./build.sh guards` takes 314 protections out of a copy of the code, one at a time, and makes sure the checks notice each. One of them is left out on your own Mac: without it macOS would erase whatever disk is connected in those seconds. On GitHub all of them run.
 
 ## Thanks
 

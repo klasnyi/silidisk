@@ -1,17 +1,19 @@
 import Foundation
 
 /// Another size with the files on the partition. macOS is the judge, and the partition beside must not notice anything.
-func checkSizes(_ folder: String, _ table: String) {
-    print("The size of a partition, \(table)")
-    guard table == "MAC" else {
-        checkSizeOfNTFS(folder, table)
-        return checkSizeThroughThisMac(folder, table)
+func checkSizes(_ folder: String, _ part: String) {
+    print("The size of a partition, \(part)")
+    switch part {
+    case "copy": ["MBR", "GPT"].forEach { checkSizeThroughThisMac(folder, $0) }
+    case "mac":
+        checkSizeByMac(folder)
+        checkMacToTheEnd(folder)
+        checkBesideMac(folder)
+    case "table":
+        checkTableInterrupted(folder)
+        checkTableOfSmallerDisk(folder)
+    default: checkSizeOfNTFS(folder, part.uppercased())
     }
-    checkSizeByMac(folder)
-    checkMacToTheEnd(folder)
-    checkBesideMac(folder)
-    checkTableInterrupted(folder)
-    checkTableOfSmallerDisk(folder)
 }
 
 private func attempt(_ i: Image, _ size: Int64, _ tools: Tools = ownTools, stop: Stop = Stop(), _ said: (String) -> Void = { _ in }) -> Trouble? {
@@ -102,9 +104,30 @@ private func checkSizeOfNTFS(_ folder: String, _ table: String) {
     trouble = attempt(i, 500 * MB)
     check("and smaller again", trouble == nil && i.disk.partitions[0].size == 500 * MB && same(), "\(String(describing: trouble))")
 
+    torn.inTable = { _, _, _, _ in throw Trouble.odd }
+    trouble = attempt(i, 300 * MB, torn)
+    mounted()
+    check("a table the app does not change: it is known before the files move", trouble == .odd && !i.disk.partitions[0].isShort && i.disk.partitions[0].size == 500 * MB && same(), "\(String(describing: trouble)) \(i.disk.partitions[0])")
+
     let halt = Stop()
     trouble = attempt(i, 600 * MB, stop: halt) { _ in halt.ask() }
     check("stopped before anything is written, larger too: the size is what it was", trouble == .stopped && i.disk.partitions[0].size == 500 * MB && same(), "\(String(describing: trouble))")
+
+    // Spotlight holds the disk, and while the app waits another one takes its number.
+    var other = ownTools, closing = 0, isGone = false
+    other.diskutil = { arguments, _ in
+        closing += 1
+        isGone = true
+        if arguments[0] == "unmountDisk" { throw Trouble.busy([]) }
+    }
+    other.disks = { isGone ? [] : readDisks() }
+    trouble = attempt(i, 300 * MB, other)
+    check("taken out while the app waits for others: the disk that comes instead is not closed", trouble == .gone && closing == 1, "\(String(describing: trouble)) \(closing)")
+    let tired = Stop()
+    other.disks = readDisks
+    other.diskutil = { arguments, _ in if arguments[0] == "unmountDisk" { closing += 1; if closing == 4 { tired.ask() }; throw Trouble.busy([]) } }
+    trouble = attempt(i, 300 * MB, other, stop: tired)
+    check("nobody says who holds the disk: the person may stop waiting", trouble == .stopped && closing == 4, "\(String(describing: trouble)) \(closing)")
 
     var busy = ownTools
     busy.diskutil = { arguments, line in if arguments[0] == "unmountDisk" { throw Trouble.busy([getpid()]) } else { try runDiskutil(arguments, line) } }
@@ -159,6 +182,10 @@ private func checkSizeThroughThisMac(_ folder: String, _ table: String) {
         chmod("/dev/r" + i.disk.bsd, 0o600)
         let bare = attempt(i, 400 * MB)
         check("\(kind), without a copy of the files: refused before anything is written", bare == .unsuitable && same(), "\(String(describing: bare))")
+        var held = ownTools
+        held.diskutil = { arguments, line in if arguments[0] == "unmountDisk" { throw Trouble.busy([getpid()]) } else { try runDiskutil(arguments, line) } }
+        let early = desk.attempt(i, .resize(partition(), 400 * MB), tools: held)
+        check("\(kind), a partition beside is in use: it is known before anything is copied", early as? Trouble == .busy([getpid()]) && partition().mounts.count == 1 && same(), "\(String(describing: early)) \(i.disk.partitions)")
         // macOS writes small files to FAT32 slowly: there one size is enough.
         for size in kind == "ExFAT" ? [400 * MB, 800 * MB] : [400 * MB] {
             let trouble = desk.attempt(i, .resize(partition(), size), moved: at(.format) { chmod("/dev/r" + i.disk.bsd, 0o600) })

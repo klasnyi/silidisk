@@ -331,7 +331,7 @@ final class Browser: NSSplitViewController {
             ]
         case .raid: words = [label(L("A part of a RAID set"), 13, .semibold), text(Format.raid.note)]
         case let format?:
-            let space = p.used.map { L("\(bytes($0)) used, \(bytes(p.size - $0)) available") } ?? L("Not connected, the space used is unknown")
+            let space = p.used.map { L("\(bytes($0)) used, \(bytes(p.free!)) available") } ?? L("Not connected, the space used is unknown")
             let name = label(p.name, 13, .semibold)
             let changes = !d.locked && d.writable && format == .ntfs
             words = [

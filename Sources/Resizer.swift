@@ -16,7 +16,7 @@ func resize(
         ) { _ in }
     }
     said(L("Closing the disk"))
-    try releaseAll(d, t)
+    try releaseAll(d, t, images, stop)
     said(L("Waiting for the password in the macOS window"))
     do {
         let fd = try t.open("/dev/r" + d.bsd)
@@ -55,9 +55,12 @@ extension Partition {
 }
 
 /// All partitions of the disk at once: their table is one. Spotlight and the like let go in a moment, and a locked screen when it is unlocked.
-func releaseAll(_ d: Disk, _ t: Tools) throws {
+func releaseAll(_ d: Disk, _ t: Tools, _ images: Bool, _ stop: Stop) throws {
     var tries = 0
     while true {
+        // Taken out meanwhile, it may have given its number away.
+        _ = try verified(d, t, images)
+        if stop.isAsked { throw Trouble.stopped }
         do { return try t.diskutil(["unmountDisk", d.bsd]) { _ in } } catch {
             let named = withHolders(error, d)
             guard case Trouble.busy(let pids) = named, pids.allSatisfy(isBrief), tries < 100 else {
@@ -73,8 +76,8 @@ func releaseAll(_ d: Disk, _ t: Tools) throws {
 private func resizeNTFS(
     _ fd: Int32, _ p: Partition, _ size: Int64, _ d: Disk, _ t: Tools, _ stop: Stop, _ said: (String) -> Void, _ begin: () -> Void
 ) throws {
-    // Whatever may be wrong with the table is known before the first file moves. The same size: only the volume is shorter than it should be.
-    let write = size == p.size ? {} : try t.inTable(fd, d, p.start, size)
+    // Whatever may be wrong with the table is known before the first file moves.
+    let write = try t.inTable(fd, d, p.start, size)
     said(L("Reading the list of files"))
     var left: NTFS?
     defer { try? left?.close() }

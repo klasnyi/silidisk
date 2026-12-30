@@ -354,7 +354,7 @@ extension Browser {
         }
         guard let p else { return showDisk(d) }
         turn(.result, d)
-        let free = p.used.map { " " + L("\(bytes(p.size - $0)) available.") } ?? ""
+        let free = p.free.map { " " + L("\(bytes($0)) available.") } ?? ""
         message(
             "checkmark.circle.fill", .systemGreen, title,
             (kept ? L("All files are back, and every one of them has been checked.") : job.isSize ? L("The files are in their places.") : "")

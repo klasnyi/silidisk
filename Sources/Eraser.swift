@@ -41,6 +41,7 @@ enum Trouble: Error, Equatable {
         case .unchanged(let code): L("macOS could not do it, error \(code.map(String.init) ?? "?"). Nothing has been changed.")
         case .lost where job.isSize && job.purpose == .windows:
             L("The disk has stopped responding. The files are on it: every one of them is either in its old place or in the new one. Connect the disk to this Mac again, look whether everything is there, and change the size once more. Do not format it.")
+        case .lost where job.isSize && job.purpose == .mac: L("The disk has stopped responding. Connect it to this Mac again and look whether everything is there. Do not format it.")
         case .lost:
             L("The disk has stopped responding. Take it out, connect it again and try once more. The files that were on it may be gone.")
         case .password:

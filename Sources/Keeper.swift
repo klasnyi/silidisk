@@ -98,10 +98,10 @@ private func performKeeping(
         try readFirst(before, t, images, said)
         if job.isSize {
             // The partitions beside have to let go as well. Better to know it now than when everything is copied.
-            try releaseAll(before, t)
-            try t.diskutil(["mountDisk", before.bsd]) { _ in }
+            try releaseAll(before, t, images, stop)
         }
-        let (now, root) = try alone(before, p, t, images)
+        let (now, root) = try alone(before, p, t, images, isClosed: job.isSize)
+        if job.isSize { try? t.diskutil(["mountDisk", now.bsd]) { _ in } }
         try FileManager.default.createDirectory(at: kept.inside, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         lock = Lock(kept.folder)
         guard lock != nil else { throw Trouble.unchanged(nil) }
@@ -133,6 +133,7 @@ private func performKeeping(
             try? release(p, before, t)
             try? t.diskutil(["mount", p.volume]) { _ in }
         }
+        if job.isSize, let now = t.disks().first(where: { $0.id == d.id }) { try? t.diskutil(["mountDisk", now.bsd]) { _ in } }
         // The files are where they were. But a whole copy goes only when they have been seen there: the disk may be failing, or somebody
         // else has formatted it meanwhile.
         if whole, !areThere(kept, p, d, t) { throw KeepTrouble.waiting(kept, .other) }
@@ -189,12 +190,13 @@ private func untouched(_ error: Error) -> Error {
 }
 
 /// Nobody writes to the partition while it is copied: it is connected once more, only for reading.
-private func alone(_ d: Disk, _ p: Partition, _ t: Tools, _ images: Bool) throws -> (Disk, String) {
+private func alone(_ d: Disk, _ p: Partition, _ t: Tools, _ images: Bool, isClosed: Bool) throws -> (Disk, String) {
     if !p.container.isEmpty {
         if try t.encrypted(p.volume) { throw KeepTrouble.encrypted }
         if try t.snapshots(p.volume) > 0 { throw KeepTrouble.snapshots }
     }
-    do { try t.diskutil(["unmount", p.volume]) { _ in } } catch {
+    // diskutil fails with one that is closed already.
+    do { if !isClosed { try t.diskutil(["unmount", p.volume]) { _ in } } } catch {
         var only = d
         only.partitions = [p]
         throw withHolders(error, only)

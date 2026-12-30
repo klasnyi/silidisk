@@ -47,7 +47,7 @@ extension Browser {
         func check() {
             let now = job()
             let wrong = field.size == nil
-            if format == .ntfs { way.stringValue = (field.size ?? 0) > p.size ? larger : smaller }
+            if format == .ntfs { way.stringValue = (field.size ?? 0) > p.size || p.isShort && field.size == p.size ? larger : smaller }
             hint.stringValue =
                 wrong ? L("The size is from \(bytes(least)) to \(bytes(most)).")
                 : field.size != p.size && now == nil ? purpose.problem(d, part: field.size) ?? why + " " + limit : why + " " + limit
