@@ -137,6 +137,7 @@ extension Browser {
                 title,
                 L("macOS did not let the app read some of the files. Allow Silidisk the removable volumes in System Settings → Privacy & Security → Files & Folders and start again."))
         case .encrypted: refused(title, L("The disk is locked with a password, and in the new format anybody could open it. Copy the files yourself if this is what you want."))
+        case .bitLocker: refused(title, L("Windows has locked this disk with BitLocker. This Mac sees only a small program on it, and the files behind the password would be lost. Copy them to another place in Windows first, or turn BitLocker off there."))
         case .snapshots:
             refused(
                 title,

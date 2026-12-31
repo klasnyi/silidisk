@@ -230,6 +230,7 @@
 "Some places of the disk cannot be read. Copy what you can to another disk before doing anything else." = "Часть диска не читается. Прежде всего скопируйте с него на другой диск всё, что получится.";
 "Stop" = "Остановить";
 "The app copies them to this Mac, checks the copy, formats the disk, returns them and checks every file once more." = "Программа скопирует их на этот Mac, сверит копию, отформатирует диск, вернёт файлы и сверит каждый ещё раз.";
+"Windows has locked this disk with BitLocker. This Mac sees only a small program on it, and the files behind the password would be lost. Copy them to another place in Windows first, or turn BitLocker off there." = "Диск закрыт в Windows паролем BitLocker. Этот Mac видит на нём только маленькую программу, а файлы под паролем пропали бы. Сначала скопируйте их в другое место в Windows или отключите там BitLocker.";
 "The disk is locked with a password, and in the new format anybody could open it. Copy the files yourself if this is what you want." = "Диск закрыт паролем, а в новом формате его откроет кто угодно. Если это вас устраивает, скопируйте файлы сами.";
 "The files cannot be kept yet when the new format is NTFS." = "Для NTFS сохранять файлы программа пока не умеет.";
 "The files of “%@” are on this Mac" = "Файлы с «%@» лежат на этом Mac";

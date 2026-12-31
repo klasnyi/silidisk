@@ -122,6 +122,10 @@ private func checkRefused(_ folder: String, _ desk: Desk) {
     var tight = ownTools
     tight.free = { 1 << 30 }
     refused("no room on this Mac", i, .both, tools: tight) { if case .noRoomHere(let n) = $0 as? KeepTrouble { n > 0 } else { false } }
+    let toGo = Image(folder, "300m")
+    toGo.layout("MBR", "FAT32", "NO NAME", "R")
+    save("the program that opens it", rootOf(toGo) + "/BitLockerToGo.exe")
+    refused("locked with BitLocker, though it looks like FAT32", toGo, .both) { $0 as? KeepTrouble == .bitLocker }
     var secret = ownTools
     secret.encrypted = { _ in true }
     refused("a disk locked with a password", i, .both, tools: secret) { $0 as? KeepTrouble == .encrypted }

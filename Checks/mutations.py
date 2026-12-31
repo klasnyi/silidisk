@@ -237,6 +237,7 @@ KEEP = [  # the same with the files kept; the last word is the part of `images` 
     (Q, '                lchflags(to, 0)\n', '', 'it is back in the closed folder', 'returns'),
     (Q, 'throw error is Unread ? Unreturned.Why.damaged : error', 'throw error', 'a file of the copy cannot be read', 'returns'),
     (K, '    guard here + 2 << 30 <= free else { throw KeepTrouble.noRoomHere(here + 2 << 30 - free) }\n', '', 'no room on this Mac', 'refused'),
+    (K, '    if p.format == .fat32, try names(in: root).contains("BitLockerToGo.exe") { throw KeepTrouble.bitLocker }\n', '', 'locked with BitLocker, though it looks like FAT32', 'refused'),
     (K, '        if try t.encrypted(p.volume) { throw KeepTrouble.encrypted }\n', '', 'a disk locked with a password', 'refused'),
     (K, '        throw untouched(error)', '        throw error', 'it is not said that files are lost', 'refused'),
     (K, '        try stop.check()\n        try release(p, before, t)\n', '        try release(p, before, t)\n', 'stopped at «format»', 'refused'),

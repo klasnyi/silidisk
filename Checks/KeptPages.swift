@@ -17,7 +17,7 @@ func checkKeptPages() {
     }
     for (what, error, words) in [
         ("no room here", KeepTrouble.noRoomHere(5 * GB), L("Free up \(bytes(5 * GB)) more and start again.")), ("no room here, though it seemed enough", .noRoomHere(0), L("Free up some room and start again.")),
-        ("no room there", .noRoomThere(3 * GB), bytes(3 * GB)), ("no permission", .noPermission, "Silidisk"), ("encrypted", .encrypted, L("The format has not been changed")),
+        ("no room there", .noRoomThere(3 * GB), bytes(3 * GB)), ("no permission", .noPermission, "Silidisk"), ("encrypted", .encrypted, L("The format has not been changed")), ("locked by Windows", .bitLocker, "BitLocker"),
         ("snapshots", .snapshots, L("The format has not been changed")), ("a damaged list", .badList, "Windows"), ("a bad copy", .badCopy, L("The format has not been changed")), ("cannot be read", .unread, L("The format has not been changed")),
         ("pulled out of Windows", .unseen(.notClosed), NTFS.OnlyRead.notClosed.words), ("Windows sleeps on it", .unseen(.asleep), NTFS.OnlyRead.asleep.words),
     ] {

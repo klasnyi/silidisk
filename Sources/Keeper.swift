@@ -2,7 +2,7 @@ import Foundation
 
 enum KeepTrouble: Error, Equatable {
     // The disk is as it was.
-    case obstacles([Obstacle], Int), noRoomHere(Int64), noRoomThere(Int64), noPermission, encrypted, snapshots, unread, badList, badCopy, stopped
+    case obstacles([Obstacle], Int), noRoomHere(Int64), noRoomThere(Int64), noPermission, encrypted, bitLocker, snapshots, unread, badList, badCopy, stopped
     case unseen(NTFS.OnlyRead)  // Windows may know of files that are not in any list here
     case waiting(Kept, Problem)  // the files are on this Mac
 
@@ -265,6 +265,8 @@ private func copy(
         if let why = look?.onlyRead { throw why == .damaged ? KeepTrouble.badList : .unseen(why) }
         said(" ")
     }
+    // Locked by Windows, a disk may look like a sound FAT32 with the program that opens it; its own files are in no list here (seen 31.12.2026).
+    if p.format == .fat32, try names(in: root).contains("BitLockerToGo.exe") { throw KeepTrouble.bitLocker }
     // First without reading the files: whatever stands in the way is found in seconds, not after an hour of copying.
     var found: [Obstacle] = []
     var troubles = 0

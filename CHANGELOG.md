@@ -6,6 +6,7 @@
 - To divide a flash drive in two, its only partition does not have to be deleted any more
 - What the app cannot do yet: move the beginning of a partition, or add free space that lies before it
 - A tag that the power cut off in the middle, on a disk whose files are being returned after an interrupted work, is written anew. A tag given to a file while its copy was waiting on this Mac does not make the disk another one
+- **A disk Windows has locked with BitLocker is not taken for FAT32.** Windows can lock a flash drive so that a Mac sees a sound FAT32 disk with one small program on it. Before, if there was free space on such a disk, a change of its format with the files kept destroyed the locked files. Now the app says what the disk is and changes nothing
 - If another program holds the disk when the app needs the password, the app waits for a moment and then says that the disk is in use. Before, it asked for the password in vain and said that there was no access without it
 
 ## 0.4
