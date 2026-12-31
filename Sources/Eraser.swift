@@ -199,7 +199,9 @@ func makeNTFS(_ d: Disk, at start: Int64?, _ name: String, _ said: (String) -> V
     try t.diskutil(["unmount", "force", part.bsd]) { _ in }  // empty, made a moment ago
     said(L("Waiting for the password in the macOS window"))
     do {
-        let fd = try t.open("/dev/r" + part.bsd)
+        let fd: Int32
+        // The words for a disk in use say that nothing has been changed, but the old files are gone already.
+        do { fd = try t.open("/dev/r" + part.bsd) } catch Trouble.busy { throw Trouble.ntfs("in use") }
         defer { close(fd) }
         // The window with the password may have stayed open for long.
         let still = try partition().1

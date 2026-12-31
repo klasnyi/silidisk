@@ -169,6 +169,7 @@ CASES = [ # file, what is there, what instead, the check that must notice
     ('Sources/Browser.swift', 'p.isShort && offersSize(d, p) ?', 'p.isShort ?', 'and not where the size cannot be changed'),
     (P, 'if known != nil || isBetween || t == .stopped {', 'if known != nil || t == .stopped {', 'just this size cannot be made'),
     (P, 'let words = hasSlept && t == .stopped ?', 'let words = !hasSlept && t == .stopped ?', 'and it is said why, and that the size'),
+    (E, 'do { fd = try t.open("/dev/r" + part.bsd) } catch Trouble.busy { throw Trouble.ntfs("in use") }', 'fd = try t.open("/dev/r" + part.bsd)', 'in use when NTFS is to be created'),
 ]
 KEEP = [  # the same with the files kept; the last word is the part of `images` that must notice, a few at a time: they work with disks
     (H, 'guard keepsNumber else { return }', 'guard keepsNumber, node.isEmpty else { return }', 'the other disk has another number and stays as it was', 'replaced'),

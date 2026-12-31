@@ -291,7 +291,7 @@ func checkPartitionGuards() {
     // The files are gone here, though the partition looks just as it did.
     let same = with { $0.partitions[0].label = "USB DISK" }
     let held = attempt(.format(same.partitions[0], .windows, "USB DISK"), same, fails: "open", with: .busy([]))
-    check("in use when NTFS is to be created: it is not said that nothing has changed", held == .failed(nil), "\(String(describing: held))")
+    check("in use when NTFS is to be created: it is said that NTFS did not come out, and the files are erased", held == .ntfs("in use"), "\(String(describing: held))")
     let after = attempt(.format(same.partitions[0], .windows, "USB DISK"), same, password: false)
     check("NTFS without the password: it is not said that nothing has changed", after == .password, "\(String(describing: after))")
     for job in [Job.delete(two), .format(two, .both, "KINO")] {
