@@ -114,6 +114,7 @@ func pretendToBeAuthopen() -> Int32 {
     let path = CommandLine.arguments.last!
     let flags = Int32(CommandLine.arguments[CommandLine.arguments.firstIndex(of: "-o")! + 1])!
     let fd = open(path, flags)
+    if fd < 0 { fputs("authopen: \(path): \(String(cString: strerror(errno)))\n", stderr) }
     // Only for writing the disk has to be closed for everybody else.
     guard fd >= 0, path.hasPrefix("/dev/rdisk"), flags & O_EXLOCK != 0 || flags & O_ACCMODE == O_RDONLY else { return 1 }
     chmod(path, 0)
@@ -367,6 +368,26 @@ private func checkTrouble(_ folder: String) {
     }
     let got = attempt(awhile, .both, "FREE", patient)
     check("held and let go: the app waits and formats it", looker >= 0 && got == nil && asked > 1 && awhile.disk.name == "FREE", "\(String(describing: got)) \(asked)")
+
+    // macOS lets a program look at a partition that is not connected, and the disk is then given to nobody for writing.
+    let watched = Image(folder, "300m")
+    _ = attempt(watched, .windows, "WATCHED")
+    func rename(_ name: String) -> Trouble? {
+        let p = watched.disk.partitions[0]
+        chmod("/dev/r" + p.bsd, 0o600)
+        do { try performInChecks(.rename(p, name), watched.disk, tools: ownTools, images: true) } catch { return error as? Trouble ?? .failed(0) }
+        return nil
+    }
+    chmod("/dev/r" + watched.disk.partitions[0].bsd, 0o600)
+    let watcher = open("/dev/r" + watched.disk.partitions[0].bsd, O_RDONLY)
+    let answer = rename("ONE")
+    check(
+        "held by a program that only reads: it is in use, and the password is not asked for in vain",
+        watcher >= 0 && answer == .busy([]) && watched.disk.name == "WATCHED" && !watched.disk.partitions[0].mounts.isEmpty,
+        "\(watcher) \(String(describing: answer)) \(watched.disk.partitions)")
+    DispatchQueue.global().asyncAfter(deadline: .now() + 3) { close(watcher) }
+    let after = rename("TWO")
+    check("and when the program lets it go, the app goes on", after == nil && watched.disk.name == "TWO", "\(String(describing: after)) \(watched.disk.partitions)")
 
     let set = [Image(folder, "300m"), Image(folder, "300m")]
     run("/usr/sbin/diskutil", "appleRAID", "create", "concat", "RAIDSET", "ExFAT", set[0].bsd, set[1].bsd)

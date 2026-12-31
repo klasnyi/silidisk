@@ -6,6 +6,7 @@
 - To divide a flash drive in two, its only partition does not have to be deleted any more
 - What the app cannot do yet: move the beginning of a partition, or add free space that lies before it
 - A tag that the power cut off in the middle, on a disk whose files are being returned after an interrupted work, is written anew. A tag given to a file while its copy was waiting on this Mac does not make the disk another one
+- If another program holds the disk when the app needs the password, the app waits for a moment and then says that the disk is in use. Before, it asked for the password in vain and said that there was no access without it
 
 ## 0.4
 

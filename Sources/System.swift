@@ -1,4 +1,5 @@
 import AppKit
+import IOKit
 
 /// Foundation's Process takes arguments apart: «й» becomes two characters, and a name of the allowed length is suddenly too long.
 private func launch(_ tool: String, _ arguments: [String], output: Int32, errors: Int32) -> pid_t? {
@@ -116,6 +117,13 @@ private func maps(_ pid: pid_t, _ devices: Set<UInt32>) -> Bool {
 /// O_EXLOCK: not while it is connected, and nobody connects it while it is open.
 /// Only to read, the disk may stay connected.
 func openWithPassword(_ path: String, reading: Bool = false, tool: String = "/usr/libexec/authopen") throws -> Int32 {
+    // Held by somebody, it is not given for writing, whatever the password is. macOS itself holds it for a moment, to look what is on it.
+    var tries = 0
+    while !reading && isOpen(path) {
+        guard tries < 100 else { throw Trouble.busy([]) }
+        tries += 1
+        usleep(100_000)
+    }
     let mode = reading ? O_RDONLY : O_RDWR
     var ends: [Int32] = [0, 0]
     guard socketpair(AF_UNIX, SOCK_STREAM, 0, &ends) == 0 else { throw Trouble.password }
@@ -131,6 +139,13 @@ func openWithPassword(_ path: String, reading: Bool = false, tool: String = "/us
         throw Trouble.password
     }
     return fd
+}
+
+/// The disk or its partition is open, if only for reading. It takes no rights to know that.
+private func isOpen(_ path: String) -> Bool {
+    let media = IOServiceGetMatchingService(kIOMainPortDefault, IOBSDNameMatching(kIOMainPortDefault, 0, String(path.dropFirst("/dev/r".count))))
+    defer { IOObjectRelease(media) }
+    return IORegistryEntryCreateCFProperty(media, "Open" as CFString, nil, 0)?.takeRetainedValue() as? Bool ?? false
 }
 
 private func receiveDescriptor(_ socket: Int32) -> Int32? {

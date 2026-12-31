@@ -73,6 +73,7 @@ func checkPartitionGuards() {
             },
             open: {
                 done.append("open " + $0)
+                if fails == "open" { throw why }
                 guard password else { throw Trouble.password }
                 meanwhile?(&disk)
                 return Foundation.open("/dev/null", O_RDWR)
@@ -289,6 +290,8 @@ func checkPartitionGuards() {
     check("the engine has begun to rename and failed: it is not said that nothing has changed", told == .failed(nil), "\(String(describing: told))")
     // The files are gone here, though the partition looks just as it did.
     let same = with { $0.partitions[0].label = "USB DISK" }
+    let held = attempt(.format(same.partitions[0], .windows, "USB DISK"), same, fails: "open", with: .busy([]))
+    check("in use when NTFS is to be created: it is not said that nothing has changed", held == .failed(nil), "\(String(describing: held))")
     let after = attempt(.format(same.partitions[0], .windows, "USB DISK"), same, password: false)
     check("NTFS without the password: it is not said that nothing has changed", after == .password, "\(String(describing: after))")
     for job in [Job.delete(two), .format(two, .both, "KINO")] {

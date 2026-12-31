@@ -295,6 +295,8 @@ KEEP = [  # the same with the files kept; the last word is the part of `images` 
     (X, 'return trouble == nil', 'return true', 'the list of the disk itself is damaged', 'carrying'),
     (Y, 'if fresh == nil { fresh = [] }  // the name made up', '// the name made up', 'a name made up by «keep both»', 'carrying'),
     (K, 'if let why = look?.onlyRead { throw why == .damaged ? KeepTrouble.badList : .unseen(why) }', '', 'no file Windows knows of is lost', 'ntfs'),
+    (S, 'guard tries < 100 else { throw Trouble.busy([]) }', 'guard tries < 100 else { break }', 'held by a program that only reads', 'trouble'),
+    (S, 'guard tries < 100 else', 'guard tries < 1 else', 'and when the program lets it go, the app goes on', 'trouble'),
     (S, 'if code == EPERM, let refused { throw refused }', '', 'nor another name, and it is said why', 'ntfs'),
     (Q, 'over || isBare else', 'over else', 'a name with nothing in it', 'returns'),
     (Q, 'if !theirs.isEmpty {', 'if false {', 'tags somebody has put there since', 'returns'),
