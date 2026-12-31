@@ -115,7 +115,12 @@ func pretendToBeAuthopen() -> Int32 {
     let flags = Int32(CommandLine.arguments[CommandLine.arguments.firstIndex(of: "-o")! + 1])!
     if getenv("SILIDISK_BUSY") != nil { _ = open(path, O_RDONLY) }
     if let asked = getenv("SILIDISK_ASKED") { close(creat(asked, 0o600)) }
-    let fd = open(path, flags)
+    var fd = open(path, flags)
+    // A person types the password for some seconds. macOS itself (fskitd) may hold a partition for two after it has been closed.
+    for _ in 0..<50 where fd < 0 && errno == EBUSY && getenv("SILIDISK_BUSY") == nil {
+        usleep(100_000)
+        fd = open(path, flags)
+    }
     if fd < 0 { fputs("authopen: couldn't open \(path): \(String(cString: strerror(errno)))\n", stderr) }  // the words of the real one
     // Only for writing the disk has to be closed for everybody else.
     guard fd >= 0, path.hasPrefix("/dev/rdisk"), flags & O_EXLOCK != 0 || flags & O_ACCMODE == O_RDONLY else { return 1 }
