@@ -69,11 +69,17 @@ final class Image {
     /// The process that plays the part of this very image. To find it may take longer than to erase the image.
     lazy var keepers = findKeepers()
     func findKeepers() -> [pid_t] {
-        var own = false
-        return run("/usr/bin/hdiutil", "info").out.split(separator: "\n").compactMap { line in
-            if line.hasPrefix("image-path") { own = line.hasSuffix(file) }
-            return own && line.hasPrefix("process ID") ? pid_t(line.split(separator: " ").last!) : nil
+        // On a busy Mac hdiutil does not tell of it at once (seen 31.12.2026, 5 times of 40).
+        for _ in 0..<50 {
+            var own = false
+            let all = run("/usr/bin/hdiutil", "info").out.split(separator: "\n").compactMap { line in
+                if line.hasPrefix("image-path") { own = line.hasSuffix(file) }
+                return own && line.hasPrefix("process ID") ? pid_t(line.split(separator: " ").last!) : nil
+            }
+            if !all.isEmpty { return all }
+            usleep(200_000)
         }
+        return []
     }
     /// As if the flash drive were pulled out.
     func pull() { keepers.forEach { kill($0, SIGKILL) } }
