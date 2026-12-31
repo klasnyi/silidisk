@@ -128,12 +128,17 @@ func openWithPassword(_ path: String, reading: Bool = false, tool: String = "/us
     var ends: [Int32] = [0, 0]
     guard socketpair(AF_UNIX, SOCK_STREAM, 0, &ends) == 0 else { throw Trouble.password }
     defer { close(ends[0]) }
-    let pid = launch(tool, ["-stdoutpipe", "-o", "\(mode | (reading ? 0 : O_EXLOCK) | O_NONBLOCK)", path], output: ends[1], errors: STDERR_FILENO)
+    let errors = Pipe()
+    let pid = launch(
+        tool, ["-stdoutpipe", "-o", "\(mode | (reading ? 0 : O_EXLOCK) | O_NONBLOCK)", path], output: ends[1], errors: errors.fileHandleForWriting.fileDescriptor)
     close(ends[1])
+    try errors.fileHandleForWriting.close()
     guard let pid else { throw Trouble.password }
     let fd = receiveDescriptor(ends[0])
+    let said = String(decoding: errors.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
     _ = succeeded(pid)
-    guard let fd else { throw Trouble.password }
+    // Somebody has opened the disk while the password was typed: «couldn't open /dev/rdisk4: Resource busy».
+    guard let fd else { throw said.contains("Resource busy") ? Trouble.busy([]) : .password }
     guard fcntl(fd, F_GETFL) & O_ACCMODE == mode else {
         close(fd)
         throw Trouble.password

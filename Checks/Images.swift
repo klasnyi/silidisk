@@ -113,8 +113,10 @@ final class Image {
 func pretendToBeAuthopen() -> Int32 {
     let path = CommandLine.arguments.last!
     let flags = Int32(CommandLine.arguments[CommandLine.arguments.firstIndex(of: "-o")! + 1])!
+    if getenv("SILIDISK_BUSY") != nil { _ = open(path, O_RDONLY) }
+    if let asked = getenv("SILIDISK_ASKED") { close(creat(asked, 0o600)) }
     let fd = open(path, flags)
-    if fd < 0 { fputs("authopen: \(path): \(String(cString: strerror(errno)))\n", stderr) }
+    if fd < 0 { fputs("authopen: couldn't open \(path): \(String(cString: strerror(errno)))\n", stderr) }  // the words of the real one
     // Only for writing the disk has to be closed for everybody else.
     guard fd >= 0, path.hasPrefix("/dev/rdisk"), flags & O_EXLOCK != 0 || flags & O_ACCMODE == O_RDONLY else { return 1 }
     chmod(path, 0)
@@ -378,12 +380,21 @@ private func checkTrouble(_ folder: String) {
         do { try performInChecks(.rename(p, name), watched.disk, tools: ownTools, images: true) } catch { return error as? Trouble ?? .failed(0) }
         return nil
     }
+    setenv("SILIDISK_BUSY", "1", 1)
+    let late = rename("LATE")
+    unsetenv("SILIDISK_BUSY")
+    check(
+        "opened by another program while the password is typed: it is in use, and not that there is no password",
+        late == .busy([]) && watched.disk.name == "WATCHED", "\(String(describing: late)) \(watched.disk.partitions)")
     chmod("/dev/r" + watched.disk.partitions[0].bsd, 0o600)
     let watcher = open("/dev/r" + watched.disk.partitions[0].bsd, O_RDONLY)
+    let question = folder + "/the password was asked for"
+    setenv("SILIDISK_ASKED", question, 1)
     let answer = rename("ONE")
+    unsetenv("SILIDISK_ASKED")
     check(
         "held by a program that only reads: it is in use, and the password is not asked for in vain",
-        watcher >= 0 && answer == .busy([]) && watched.disk.name == "WATCHED" && !watched.disk.partitions[0].mounts.isEmpty,
+        watcher >= 0 && answer == .busy([]) && !FileManager.default.fileExists(atPath: question) && watched.disk.name == "WATCHED" && !watched.disk.partitions[0].mounts.isEmpty,
         "\(watcher) \(String(describing: answer)) \(watched.disk.partitions)")
     DispatchQueue.global().asyncAfter(deadline: .now() + 3) { close(watcher) }
     let after = rename("TWO")
