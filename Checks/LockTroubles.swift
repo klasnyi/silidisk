@@ -95,12 +95,12 @@ func checkLockTroubles(_ folder: String, _ vhd: String, _ password: String) thro
                     let s = try Shelf(i.disk, seen(i), o, ownTools, images: true)
                     let c = Carrier()
                     c.isThere = s.isThere
-                    _ = i.keepers  // on a busy Mac they are not found at once
+                    check("the image has somebody to be taken from", !i.keepers.isEmpty)  // on a busy Mac they are not found at once
                     DispatchQueue.global().asyncAfter(deadline: .now() + 0.02) { i.pull() }
                     let time = timed { do { while true { try s.work { _ in try c.carry(MacPlace.things([big]), from: MacPlace(), to: s.place, DiskPlace.root); try Carrier().remove(s.place.inside(DiskPlace.root).0.filter { $0.name.hasPrefix("big") }, in: DiskPlace.root, s.place.volume) } } } catch let e { error = e } }
                     let after = timed { try? s.close() }
                     check("and macOS does not get what is not there", addresses() == others, "\(addresses())")
-                    check("taken out while files are written: it is said, and nothing hangs", error != nil && time < 20 && after < 20, "\(time) \(after) \(String(describing: error))")
+                    check("taken out while files are written: it is said, and nothing hangs", error != nil && time < 20 && after < 20, "\(time) \(after) \(String(describing: error)) still there: \(i.connected != nil) \(i.keepers)")
                 } else {
                     i.pull()
                     let time = timed {

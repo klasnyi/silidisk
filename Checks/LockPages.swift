@@ -16,7 +16,7 @@ func checkLockPages() {
     func answer(_ s: Stage, _ secret: String) {
         s.write(secret)
         s.press(open)
-        s.wait(0.3)
+        _ = (0..<400).contains { _ in s.wait(0.05); return !s.browser.busy }
     }
     let first = Stage("")
     first.pick(movies)
