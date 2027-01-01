@@ -1,5 +1,11 @@
 # Changes
 
+## 0.7
+
+- **Files on exFAT and FAT32 behind BitLocker can be changed.** “Change Files…” adds, replaces, renames and deletes them on every disk the app has unlocked, as on NTFS so far. If such a disk is pulled out in the middle, the files that were there are whole, and the app puts the disk in order when it is opened again
+- When macOS itself holds a disk for a moment, “Eject” tries again for two seconds. Before, it failed at once, and had to be pressed once more
+- What these formats cannot keep: tags of Finder, and on FAT32 a file of 4 GB or more. Such a file is named, and the others are copied
+
 ## 0.6
 
 - **Disks locked with BitLocker are opened.** The new button “Open with a Password…” takes the password or the recovery key. Finder reads the files, whatever the format is; on NTFS they are changed here with “Change Files…”. “Lock”, ejecting in Finder or quitting locks the disk again

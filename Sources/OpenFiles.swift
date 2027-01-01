@@ -248,7 +248,8 @@ extension Browser {
             case .sameName: L("This name is taken")
             case .attributes: L("All of it lies in an addition of macOS that cannot be carried over")
             case .cloud: L("It is only in a cloud. Download it to this Mac first")
-            case .unwritten, .tooLarge, .tooDeep, .tooMany: L("It could not be written")
+            case .tooLarge: L("FAT32 takes files up to 4 GB")
+            case .unwritten, .tooDeep, .tooMany: L("It could not be written")
             }
         }
         turn(.files, shown)

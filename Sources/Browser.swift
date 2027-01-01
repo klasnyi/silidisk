@@ -383,7 +383,7 @@ final class Browser: NSSplitViewController {
         case let format?:
             let space = p.used.map { L("\(bytes($0)) used, \(bytes(p.free!)) available") } ?? L("Not connected, the space used is unknown")
             let name = label(p.name, 13, .semibold)
-            let changes = !d.locked && d.writable && format == .ntfs
+            let changes = !d.locked && d.writable && (format == .ntfs || p.isOpened)
             words = [
                 changes ? row([name, spacer(), button(L("Change Files…")) { [unowned self] in openFiles(d, p) }]) : name, offersSize(d, p) ? row([text(space, 13, .labelColor), spacer(), button(L("Change Size…")) { [unowned self] in showSize(d, p) }]) : text(space, 13, .labelColor)]
                 + (p.isShort && offersSize(d, p) ? [text(L("Windows and macOS see only \(bytes(p.length!)) of this partition: a change of its size was not finished, or another program left it so. The files are there. “Change Size…” gives the rest back."), 13, .labelColor)] : []) + [text(p.isOpened ? L("Format: \(format.name), unlocked with the password of BitLocker.") + " " + (changes ? L("Finder only reads it, as long as this app is open; here files can be added, renamed and deleted.") : L("It can only be read on a Mac so far, as long as this app is open.")) : format == .ntfs && !changes ? L("Format: NTFS. macOS only reads such disks.") : format.note),

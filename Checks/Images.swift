@@ -427,8 +427,12 @@ private func checkTrouble(_ folder: String) {
         "no password: an empty exFAT disk stays",
         attempt(small, .windows, "KINO", refusing) == .password && small.disk.partitions[0].format == .exFAT && small.disk.name == "KINO"
             && !small.disk.partitions[0].mounts.isEmpty)
-    try! eject(small.disk)
-    check("ejected", small.connected == nil)
+    // As macOS itself does now and then, to look what is on a disk. diskutil says only that it has failed.
+    let look = open("/dev/r" + small.disk.partitions[0].bsd, O_RDONLY)
+    DispatchQueue.global().asyncAfter(deadline: .now() + 1) { close(look) }
+    var ejects: Error?
+    do { try eject(small.disk) } catch { ejects = error }
+    check("somebody has held the disk for a second: it is ejected all the same", look >= 0 && ejects == nil && small.connected == nil, "\(look) \(String(describing: ejects))")
 
     let locked = Image(folder, "200m")
     _ = attempt(locked, .both, "LOCKED")

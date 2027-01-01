@@ -81,11 +81,19 @@ private func trouble(_ said: String) -> Trouble {
 }
 
 func eject(_ d: Disk) throws {
-    guard let now = readDisks().first(where: { $0.id == d.id }), !now.locked else { throw Trouble.gone }
-    do { try runDiskutil(["eject", now.bsd]) { _ in } } catch {
-        let named = withHolders(error, now)
-        try? runDiskutil(["mountDisk", now.bsd]) { _ in }  // the partitions nobody holds have been closed
-        throw named
+    for more in [true, true, true, false] {
+        guard let now = readDisks().first(where: { $0.id == d.id }), !now.locked else { throw Trouble.gone }
+        do { return try runDiskutil(["eject", now.bsd]) { _ in } } catch {
+            let named = withHolders(error, now)
+            // macOS itself may hold a disk for a moment. An app of the person is named at once.
+            let isApp = if case Trouble.busy(let pids) = named { !pids.allSatisfy(isBrief) } else { false }
+            if more, !isApp {
+                usleep(700_000)
+                continue
+            }
+            try? runDiskutil(["mountDisk", now.bsd]) { _ in }  // the partitions nobody holds have been closed
+            throw named
+        }
     }
 }
 

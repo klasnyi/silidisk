@@ -56,14 +56,25 @@ private func checkLock(_ folder: String, _ from: String, _ k: Key, _ results: St
     check("another program does not get in, though it knows the address", !address.isEmpty && run("/usr/bin/curl", "-s", "-r", "0-511", address).code != 0 && run("/usr/sbin/diskutil", "image", "attach", "--readOnly", address).code != 0, address)
 
     var left: [String: String] = [:]
-    if there.format == .ntfs {
+    if k.fs.lowercased() != "ntfs", !looks { check("not a byte of the disk has changed", sum(i.file) == before) }
+    do {
         let s = try Shelf(d, there, o, ownTools, images: true)
         check("while the files are changed here, Finder does not have it", images() == others && s.onlyRead == nil && (seen(i) as Partition).mounts.isEmpty && seen(i).isOpened)
         let mine = folder + "/files-" + k.name
         try FileManager.default.createDirectory(atPath: mine + "/Ёлки и йод", withIntermediateDirectories: true)
         for n in 0..<40 { try (0..<(n * 1777)).map { UInt8(truncatingIfNeeded: $0 * 7 + n) }.withUnsafeBytes { Data($0) }.write(to: URL(fileURLWithPath: "\(mine)/Ёлки и йод/\(n) й.bin")) }
         try Data(count: 20_000_000).write(to: URL(fileURLWithPath: mine + "/film.mkv"))
-        let (_, wrong) = put(s, [mine + "/Ёлки и йод", mine + "/film.mkv"])
+        // exFAT and FAT32 have no place for a tag, and that is no reason not to take the file.
+        let tag = Array("bplist".utf8)
+        setxattr(mine + "/film.mkv", "com.apple.metadata:_kMDItemUserTags", tag, tag.count, 0, 0)
+        // Of it only the length matters: FAT32 takes no such file, and for the others there is no room.
+        let isFAT = there.format == .fat32
+        if isFAT {
+            FileManager.default.createFile(atPath: mine + "/long.mkv", contents: nil)
+            truncate(mine + "/long.mkv", 4 << 30)
+        }
+        let (c, wrong) = put(s, [mine + "/Ёлки и йод", mine + "/film.mkv"] + (isFAT ? [mine + "/long.mkv"] : []))
+        if isFAT { check("a file too long for FAT32 is named, and the others are there", c.left.map(\.why) == [.tooLarge] && c.left.first?.path == "long.mkv" && c.now.files == 41 && c.now.all == 41, "\(c.left) \(c.now)") }
         let one = try s.place.inside(DiskPlace.root).0.first { $0.name == "one.txt" }!
         try s.work { v in try Carrier().remove([one], in: DiskPlace.root, v) }
         check("the folders BitLocker needs are not shown", try !s.place.inside(DiskPlace.root).0.contains { $0.name.hasPrefix("System") })
@@ -130,12 +141,8 @@ private func checkLock(_ folder: String, _ from: String, _ k: Key, _ results: St
     for _ in 0..<50 where looks && i.disk.partitions[0].mounts.isEmpty { usleep(100_000) }
     check("locked again: it is what it was", shownDisk(i).partitions[0].format == p.format && i.disk.partitions[0].isDisguised == looks && images() == others && Opened.of(p) == nil)
     run("/usr/bin/hdiutil", "detach", i.bsd)
-    if k.fs.lowercased() == "ntfs" {
-        if let results {
-            try FileManager.default.copyItem(atPath: i.file, toPath: "\(results)/\(k.name).vhd")
-            try JSONEncoder().encode(left).write(to: URL(fileURLWithPath: "\(results)/\(k.name).json"))
-        }
-    } else if !looks {
-        check("not a byte of the disk has changed", sum(i.file) == before)
+    if let results {
+        try FileManager.default.copyItem(atPath: i.file, toPath: "\(results)/\(k.name).vhd")
+        try JSONEncoder().encode(left).write(to: URL(fileURLWithPath: "\(results)/\(k.name).json"))
     }
 }

@@ -1,6 +1,6 @@
 import Foundation
 
-// The two sides files are carried between: a folder of this Mac and an NTFS partition past macOS.
+// The two sides files are carried between: a folder of this Mac and a partition past macOS.
 
 /// A file or a folder on either side.
 struct Thing: Equatable {
@@ -16,6 +16,8 @@ struct Thing: Equatable {
 protocol Place: AnyObject {
     /// `false`: there may be more in the folder than this.
     func inside(_ folder: Thing) throws -> ([Thing], Bool)
+    /// No file can be longer there.
+    var longest: Int64 { get }
     /// A failure to read is always `Unread`.
     func read(_ file: Thing, _ take: (UnsafeRawBufferPointer) throws -> Void) throws
     func tags(_ thing: Thing) -> Data?
@@ -40,6 +42,7 @@ private let tagsName = "com.apple.metadata:_kMDItemUserTags"
 private func isLitter(_ name: String, _ head: () -> [UInt8]?) -> Bool { name == ".DS_Store" || name.hasPrefix("._") && head() == [0, 5, 0x16, 7, 0, 2, 0, 0] }
 
 final class MacPlace: Place {
+    var longest: Int64 { .max }
     /// Files go here, and what is left of those that were not whole is thrown away.
     private let cleans: Bool
     init(cleans: Bool = false) { self.cleans = cleans }
@@ -189,6 +192,7 @@ final class DiskPlace: Place {
     static let root = Thing(name: "", path: "", isFolder: true, id: NTFS.root)
 
     init(_ volume: NTFS) { self.volume = volume }
+    var longest: Int64 { volume.longest }
 
     func inside(_ folder: Thing) throws -> ([Thing], Bool) {
         let (all, trouble) = volume.look(folder.id)
@@ -232,7 +236,7 @@ final class DiskPlace: Place {
         }
         guard at == file.size else { throw Unread(code: EIO) }
     }
-    func tags(_ thing: Thing) -> Data? { try? volume.attribute(tagsName, of: thing.id) }
+    func tags(_ thing: Thing) -> Data? { volume.keepsTags ? try? volume.attribute(tagsName, of: thing.id) : nil }
     func make(_ name: String, in folder: Thing) throws -> Thing {
         let id = try volume.create(name, in: folder.id, isFolder: true)
         return Thing(name: name.precomposedStringWithCanonicalMapping, path: folder.path + "/" + name, isFolder: true, id: id)
@@ -266,7 +270,7 @@ final class DiskPlace: Place {
         return new
     }
     func finish(_ folder: Thing, like: Thing, tags: Data?) throws {
-        if let tags { try volume.setAttribute(tagsName, of: folder.id, tags) }
+        if let tags, volume.keepsTags { try volume.setAttribute(tagsName, of: folder.id, tags) }
         try volume.setDates(folder.id, made: like.made, changed: like.changed)
     }
     func free(_: Thing, for _: Int64) throws -> Int64 { try volume.free() }

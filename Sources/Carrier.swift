@@ -90,7 +90,7 @@ final class Carrier {
                 }
                 // What cannot be read is told of when it comes to copying.
                 try autoreleasepool { try count((try? from.inside(t).0) ?? [], from, to, old?.isFolder == true && old?.why == nil ? old : nil, &least) }
-            } else {
+            } else if t.size <= to.longest {
                 now.all += 1
                 now.allBytes += t.size
                 if old == nil { least += (t.size + 4095) / 4096 * 4096 + 1024 }
@@ -98,10 +98,10 @@ final class Carrier {
         }
     }
 
-    private func size(of t: Thing, _ from: Place) throws -> (Int, Int64) {
+    private func size(of t: Thing, _ from: Place, _ to: Place) throws -> (Int, Int64) {
         try stop.check()
         guard t.isFolder else { return (1, t.size) }
-        return try ((try? from.inside(t).0) ?? []).filter { $0.why == nil }.map { try size(of: $0, from) }.reduce((0, 0)) { ($0.0 + $1.0, $0.1 + $1.1) }
+        return try ((try? from.inside(t).0) ?? []).filter { $0.why == nil && $0.size <= to.longest }.map { try size(of: $0, from, to) }.reduce((0, 0)) { ($0.0 + $1.0, $0.1 + $1.1) }
     }
 
     private func copy(_ things: [Thing], _ from: Place, _ to: Place, _ folder: Thing) throws {
@@ -117,6 +117,7 @@ final class Carrier {
 
     private func one(_ t: Thing, _ from: Place, _ to: Place, _ folder: Thing, _ there: inout [String: [Thing]]) throws {
         if let why = t.why { return note(t.path, why) }
+        if !t.isFolder, t.size > to.longest { return note(t.path, .tooLarge) }
         var (name, over) = (t.name, Thing?.none)
         // Where large letters are not small ones both may be there: the very same name first.
         let same = there[alike(name)] ?? []
@@ -136,7 +137,7 @@ final class Carrier {
             }
             switch answer! {
             case .skip:
-                let (files, bytes) = try size(of: t, from)
+                let (files, bytes) = try size(of: t, from, to)
                 (now.all, now.allBytes) = (now.all - files, now.allBytes - bytes)
                 skipped += 1
                 return

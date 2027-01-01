@@ -5,6 +5,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ENGINE, HEADER = os.environ['SILIDISK_LIBRARY'], os.environ['SILIDISK_HEADER']
 E, B, R, P, C, J, T, D, F, K, A, W, N, V, S, Q, H, Y, Z, O, G, X, U, I, L = (f'Sources/{n}.swift' for n in ('Eraser', 'Browser', 'Reader', 'Pages', 'Changer', 'Job', 'Table', 'Disk', 'Files', 'Keeper', 'Kept', 'KeepPages', 'NTFS', 'Views', 'System', 'Returner', 'Watch', 'Carrier', 'Shelf', 'OpenFiles', 'FilesPage', 'Places', 'FilesTable', 'Resizer', 'SizePage'))
 CASES = [ # file, what is there, what instead, the check that must notice
+    (B, '(format == .ntfs || p.isOpened)', 'format == .ntfs', 'unlocked: files can be changed, whatever the format is'),
     (E, 't.disks().first(where: { $0.id == d.id }) else { throw Trouble.gone }', 't.disks().first(where: { $0.bsd == d.bsd }) else { throw Trouble.gone }', 'connected again, another record in IOKit'),
     (E, '    guard now.serial == d.serial else { throw Trouble.changed }\n', '', 'another serial number'),
     (E, '    guard now.size == d.size else { throw Trouble.changed }\n', '', 'another size'),
@@ -122,7 +123,7 @@ CASES = [ # file, what is there, what instead, the check that must notice
     (O, 'yes in yes ? close() : reply(false) }', 'yes in close() }', 'and the work goes on if the person wants so'),
     (O, 'guard filesPage != nil || !busy else { return .terminateCancel }', 'if true { return busy ? .terminateCancel : .terminateNow }', 'quit from the list'),
     (B, 'filesPage == nil ? showDisk(d) : closeFiles(then: { [unowned self] in showDisk(d) })', 'showDisk(d)', 'another disk is chosen'),
-    (B, 'changes = !d.locked && d.writable && format == .ntfs', 'changes = true', 'only NTFS that can be written to'),
+    (B, 'changes = !d.locked && d.writable && (format == .ntfs || p.isOpened)', 'changes = true', 'only NTFS that can be written to'),
     (G, 'guard browser.filesPage === self, carrier == nil, mine == reading else { return }', 'guard browser.filesPage === self else { return }', 'the list that comes late does not hide the work'),
     (G, 'func readAgain() { if case .told = panel { read(panel) } else { read() } }', 'func readAgain() { read() }', 'and it is still said when the Mac wakes up'),
     (G, '                pressed?.isEnabled = false\n', '', 'pressed twice, it is done once'),
@@ -142,7 +143,7 @@ CASES = [ # file, what is there, what instead, the check that must notice
     (O, '            view.window?.makeKeyAndOrderFront(nil)  // it may have been closed, and there it is said\n', '', 'and its window is there to say it'),
     (W, 'if case Trouble.odd = error ?? Trouble.gone, job.place == nil {', 'if false {', 'something hidden, the whole disk'),
     (B, 'format == .ntfs && !changes ?', 'false ?', 'nobody is told there that files can be added'),
-    (B, 'changes = !d.locked && d.writable && format', 'changes = !d.locked && format', 'NTFS on a disk with a switch'),
+    (B, 'changes = !d.locked && d.writable && (format', 'changes = !d.locked && (format', 'NTFS on a disk with a switch'),
     (L, '(![.exFAT, .fat32].contains(p.format) || p.canKeep)', 'true', 'not for exFAT that is not connected'),
     (L, 'if format == .exFAT || format == .fat32 { showKeepWork', 'if false { showKeepWork', 'exFAT: its files go to this Mac first'),
     (L, 'go.isEnabled = now != nil && agreed', 'go.isEnabled = now != nil', 'NTFS: not before the person has said'),
@@ -171,6 +172,7 @@ CASES = [ # file, what is there, what instead, the check that must notice
     (P, 'let words = hasSlept && t == .stopped ?', 'let words = !hasSlept && t == .stopped ?', 'and it is said why, and that the size'),
     (E, 'do { fd = try t.open("/dev/r" + part.bsd) } catch Trouble.busy { throw Trouble.ntfs("in use") }', 'fd = try t.open("/dev/r" + part.bsd)', 'in use when NTFS is to be created'),
 ]
+J2, PL = 'Sources/Carrier.swift', 'Sources/Places.swift'
 LO, OU, OP, LP = (f'Sources/{n}.swift' for n in ('BitLocker', 'Outlet', 'Opened', 'LockPage'))
 same = 'unlocked: no other format, size or name for any partition of the disk'
 CASES += [  # a disk locked with BitLocker, its pages
@@ -364,6 +366,7 @@ KEEP = [  # the same with the files kept; the last word is the part of `images` 
     (I, 'do { try change(opened(size)) } catch { throw Trouble.failed(nil) }', '', 'the same size once more finishes it', 'sizes-gpt'),
     (I, 'let write = try t.inTable(fd, d, p.start, size)\n    said(', 'let write = { try t.inTable(fd, d, p.start, size)() }\n    said(', 'it is known before the files move', 'sizes-gpt'),
     (C, '(p.format?.purpose == .mac ? 4 : 1) * Gap.step', 'Gap.step', 'larger up to the end of the disk', 'sizes-mac'),
+    ('Sources/System.swift', 'for more in [true, true, true, false] {', 'for more in [false] {', 'somebody has held the disk for a second', 'trouble'),
     # Locked with BitLocker, real disks from Windows
     # Only the number is remembered, as it was once.
     (OP, 'readDisks().first { $0.id == image && $0.image }', '{ () -> Disk? in enum Seen { static var number: [UInt64: String] = [:] }; let all = readDisks(); if let d = all.first(where: { $0.id == image }) { Seen.number[image] = d.bsd; return d }; return all.first { $0.image && $0.bsd == Seen.number[image] } }()', 'another disk with the same number is left alone', 'locked'),
@@ -398,6 +401,8 @@ KEEP = [  # the same with the files kept; the last word is the part of `images` 
     (LP, '    guard try found().1.bsd == part.bsd else { throw Trouble.changed }\n', '', 'another partition is there by the time of the password', 'locked'),
     (LP, 'guard now.serial == d.serial, now.size', 'guard now.size', 'no password of macOS, another disk: not opened', 'locked'),
     (LP, '(now.writable ? t.open : t.openToRead)', 't.open', 'a card with its switch on: its files are seen', 'locked'),
+    (J2, '        if !t.isFolder, t.size > to.longest { return note(t.path, .tooLarge) }\n', '', 'a file too long for FAT32 is named', 'locked'),
+    (PL, 'if let tags, volume.keepsTags {', 'if let tags {', 'files are written and deleted, and Finder has it again', 'locked'),
     (LP, ' where Outlet.isDead(dead.port) {', ' {', 'an app that is alive keeps its disk', 'locked'),
     (B, '                for p in d.partitions { try Opened.of(p)?.close(comesBack: false) }\n', '', 'ejected while it is open: it is locked first', 'locked'),
     (B, '        forgetGone(new)\n', '', 'the window: taken out, and nothing is left', 'locked'),

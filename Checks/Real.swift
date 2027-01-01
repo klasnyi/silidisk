@@ -21,11 +21,13 @@ func checkReal(_ folder: String) {
         print("        serial number: \(d.serial.isEmpty ? "no" : "yes"), kind: \(d.kind), partitions: \(d.partitions.count)")
         for p in d.partitions {
             let v = plist("info", "-plist", p.volumes.first ?? p.bsd)
+            // Of a partition nobody can read diskutil tells what its place in the table is for: one locked with BitLocker is «exfat».
+            let kind = p.format == nil && v["VolumeName"] as? String == "" ? "" : v["FilesystemType"] as? String ?? ""
             let free = (v["APFSContainerFree"] ?? v["FreeSpace"]) as? Int64 ?? -1
             check(
                 "\(p.bsd): size, format, name",
                 plist("info", "-plist", p.bsd)["Size"] as? Int64 == p.size
-                    && (v["FilesystemType"] as? String ?? "") == (p.format.map { [.fat32, .fat].contains($0) ? "msdos" : "\($0)".lowercased() } ?? "")
+                    && kind == (p.format.map { [.fat32, .fat].contains($0) ? "msdos" : "\($0)".lowercased() } ?? "")
                     && (v["VolumeName"] as? String ?? "") == p.label)
             check(
                 "\(p.bsd): free space, \(bytes(abs(p.size - (p.used ?? 0) - free))) apart",

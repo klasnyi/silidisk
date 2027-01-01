@@ -13,7 +13,7 @@ Free and open source under the [MIT license](LICENSE), under 4 MB to download.
 - **Changes the size of a partition with its files on it**: NTFS, exFAT, FAT32, APFS and Mac OS Extended. To divide a flash drive in two, make its only partition smaller and create another one in the free space. How it is done is described below.
 - **Changes the format and keeps the files**: from NTFS, exFAT, FAT32, APFS or Mac OS Extended to exFAT, FAT32 or APFS, a whole disk or one partition. How it is done is described below.
 - **Changes files on NTFS**: adds, replaces, renames and deletes them, makes folders, copies to the Mac and back, also by dragging to and from Finder. How it is done is described below.
-- **Opens disks locked with BitLocker** in Windows, with the password or the recovery key: Finder reads the files, and on NTFS they can be changed in the app. How it is done is described below.
+- **Opens disks locked with BitLocker** in Windows, with the password or the recovery key: Finder reads the files, and they can be changed in the app. How it is done is described below.
 - **Creates NTFS**, which macOS cannot do. Windows has checked such disks with `chkdsk` and found nothing to correct.
 - **Ejects a disk, or says what stops it**, with the name and the icon of the app. It also finds apps that keep a file only in memory, as Preview does with a picture.
 - **Is honest before erasing**: “now” and “after” side by side, the serial number, and, where files will be erased, a tick you have to put yourself. A format it does not know is called unknown, not empty.
@@ -29,7 +29,7 @@ A partition is closed first, and if an app has files open on it, nothing happens
 - Format one partition for a Mac on a disk with the old partition table, MBR: macOS loses such a partition. The whole disk can be formatted for a Mac.
 - Create a partition before the first one on a disk with GPT, or change single partitions where Windows has made logical ones.
 - NTFS on disks with 4096-byte sectors, FAT32 larger than 2 TB, names other than Latin in FAT32.
-- Change files on exFAT and FAT32 behind BitLocker: they are only read. Lock a disk, change its password or turn BitLocker off: that is done in Windows. Open disks locked by another program, or with BitLocker by Windows 7 and earlier.
+- Lock a disk, change its password or turn BitLocker off: that is done in Windows. Open disks locked by another program, or with BitLocker by Windows 7 and earlier.
 
 ## How the files are kept
 
@@ -69,7 +69,8 @@ The other partitions of the disk do not change by a byte. For NTFS they are disc
 macOS does not know such disks at all: the app shows “The format is not recognised” and the button “Open with a Password…”. Type the password or the 48 digits of the recovery key, and then, in a window of macOS, the password of an administrator of the Mac. If BitLocker is paused on the disk, or has no password yet, leave the field empty: it opens without one, as in Windows. Without the password of the Mac nobody is let to the disk, so the app cannot tell beforehand whether it is BitLocker. The exception is a flash drive with FAT32 that Windows has locked so that its older versions can read it: on a Mac it looks like a full one with a small program on it, and the app calls it what it is as soon as macOS has connected it.
 
 - Finder gets the disk only for reading, whatever its format is, and only as long as the app is open. That is on purpose: macOS writes to the places where BitLocker keeps its keys as soon as they look free, and after that nobody could open the disk, with any password.
-- Files on NTFS are changed with “Change Files…”, as on any other NTFS disk, see above. They are encrypted on the way. What would touch the places of BitLocker is refused, and the three copies of its records are compared before: if they differ, the disk is only read.
+- Files are changed with “Change Files…”, as on any NTFS disk, see above, whatever the format of the partition is. They are encrypted on the way. What would touch the places of BitLocker is refused, and the three copies of its records are compared before: if they differ, the disk is only read.
+- exFAT and FAT32 have no log by which a disk could be put in order after it was pulled out. While files are changed, the app keeps one of its own there, a hidden file of 2 MB, and deletes it when you are done. A disk that was not ejected is checked as a whole before anything is written to it; if it is not in order, its files can only be copied from it. Neither format has a place for the tags of Finder, and FAT32 takes no file of 4 GB or more.
 - A disk that Windows has not finished locking or unlocking is refused: a part of it is encrypted and a part is not, and only Windows knows which. Connect it to that computer and wait for the end.
 - While a partition is open, the sizes, formats and names of the partitions of that disk cannot be changed: lock it first.
 - “Lock”, ejecting the disk in Finder or quitting the app locks it again. The password is not kept, the key is only in memory.
@@ -131,8 +132,8 @@ It downloads the NTFS engine, builds it and puts the app into `build/Silidisk.ap
 Partitions are checked the same way, and Windows opens the disks they are on: formats, files, `chkdsk`.
 Keeping the files is checked on disks made by macOS and by Windows: the app is killed at every step, the disk is pulled out, formatting fails, bytes of the copy are changed, and all files have to be there in the end or be named.
 Files on NTFS go there and back, names are taken, the room ends, the disk is pulled out in the middle of a file; macOS compares every file, and Windows checks the disk with `chkdsk`.
-`./build.sh guards` takes 386 protections out of a copy of the code, one at a time, and makes sure the checks notice each. One of them is left out on your own Mac: without it macOS would erase whatever disk is connected in those seconds. On GitHub all of them run.
+`./build.sh guards` takes 390 protections out of a copy of the code, one at a time, and makes sure the checks notice each. One of them is left out on your own Mac: without it macOS would erase whatever disk is connected in those seconds. On GitHub all of them run.
 
 ## Thanks
 
-NTFS is created by [rust-fs-ntfs](https://github.com/antimatter-studios/rust-fs-ntfs), with [our changes](https://github.com/klasnyi/rust-fs-ntfs/tree/diski). Licenses: [THIRD-PARTY.md](THIRD-PARTY.md).
+NTFS is created by [rust-fs-ntfs](https://github.com/antimatter-studios/rust-fs-ntfs), with [our changes](https://github.com/klasnyi/rust-fs-ntfs/tree/diski); files on exFAT and FAT32 behind BitLocker are changed by [rust-fs-exfat](https://github.com/antimatter-studios/rust-fs-exfat) and [rust-fs-fat](https://github.com/antimatter-studios/rust-fs-fat) of the same author. Licenses: [THIRD-PARTY.md](THIRD-PARTY.md).

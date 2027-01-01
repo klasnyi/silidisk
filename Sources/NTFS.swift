@@ -1,6 +1,7 @@
 import Foundation
 
-/// An NTFS partition past macOS, which only reads such disks and shows some files wrong. The work is done by the layer in Rust.
+/// An NTFS partition past macOS, which only reads such disks and shows some files wrong; or exFAT and FAT32 behind BitLocker, which
+/// macOS gets only for reading. The work is done by the layer in Rust, and it finds out the format by itself.
 /// One caller at a time. New names go to the disk in one form of «й», as Windows writes it; names of what is there are given back
 /// exactly as `list` gave them. Whether the name is taken in the other form nobody checks here: compare by `alike` with `list`.
 final class NTFS {
@@ -23,12 +24,17 @@ final class NTFS {
     private let start: Int64
     let size: Int64
     private let sector: Int, writable: Bool, lock: BitLocker?
+    let format: Format
+    /// exFAT and FAT32 have no place for what macOS adds to files.
+    var keepsTags: Bool { format == .ntfs }
+    /// How long a file may be.
+    var longest: Int64 { [.fat, .fat32].contains(format) ? (4 << 30) - 1 : .max }
     /// Told if it was to be opened for writing: then it is open for reading.
     private(set) var onlyRead: OnlyRead?
 
     /// Takes the descriptor over: that of the partition, or of the whole disk, and then the partition starts at `start`.
-    init(_ fd: Int32, at start: Int64 = 0, _ size: Int64, _ sector: Int, writable: Bool, lock: BitLocker? = nil) throws {
-        (self.fd, self.start, self.size, self.sector, self.writable, self.lock) = (fd, start, size, sector, writable, lock)
+    init(_ fd: Int32, at start: Int64 = 0, _ size: Int64, _ sector: Int, writable: Bool, lock: BitLocker? = nil, format: Format = .ntfs) throws {
+        (self.fd, self.start, self.size, self.sector, self.writable, self.lock, self.format) = (fd, start, size, sector, writable, lock, format)
         try open()
     }
     private func open() throws {

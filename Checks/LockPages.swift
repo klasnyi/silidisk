@@ -62,7 +62,7 @@ func checkLockPages() {
         let s = stage(all)
         answer(s, kind)
         let here = s.texts.contains(reports) && s.find(ask) == nil
-        check("unlocked: files are changed only on NTFS", here && (s.find(L("Change Files…")) != nil) == (kind == "right"))
+        check("unlocked: files can be changed, whatever the format is", here && s.find(L("Change Files…")) != nil)
         check("unlocked: no other format, size or name for any partition of the disk, and it is said why", s.find(L("Format Disk…"))?.isEnabled == false && [L("Rename…"), L("Format…"), L("Delete…"), L("Change Size…"), L("Create Partition…")].allSatisfy { s.find($0) == nil } && s.texts.contains(L("While a partition is unlocked, the sizes, formats and names of the partitions cannot be changed. Lock it first.")), "\([L("Rename…"), L("Change Size…"), L("Format…"), L("Delete…")].map(s.count))")
         s.press(lock)
         s.wait(0.2)
