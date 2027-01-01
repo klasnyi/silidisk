@@ -1,0 +1,31 @@
+# Runs that got no Mac are started again: only their parts that failed. A run with a check that is really red is left as it is.
+name: wait
+on:
+  push:
+    branches: [wait]
+permissions:
+  actions: write
+jobs:
+  wait:
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    strategy:
+      fail-fast: false
+      matrix:
+        run: [53149394286]
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      R: ${{ matrix.run }}
+    steps:
+      - run: |
+          for n in $(seq 700); do
+            read -r status end red < <(gh run view $R --json status,conclusion,jobs --jq '[.status, (.conclusion | if . == "" then "-" else . end), (if any(.jobs[]; .conclusion == "cancelled") then 0 else [.jobs[] | select(.conclusion == "failure")] | length end)] | join(" ")') || { sleep 30; continue; }
+            echo "$(date +%H:%M) $status $end $red"
+            if [ "$status $end" = "completed success" ]; then exit 0; fi
+            if [ "$status" = completed ]; then
+              if [ "$red" != 0 ]; then echo "really red"; exit 1; fi
+              gh run rerun $R --failed || true; sleep 60
+            fi
+            sleep 30
+          done
