@@ -56,6 +56,13 @@ struct Stage {
         b.performClick(nil)
         wait(0.1)
     }
+    /// The password of a locked disk, hidden or shown.
+    func write(_ secret: String) {
+        let f: NSTextField = all(SecretField.self).first ?? all(NameField.self)[0]
+        f.stringValue = secret
+        f.delegate?.controlTextDidChange?(Notification(name: NSControl.textDidChangeNotification, object: f))
+        wait(0.1)
+    }
     func type(_ name: String, _ n: Int = 0) {
         let f = all(NameField.self)[n]
         f.stringValue = name

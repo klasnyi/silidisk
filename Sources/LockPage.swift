@@ -41,12 +41,12 @@ extension Browser {
         guard let d = disks.first(where: { $0.id == asked.id }) else { return start() }
         turn(.secret, d)
         let title = L("Password or recovery key")
-        let hidden = SecretField(string: typed), seen = nameField(typed, title, width: 300)
+        let hidden = SecretField(string: typed), seen = nameField(typed, title, width: 420)
         hidden.controlSize = .large
         hidden.font = .systemFont(ofSize: 13)
         hidden.delegate = hidden
         hidden.setAccessibilityLabel(title)
-        hidden.widthAnchor.constraint(equalToConstant: 300).isActive = true
+        hidden.widthAnchor.constraint(equalToConstant: 420).isActive = true
         seen.isHidden = true
         let hint = text(wrong ? BitLocker.Problem.secret.words : "", 12, .systemRed)
         hint.isHidden = !wrong
@@ -58,15 +58,17 @@ extension Browser {
         }
         (hidden.changed, seen.changed) = (check, check)
         open.isEnabled = !typed.isEmpty
-        let eye = button(L("Show"), symbol: "eye") {
+        var eye: ActionButton!
+        eye = button(L("Show"), symbol: "eye") {
             (seen.stringValue, hidden.stringValue) = (secret(), secret())
             (seen.isHidden, hidden.isHidden) = (hidden.isHidden, seen.isHidden)
+            eye.title = seen.isHidden ? L("Show") : L("Hide")
             seen.window?.makeFirstResponder(seen.isHidden ? hidden : seen)
         }
         show(
             [
                 heading(L("Open a disk locked with BitLocker"), L("If Windows has locked this disk with a password, type it here. The 48 digits of the recovery key fit too. The app does not keep them.")),
-                box([column([row([label(title, 13, .semibold), spacer(), hidden, seen, eye]), hint], spacing: 6)]),
+                box([column([label(title, 13, .semibold), row([hidden, seen, eye, spacer()]), hint], spacing: 8)]),
             ] + (lock == nil ? [passwordBox(L("Only an administrator may look at a disk that macOS does not know."))] : []),
             right: [button(L("Cancel")) { [unowned self] in showDisk(shown ?? d) }, open])
         view.window?.makeFirstResponder(hidden)
@@ -98,7 +100,7 @@ extension Browser {
             guard let here = now.first(where: { $0.id == d.id }) else { return start() }
             guard let trouble else { return showDisk(here) }
             guard case .busy(let pids) = trouble else { return showDisk(here, .stays) }
-            showDisk(here, .held(work.holders(here, pids), changing: false))
+            showDisk(here, .held(work.holders(here, pids), changing: true))
         }
     }
 

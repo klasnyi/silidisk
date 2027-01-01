@@ -115,8 +115,32 @@ func sampleWork(
             moved(.back, 0.4)
             after(2) { done(nil, disks) }
         }, waiting: { [] }, room: { 731 * GB }, reveal: { _ in },
-        files: { _, _, done in done(.success(sampleFiles()), disks) })
+        files: { _, _, done in done(.success(sampleFiles()), disks) },
+        // What is typed says how it ends; the lock stays open after a mistake, as the real one.
+        unlock: { d, p, lock, secret, done in
+            let lock = lock ?? BitLocker(-1, p.size, 512)
+            let ends: [String: Error] = [
+                "wrong": BitLocker.Problem.secret, "other": BitLocker.Problem.plain, "half": BitLocker.Problem.unfinished, "no": Trouble.password, "busy": Trouble.busy([]), "odd": Trouble.failed(nil),
+            ]
+            after(1) {
+                if ends[secret] == nil {
+                    disks = disks.map { old in
+                        guard old.id == d.id, let i = old.partitions.firstIndex(where: { $0.start == p.start }) else { return old }
+                        var new = old
+                        (new.partitions[i].label, new.partitions[i].format, new.partitions[i].used, new.partitions[i].isOpened) = (reports, secret == "exfat" ? .exFAT : .ntfs, 9_400_000_000, true)
+                        return new
+                    }
+                }
+                done(lock, ends[secret], disks)
+            }
+        },
+        relock: { p, done in
+            attempts += 1
+            if attempts > 1 { disks = all }
+            done(attempts == 1 ? .busy([]) : nil, disks)
+        })
 }
+let reports = t("Отчёты", "Reports")
 
 private func day(_ d: Int, _ month: Int) -> Int64 { Int64(1_797_000_000 + (month * 31 + d - 380) * 86_400) * 1_000_000_000 }
 let sampleThings = [

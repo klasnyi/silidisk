@@ -433,7 +433,8 @@
 "It can only be read on a Mac so far." = "На Mac его пока можно только читать.";
 "It is unlocked, but macOS cannot read its format" = "Раздел открыт, но macOS не может прочитать его формат";
 "It was locked in a way of an old Windows, or in one the app does not know. Open it in Windows." = "Он закрыт способом старой Windows или таким, которого программа не знает. Откройте его в Windows.";
-"Lock" = "Закрыть паролем";
+"Hide" = "Скрыть";
+"Lock" = "Закрыть";
 "Lock the partition again first." = "Сначала закройте открытый раздел.";
 "Locking “%@”" = "Закрываем «%@»";
 "Only an administrator may look at a disk that macOS does not know." = "Диск, которого macOS не знает, открывают только администратору.";
