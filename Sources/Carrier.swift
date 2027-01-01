@@ -296,7 +296,9 @@ final class Carrier {
 
     static func makeFolder(_ name: String, in folder: Thing, _ v: NTFS) throws -> UInt64 {
         try check(name, in: folder, v, but: nil)
-        return try v.create(name, in: folder.id, isFolder: true)
+        let id = try v.create(name, in: folder.id, isFolder: true)
+        if let b = v.companions(in: folder.id)[alike(name)] { try? v.remove(b.name, in: folder.id) }  // of a folder that is gone
+        return id
     }
     static func rename(_ t: Thing, to name: String, in folder: Thing, _ v: NTFS) throws {
         try check(name, in: folder, v, but: t.id)

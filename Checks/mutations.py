@@ -404,6 +404,7 @@ KEEP = [  # the same with the files kept; the last word is the part of `images` 
     (J2, '        if !t.isFolder, t.size > to.longest { return note(t.path, .tooLarge) }\n', '', 'a file too long for FAT32 is named', 'locked'),
     (PL, 'try? volume.remove(old.name, in: folder)', '_ = old', 'it goes with the file: renamed, replaced, deleted', 'locked'),
     (PL, 'volume.hasFork(b) { return .attributes }', 'volume.hasFork(b) { return nil }', 'what macOS has put beside files is not shown', 'locked'),
+    (J2, 'if let b = v.companions(in: folder.id)[alike(name)] { try? v.remove(b.name, in: folder.id) }', '', 'it goes with the file: renamed, replaced, deleted', 'locked'),
     (J2, 'if let b = beside[alike(t.name)] { try? v.remove(b.name, in: folder.id) }', '', 'it goes with the file: renamed, replaced, deleted', 'locked'),
     (J2, 'if let b = beside[alike(t.name)] { try? v.move(', 'if let b = beside[alike(name)] { try? v.move(', 'it goes with the file: renamed, replaced, deleted', 'locked'),
     (OP, 'try letGo { current }', 'if let d = current { try runDiskutil(["eject", d.bsd]) { _ in } }', 'somebody has held the open disk for a second', 'locked'),

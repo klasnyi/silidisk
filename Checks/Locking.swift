@@ -45,7 +45,7 @@ private func checkCompanions(_ folder: String, _ k: Key, _ s: Shelf) throws {
     let first = put(s, ["a.txt", "b.txt", "c.txt", "D", "old font"].map { mine + "/" + $0 }).1
     let packed = try Data(contentsOf: URL(fileURLWithPath: mine + "/packed"))
     try s.work { v in
-        for n in ["a.txt", "b.txt", "c.txt", "D", "old font"] {
+        for n in ["a.txt", "b.txt", "c.txt", "D", "old font", "Папка: й"] {
             let id = try v.create("._" + n, in: NTFS.root)
             try packed.withUnsafeBytes { try v.write(id, at: 0, $0) }
         }
