@@ -7,13 +7,13 @@ extension Browser {
         case disk, partition(Partition), gap(Gap)
     }
 
-    private func nameField(_ name: String, _ title: String) -> NameField {
+    func nameField(_ name: String, _ title: String, width: CGFloat = 240) -> NameField {
         let field = NameField(string: name)
         field.controlSize = .large
         field.font = .systemFont(ofSize: 13)
         field.delegate = field
         field.setAccessibilityLabel(title)
-        field.widthAnchor.constraint(equalToConstant: 240).isActive = true
+        field.widthAnchor.constraint(equalToConstant: width).isActive = true
         return field
     }
 

@@ -21,6 +21,16 @@ struct Work {
     var reveal: (URL) -> Void
     /// An NTFS partition for the page of its files.
     var files: (Disk, Partition, @escaping (Result<OpenFiles, Error>, [Disk]) -> Void) -> Void
+    /// A partition locked with BitLocker: the system asks for its password once, then the lock is tried with what the person has typed.
+    var unlock: (Disk, Partition, BitLocker?, String, @escaping (BitLocker?, Error?, [Disk]) -> Void) -> Void = { d, p, lock, secret, done in
+        var lock = lock
+        long({
+            if lock == nil { lock = try openLocked(d, p, Tools(), images: false) }
+            try lock!.unlock(secret)
+            try Opened(p, lock!).show()
+        }) { done(lock, $0, $1) }
+    }
+    var relock: (Partition, @escaping (Trouble?, [Disk]) -> Void) -> Void = { p, done in aside({ try Opened.of(p)?.close() }, done) }
 
     static let real = Work(
         open: { p, done in
@@ -29,7 +39,13 @@ struct Work {
                 done(!mounts.isEmpty)
                 mounts.forEach { NSWorkspace.shared.open(URL(fileURLWithPath: $0)) }
             }
-        }, eject: { d, done in aside({ try Silidisk.eject(d) }, done) },
+        },
+        eject: { d, done in
+            aside({
+                for p in d.partitions { try Opened.of(p)?.close() }
+                try Silidisk.eject(d)
+            }, done)
+        },
         change: { d, job, stop, said, done in
             aside({
                 defer { stop.over.signal() }
@@ -76,10 +92,11 @@ struct Work {
 
 /// The only window: disks on the left, one page on the right.
 final class Browser: NSSplitViewController {
-    enum Page { case empty, disk, choice, consent, work, result, kept, files }
+    enum Page { case empty, disk, choice, consent, work, result, kept, files, secret }
     enum Notice {
         case held([Holder], changing: Bool)
         case stays, closed, noPassword, notClosed
+        case lock(BitLocker.Problem?)  // nil: macOS has not let the app to the disk
     }
     var disks: [Disk]
     let sidebar = Sidebar()
@@ -91,6 +108,7 @@ final class Browser: NSSplitViewController {
     var busy: Bool { page == .work }
     var moving: Stop?, hasSlept = false  // files on NTFS move to other places; the Mac fell asleep meanwhile
     var filesPage: FilesPage?
+    var lock: BitLocker?  // open, and waits for the right password
     var asked: ((@escaping (Bool) -> Void) -> Void)?  // the checks answer here instead of the person
 
     init(_ disks: [Disk], _ work: Work) {
@@ -121,6 +139,7 @@ final class Browser: NSSplitViewController {
         guard new != disks else { return }
         let old = disks
         disks = new
+        forgetGone()
         guard page != .work else { return }
         let now = new.first { $0.id == shown?.id }
         let added = new.first { d in d.kind != .builtIn && !old.contains { $0.id == d.id } }
@@ -150,6 +169,9 @@ final class Browser: NSSplitViewController {
         case .files:
             guard let now else { return forgetFiles() }
             shown = now
+        case .secret:
+            guard let now else { return start() }
+            shown = now
         case .work: break
         }
         sidebar.update(disks, waiting, selected: now)
@@ -163,6 +185,7 @@ final class Browser: NSSplitViewController {
         page = p
         shown = d
         if p != .kept { kept = nil }
+        if p != .secret, p != .work { lock = nil }
         sidebar.locked = p == .work
         sidebar.update(disks, waiting, selected: d)
         view.window?.standardWindowButton(.closeButton)?.isEnabled = p != .work
@@ -203,7 +226,8 @@ final class Browser: NSSplitViewController {
                 ]))
         } else {
             let format = button(L("Format Disk…")) { [unowned self] in showChoice(d, .disk) }
-            format.isEnabled = d.writable && !d.raid
+            let isOpened = d.partitions.contains(where: \.isOpened)
+            format.isEnabled = d.writable && !d.raid && !isOpened
             body.append(
                 box([
                     row([
@@ -212,6 +236,7 @@ final class Browser: NSSplitViewController {
                             text(
                                 d.raid
                                     ? Format.raid.note
+                                    : isOpened ? L("Lock the partition again first.")
                                     : d.writable
                                         ? L("Deletes all files on the disk and prepares it for Windows, a Mac or a TV.")
                                             + (d.logical
@@ -269,6 +294,9 @@ final class Browser: NSSplitViewController {
                     text(L("It may be locked with a password or damaged. Open Disk Utility and check the disk there.")),
                 ], spacing: 6)
             buttons = []
+        case .lock(let problem):
+            words = column([label(L("The partition has not been opened"), 13, .semibold), text(problem?.words ?? L("macOS lets the app look at such a disk only with the password of an administrator of this Mac."))], spacing: 6)
+            buttons = []
         case .noPassword:
             words = column(
                 [
@@ -325,6 +353,8 @@ final class Browser: NSSplitViewController {
             symbol(p.format == nil ? "questionmark.circle.fill" : "circle.fill", p.format == nil ? 18 : 11, DiskBar.color(i, p), width: 18))
         let words: [NSView]
         switch p.format {
+        case nil where p.isOpened:
+            words = [label(L("It is unlocked, but macOS cannot read its format"), 13, .semibold), text(L("Connect the disk to the computer where it was used."))]
         case nil:
             words = [
                 label(L("The format is not recognised, there may be files on the disk"), 13, .semibold),
@@ -340,13 +370,15 @@ final class Browser: NSSplitViewController {
             let changes = !d.locked && d.writable && format == .ntfs
             words = [
                 changes ? row([name, spacer(), button(L("Change Files…")) { [unowned self] in openFiles(d, p) }]) : name, offersSize(d, p) ? row([text(space, 13, .labelColor), spacer(), button(L("Change Size…")) { [unowned self] in showSize(d, p) }]) : text(space, 13, .labelColor)]
-                + (p.isShort && offersSize(d, p) ? [text(L("Windows and macOS see only \(bytes(p.length!)) of this partition: a change of its size was not finished, or another program left it so. The files are there. “Change Size…” gives the rest back."), 13, .labelColor)] : []) + [text(format == .ntfs && !changes ? L("Format: NTFS. macOS only reads such disks.") : format.note),
+                + (p.isShort && offersSize(d, p) ? [text(L("Windows and macOS see only \(bytes(p.length!)) of this partition: a change of its size was not finished, or another program left it so. The files are there. “Change Size…” gives the rest back."), 13, .labelColor)] : []) + [text(p.isOpened ? L("Format: \(format.name), unlocked with the password of BitLocker.") + " " + (changes ? L("Finder only reads it; here files can be added, renamed and deleted.") : L("It can only be read on a Mac so far.")) : format == .ntfs && !changes ? L("Format: NTFS. macOS only reads such disks.") : format.note),
             ]
         }
         var buttons: [NSView] = []
         if p.format != nil, p.format != .raid { buttons.append(button(L("Open")) { [unowned self] in open(p) }) }
-        if !d.locked, d.writable, p.canBeRenamed { buttons.append(button(L("Rename…")) { [unowned self] in showNewName(d, p) }) }
-        if d.divisible {
+        if !d.locked, d.writable, p.format == nil, !p.isOpened { buttons.append(button(L("Open with a Password…")) { [unowned self] in showSecret(d, p) }) }
+        if p.isOpened { buttons.append(button(L("Lock")) { [unowned self] in closeLocked(d, p) }) }
+        if !d.locked, d.writable, !p.isOpened, p.canBeRenamed { buttons.append(button(L("Rename…")) { [unowned self] in showNewName(d, p) }) }
+        if d.divisible, !p.isOpened {
             // The only partition: formatting the whole disk does the same and makes the right table.
             if d.pieces.count > 1 { buttons.append(button(L("Format…")) { [unowned self] in showChoice(d, .partition(p)) }) }
             buttons.append(button(L("Delete…")) { [unowned self] in showConsent(d, .delete(p)) })

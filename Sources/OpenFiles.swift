@@ -96,7 +96,7 @@ extension Browser {
     /// Asks for the password and opens the page.
     func openFiles(_ d: Disk, _ p: Partition) {
         turn(.work, d)
-        message("key.fill", .controlAccentColor, L("Opening the files of “\(p.name)”"), L("Type the password of an administrator of this Mac in the macOS window: only an administrator may write to NTFS. The app does not see the password."), [])
+        message("key.fill", .controlAccentColor, L("Opening the files of “\(p.name)”"), p.isOpened ? L("Finder gives the partition back for that time.") : L("Type the password of an administrator of this Mac in the macOS window: only an administrator may write to NTFS. The app does not see the password."), [])
         work.files(d, p) { [unowned self] answer, now in
             disks = now
             let here = now.first { $0.id == d.id }
@@ -146,8 +146,13 @@ extension Browser {
 
     /// The person quits. Files that go on being copied are asked about, and the partition is never left without macOS.
     func leave(_ reply: @escaping (Bool) -> Void) -> NSApplication.TerminateReply {
-        guard let page = filesPage else { return busy ? .terminateCancel : .terminateNow }
-        func close() { page.stop { [unowned self] in closeFiles(then: { reply(true) }, stays: { [unowned self] in
+        guard let page = filesPage else {
+            if busy { return .terminateCancel }
+            // Whoever reads a file there gets an error, and nothing is lost.
+            Opened.everything.forEach { $0.drop() }
+            return .terminateNow
+        }
+        func close() { page.stop { [unowned self] in closeFiles(then: { Opened.everything.forEach { $0.drop() }; reply(true) }, stays: { [unowned self] in
             view.window?.makeKeyAndOrderFront(nil)  // it may have been closed, and there it is said
             reply(false)
         }) } }

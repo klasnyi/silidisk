@@ -22,18 +22,18 @@ final class NTFS {
     private var fd: Int32
     private let start: Int64
     let size: Int64
-    private let sector: Int, writable: Bool
+    private let sector: Int, writable: Bool, lock: BitLocker?
     /// Told if it was to be opened for writing: then it is open for reading.
     private(set) var onlyRead: OnlyRead?
 
     /// Takes the descriptor over: that of the partition, or of the whole disk, and then the partition starts at `start`.
-    init(_ fd: Int32, at start: Int64 = 0, _ size: Int64, _ sector: Int, writable: Bool) throws {
-        (self.fd, self.start, self.size, self.sector, self.writable) = (fd, start, size, sector, writable)
+    init(_ fd: Int32, at start: Int64 = 0, _ size: Int64, _ sector: Int, writable: Bool, lock: BitLocker? = nil) throws {
+        (self.fd, self.start, self.size, self.sector, self.writable, self.lock) = (fd, start, size, sector, writable, lock)
         try open()
     }
     private func open() throws {
         var why: Int32 = 0
-        try answer { disks_open_ntfs(fd, UInt64(start), UInt64(size), UInt32(sector), writable, &volume, &why, $0, $1) }
+        try answer { disks_open_ntfs(fd, UInt64(start), UInt64(size), UInt32(sector), writable, lock?.key, &volume, &why, $0, $1) }
         onlyRead = nil
         if why != 0 { onlyRead = OnlyRead(rawValue: why) ?? .damaged }
     }

@@ -1,0 +1,111 @@
+import AppKit
+
+final class SecretField: NSSecureTextField, NSTextFieldDelegate {
+    var changed: () -> Void = {}
+    func controlTextDidChange(_ n: Notification) { changed() }
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window == nil { changed = {} }
+    }
+}
+
+/// The partition as it is now, open for reading and writing. Nothing is written until the person changes files, but macOS asks for its
+/// password every time it opens a disk, so it is opened for both at once.
+func openLocked(_ d: Disk, _ p: Partition, _ t: Tools, images: Bool) throws -> BitLocker {
+    func found() throws -> (Disk, Partition) {
+        let now = try verified(d, t, images)
+        guard let same = now.partitions.first(where: { $0.start == p.start && $0.size == p.size }), same.format == nil else { throw Trouble.changed }
+        return (now, same)
+    }
+    let (now, part) = try found()
+    let lock = BitLocker(try t.open("/dev/r" + part.bsd), part.size, now.sector)
+    // The window with the password may have stayed open for long.
+    guard try found().1.bsd == part.bsd else { throw Trouble.changed }
+    return lock
+}
+
+extension BitLocker.Problem {
+    var words: String {
+        switch self {
+        case .plain: L("This is not BitLocker, so the app does not know how to open it. Connect the disk to the device where it was used.")
+        case .secret: L("This password or key does not fit.")
+        case .unfinished: L("Windows has not finished locking or unlocking this disk. Connect it to that computer and wait until Windows is done.")
+        case .unknown: L("It was locked in a way of an old Windows, or in one the app does not know. Open it in Windows.")
+        case .damaged: L("What BitLocker keeps on the disk is damaged. Connect it to a computer with Windows: it may be able to repair that.")
+        }
+    }
+}
+
+extension Browser {
+    func showSecret(_ asked: Disk, _ p: Partition, typed: String = "", wrong: Bool = false) {
+        guard let d = disks.first(where: { $0.id == asked.id }) else { return start() }
+        turn(.secret, d)
+        let title = L("Password or recovery key")
+        let hidden = SecretField(string: typed), seen = nameField(typed, title, width: 300)
+        hidden.controlSize = .large
+        hidden.font = .systemFont(ofSize: 13)
+        hidden.delegate = hidden
+        hidden.setAccessibilityLabel(title)
+        hidden.widthAnchor.constraint(equalToConstant: 300).isActive = true
+        seen.isHidden = true
+        let hint = text(wrong ? BitLocker.Problem.secret.words : "", 12, .systemRed)
+        hint.isHidden = !wrong
+        func secret() -> String { seen.isHidden ? hidden.stringValue : seen.stringValue }
+        let open = primary(button(L("Open")) { [unowned self] in unlock(shown ?? d, p, secret()) })
+        func check() {
+            open.isEnabled = !secret().isEmpty
+            hint.isHidden = true
+        }
+        (hidden.changed, seen.changed) = (check, check)
+        open.isEnabled = !typed.isEmpty
+        let eye = button(L("Show"), symbol: "eye") {
+            (seen.stringValue, hidden.stringValue) = (secret(), secret())
+            (seen.isHidden, hidden.isHidden) = (hidden.isHidden, seen.isHidden)
+            seen.window?.makeFirstResponder(seen.isHidden ? hidden : seen)
+        }
+        show(
+            [
+                heading(L("Open a disk locked with BitLocker"), L("If Windows has locked this disk with a password, type it here. The 48 digits of the recovery key fit too. The app does not keep them.")),
+                box([column([row([label(title, 13, .semibold), spacer(), hidden, seen, eye]), hint], spacing: 6)]),
+            ] + (lock == nil ? [passwordBox(L("Only an administrator may look at a disk that macOS does not know."))] : []),
+            right: [button(L("Cancel")) { [unowned self] in showDisk(shown ?? d) }, open])
+        view.window?.makeFirstResponder(hidden)
+    }
+
+    private func unlock(_ d: Disk, _ p: Partition, _ secret: String) {
+        turn(.work, d)
+        message("lock.open.fill", .controlAccentColor, L("Opening the disk"), lock == nil ? L("Type the password of an administrator of this Mac in the macOS window. The app does not see it.") : nil, [])
+        work.unlock(d, p, lock, secret) { [unowned self] lock, error, now in
+            disks = now
+            self.lock = lock
+            guard let here = now.first(where: { $0.id == d.id }) else { return start() }
+            guard let error else { return showDisk(here) }
+            switch error {
+            case BitLocker.Problem.secret: showSecret(here, p, typed: secret, wrong: true)
+            case let problem as BitLocker.Problem: showDisk(here, .lock(problem))
+            case Trouble.busy(let pids): showDisk(here, .held(work.holders(here, pids), changing: true))
+            case Trouble.password: showDisk(here, .lock(nil))
+            default: showDisk(here, .closed)
+            }
+        }
+    }
+
+    func closeLocked(_ d: Disk, _ p: Partition) {
+        turn(.work, d)
+        message("lock.fill", .controlAccentColor, L("Locking “\(p.name)”"), nil, [])
+        work.relock(p) { [unowned self] trouble, now in
+            disks = now
+            guard let here = now.first(where: { $0.id == d.id }) else { return start() }
+            guard let trouble else { return showDisk(here) }
+            guard case .busy(let pids) = trouble else { return showDisk(here, .stays) }
+            showDisk(here, .held(work.holders(here, pids), changing: false))
+        }
+    }
+
+    /// The disk was taken out while it was open.
+    func forgetGone() {
+        let there = Set(disks.flatMap(\.partitions).map(\.id))
+        let gone = Opened.everything.filter { !there.contains($0.id) }
+        if !gone.isEmpty { DispatchQueue.global(qos: .userInitiated).async { gone.forEach { $0.drop() } } }
+    }
+}

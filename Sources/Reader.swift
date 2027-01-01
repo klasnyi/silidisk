@@ -156,7 +156,10 @@ func readDisks() -> [Disk] {
 }
 
 /// What the window shows: an opened installer of some program is not a disk one looks for here.
-func realDisks() -> [Disk] { readDisks().filter { !$0.image } }
+func realDisks() -> [Disk] {
+    let all = readDisks()
+    return Opened.fill(all.filter { !$0.image }, all)
+}
 
 private func partition(_ p: Media, _ volumes: [Media], _ container: String, _ mounted: [String]) -> Partition {
     var names: [String] = []

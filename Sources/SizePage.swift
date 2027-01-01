@@ -11,7 +11,7 @@ extension Browser {
 
     /// Whether there is anything to choose.
     func offersSize(_ d: Disk, _ p: Partition) -> Bool {
-        d.divisible && d.canResize(p) && (![.exFAT, .fat32].contains(p.format) || p.canKeep) && (least(p) < p.size || d.most(p) > p.size || p.isShort)
+        d.divisible && !p.isOpened && d.canResize(p) && (![.exFAT, .fat32].contains(p.format) || p.canKeep) && (least(p) < p.size || d.most(p) > p.size || p.isShort)
     }
 
     /// `known`: how small it may be, when somebody has told it for certain.

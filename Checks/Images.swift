@@ -186,6 +186,7 @@ func checkImages(in folder: String, _ part: String) {
     case "carrying": checkCarrying(folder)
     case "sizes-mbr", "sizes-gpt", "sizes-copy", "sizes-mac", "sizes-table": checkSizes(folder, String(part.dropFirst(6)))
     case "page": checkFilesWindow(folder)
+    case "locked": checkLocked(folder)
     default: checkWindowAndEvents(folder)
     }
     check("the disks of this Mac are the same as before", realDisks().map(\.contents) == before)

@@ -1,0 +1,75 @@
+import Foundation
+
+private struct Key: Decodable { var name: String, fs: String, method: String, password: String, recovery: String, sha256: String }
+
+/// Disks Windows has locked with BitLocker, in the folder SILIDISK_LOCKED. Files written here are judged by Windows afterwards, if there is a folder
+/// for the results in SILIDISK_RESULTS.
+func checkLocked(_ folder: String) {
+    let all = ProcessInfo.processInfo.environment
+    guard let from = all["SILIDISK_LOCKED"], var data = try? Data(contentsOf: URL(fileURLWithPath: from + "/keys.json")) else {
+        return check("SILIDISK_LOCKED: the folder with locked disks from Windows", false)
+    }
+    if data.starts(with: [0xEF, 0xBB, 0xBF]) { data.removeFirst(3) }
+    let keys = try! JSONDecoder().decode([Key].self, from: data)
+    check("there are disks with every kind of lock", Set(keys.map(\.method)).count >= 4 && Set(keys.map { $0.fs.lowercased() }).count == 3, "\(keys.map(\.name))")
+    for k in keys {
+        autoreleasepool { do { try checkLock(folder, from, k, all["SILIDISK_RESULTS"]) } catch { check("\(k.name): the work goes on to the end", false, "\(error)") } }
+    }
+    check("nothing stays open", Opened.everything.isEmpty)
+}
+
+private func sum(_ file: String) -> String { run("/usr/bin/shasum", "-a", "256", file).out.split(separator: " ").first.map(String.init) ?? "" }
+private func shownDisk(_ i: Image) -> Disk { Opened.fill([i.disk], readDisks())[0] }
+private func images() -> [String] {
+    run("/usr/bin/hdiutil", "info").out.split(separator: "\n").filter { $0.hasPrefix("image-path") && $0.contains("http://127.0.0.1:") }.map { String($0.split(separator: " ").last!) }
+}
+
+private func checkLock(_ folder: String, _ from: String, _ k: Key, _ results: String?) throws {
+    print("Locked with BitLocker: \(k.name)")
+    let i = Image(folder, copyOf: "\(from)/\(k.name).vhd"), before = sum(i.file), others = images()
+    let d = i.disk, p = d.partitions[0]
+    for bsd in [d.bsd, p.bsd] { chmod("/dev/r" + bsd, 0o600) }
+    check("macOS does not know what it is", p.format == nil && p.mounts.isEmpty)
+    let lock = try openLocked(d, p, ownTools, images: true)
+    func refusal(_ secret: String) -> BitLocker.Problem? { do { try lock.unlock(secret); return nil } catch { return error as? BitLocker.Problem } }
+    check("another password does not open it", refusal(k.password + "1") == .secret && refusal(String(k.recovery.dropLast(6)) + "000011") == .secret)
+    check("the recovery key opens it, also without dashes", refusal(k.recovery) == nil && refusal(k.recovery.filter(\.isNumber)) == nil)
+    try lock.unlock(k.password)
+
+    let o = Opened(p, lock)
+    try o.show()
+    let there = shownDisk(i).partitions[0], root = there.mounts.first ?? "/nowhere"
+    check("the name, the format and the space are those of what was locked", there.label == "LOCKED" && there.format?.name.lowercased() == k.fs.lowercased() && there.used != nil && there.isOpened && there.size == p.size && there.id == p.id, "\(there)")
+    check("the files are those Windows wrote", sum(root + "/Folder/three.bin").uppercased() == k.sha256)
+    check("macOS cannot write to it", !FileManager.default.createFile(atPath: root + "/new.txt", contents: Data([1])) && errno == EROFS)
+    let address = images().first { !others.contains($0) } ?? ""
+    check("another program does not get in, though it knows the address", run("/usr/bin/curl", "-s", "-r", "0-511", address).code != 0 && run("/usr/sbin/diskutil", "image", "attach", "--readOnly", address).code != 0, address)
+
+    if there.format == .ntfs {
+        let s = try Shelf(d, there, o, ownTools, images: true)
+        check("while the files are changed here, Finder does not have it", images() == others && s.onlyRead == nil)
+        let mine = folder + "/files-" + k.name
+        try FileManager.default.createDirectory(atPath: mine + "/Ёлки и йод", withIntermediateDirectories: true)
+        for n in 0..<40 { try (0..<(n * 1777)).map { UInt8(truncatingIfNeeded: $0 * 7 + n) }.withUnsafeBytes { Data($0) }.write(to: URL(fileURLWithPath: "\(mine)/Ёлки и йод/\(n) й.bin")) }
+        try Data(count: 20_000_000).write(to: URL(fileURLWithPath: mine + "/film.mkv"))
+        let (_, wrong) = put(s, [mine + "/Ёлки и йод", mine + "/film.mkv"])
+        let one = try s.place.inside(DiskPlace.root).0.first { $0.name == "one.txt" }!
+        try s.work { v in try Carrier().remove([one], in: DiskPlace.root, v) }
+        check("the folders BitLocker needs are not shown", try !s.place.inside(DiskPlace.root).0.contains { $0.name.hasPrefix("System") })
+        try s.close()
+        let now = shownDisk(i).partitions[0].mounts.first ?? "/nowhere"
+        check("files are written and deleted, and Finder has it again", wrong == nil && told(now + "/Ёлки и йод") == told(mine + "/Ёлки и йод") && sum(now + "/film.mkv") == sum(mine + "/film.mkv")
+            && !FileManager.default.fileExists(atPath: now + "/one.txt") && sum(now + "/Folder/three.bin").uppercased() == k.sha256, "\(String(describing: wrong))")
+    }
+    let held = FileHandle(forReadingAtPath: (shownDisk(i).partitions[0].mounts.first ?? "") + "/Folder/three.bin")
+    do { try o.close(); check("a file is open there: it is not locked", false) } catch { check("a file is open there: it is not locked", { if case Trouble.busy = error { true } else { false } }() && Opened.of(p) != nil && !(shownDisk(i).partitions[0].mounts.isEmpty), "\(error)") }
+    try held?.close()
+    try o.close()
+    check("locked again: macOS does not know it any more", shownDisk(i).partitions[0].format == nil && images() == others && Opened.of(p) == nil)
+    run("/usr/bin/hdiutil", "detach", i.bsd)
+    if k.fs.lowercased() == "ntfs" {
+        if let results { try FileManager.default.copyItem(atPath: i.file, toPath: "\(results)/\(k.name).vhd") }
+    } else {
+        check("not a byte of the disk has changed", sum(i.file) == before)
+    }
+}

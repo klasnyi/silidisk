@@ -8,10 +8,39 @@ final class Shelf {
     /// nil: files can be changed.
     var onlyRead: NTFS.OnlyRead? { place.volume.onlyRead ?? (isRootWhole ? nil : .damaged) }
     private let isRootWhole: Bool
-    private let tools: Tools, images: Bool
+    private let tools: Tools, opened: Opened?
 
     /// Asks for the password of macOS. Whatever goes wrong, macOS gets the partition back.
-    static func open(_ d: Disk, _ p: Partition) throws -> Shelf { try Shelf(d, p, Tools(), images: false) }
+    static func open(_ d: Disk, _ p: Partition) throws -> Shelf {
+        if let o = Opened.of(p) { return try Shelf(d, p, o, Tools(), images: false) }
+        return try Shelf(d, p, Tools(), images: false)
+    }
+
+    /// The person has unlocked the partition: it is open already, and only Finder has to give it back.
+    init(_ d: Disk, _ p: Partition, _ o: Opened, _ t: Tools, images: Bool) throws {
+        (disk, partition, tools, opened) = (try verified(d, t, images), p, t, o)
+        try o.hide()
+        do { (place, isRootWhole) = try Self.start(NTFS(dup(o.lock.fd), o.lock.size, o.lock.sector, writable: true, lock: o.lock)) } catch {
+            Self.back(p, o, t)
+            throw error
+        }
+    }
+    private static func start(_ volume: NTFS) throws -> (DiskPlace, Bool) {
+        let place = DiskPlace(volume)
+        do {
+            // What is not whole lies in the root, so with a damaged root there is no place for it.
+            return (place, try volume.onlyRead != nil || place.tidy())
+        } catch {
+            try? volume.close()  // or macOS could not have it
+            throw error
+        }
+    }
+    /// macOS gets it again.
+    private static func back(_ p: Partition, _ o: Opened?, _ t: Tools) {
+        guard let o else { return _ = try? t.diskutil(["mount", p.bsd]) { _ in } }
+        do { try o.show() } catch { o.drop() }
+    }
+
     init(_ d: Disk, _ p: Partition, _ t: Tools, images: Bool) throws {
         func found() throws -> (Disk, Partition) {
             let now = try verified(d, t, images)
@@ -19,7 +48,7 @@ final class Shelf {
             return (now, same)
         }
         let (now, part) = try found()
-        (disk, partition, tools, self.images) = (now, part, t, images)
+        (disk, partition, tools, opened) = (now, part, t, nil)
         if !part.mounts.isEmpty {
             do { try t.diskutil(["unmount", part.bsd]) { _ in } } catch {
                 var only = now
@@ -34,17 +63,9 @@ final class Shelf {
                 Darwin.close(fd)
                 throw Trouble.changed
             }
-            let volume = try NTFS(fd, part.size, now.sector, writable: true)
-            place = DiskPlace(volume)
-            do {
-                // What is not whole lies in the root, so with a damaged root there is no place for it.
-                isRootWhole = try volume.onlyRead != nil || place.tidy()
-            } catch {
-                try? volume.close()  // or macOS could not have it
-                throw error
-            }
+            (place, isRootWhole) = try Self.start(NTFS(fd, part.size, now.sector, writable: true))
         } catch {
-            try? t.diskutil(["mount", part.bsd]) { _ in }
+            Self.back(part, nil, t)
             throw error
         }
     }
@@ -64,7 +85,7 @@ final class Shelf {
         if let closed { return try closed.get() }
         let done = Result { try place.volume.close() }
         closed = done
-        try? tools.diskutil(["mount", partition.bsd]) { _ in }
+        Self.back(partition, opened, tools)
         try done.get()
     }
     private var closed: Result<Void, Error>?

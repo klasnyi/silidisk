@@ -64,6 +64,7 @@ struct Partition: Equatable {
     var length: Int64?, block: Int64?  // of an NTFS volume: it is shorter than its partition when a change of the size was not finished
     var isShort: Bool { length.map { $0 + 4 << 20 < size } ?? false }
     var free: Int64? { used.map { (isShort ? length! : size) - $0 } }
+    var isOpened = false  // locked with BitLocker, and the person has given the password
     var everything = 1  // how many volumes there are, connected or not, shown or not
     var name: String { label.isEmpty ? L("Untitled") : label }
 }
