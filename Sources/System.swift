@@ -257,7 +257,7 @@ private func holder(_ pid: pid_t) -> Holder? {
     return Holder(name: L("a background process, \(name)"))
 }
 
-private func executable(_ pid: pid_t) -> String? {
+func executable(_ pid: pid_t) -> String? {
     var b = [CChar](repeating: 0, count: Int(MAXPATHLEN) * 4)
     return proc_pidpath(pid, &b, UInt32(b.count)) > 0 ? String(cString: b) : nil
 }

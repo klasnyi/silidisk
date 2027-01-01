@@ -30,11 +30,9 @@ final class Opened {
             let outlet = try Outlet(lock.size) { [lock] in try lock.read($0, $1) }
             var new: Disk?
             do {
-                // Without this a disk macOS cannot read would be a failure, and the person would be told that the password is wrong.
-                let said = try output("/usr/sbin/diskutil", ["image", "attach", "--readOnly", "--mountPolicy", "autoMount", outlet.address])
-                guard let name = said.firstMatch(of: #/disk[0-9]+/#) else { throw Trouble.failed(nil) }
+                let name = try Self.attach(outlet.address, lock.sector)
                 for _ in 0..<40 where new == nil {
-                    new = readDisks().first { $0.bsd == name.output && $0.image }
+                    new = readDisks().first { $0.bsd == name && $0.image }
                     if new == nil { usleep(50_000) }
                 }
                 guard new != nil else { throw Trouble.failed(nil) }
@@ -51,6 +49,18 @@ final class Opened {
                 usleep(50_000)
             }
         }
+    }
+
+    /// macOS takes the disk from the address, and its number comes back.
+    static func attach(_ address: String, _ sector: Int) throws -> String {
+        // Without the policy a disk macOS cannot read would be a failure, and the person would be told that the password is wrong.
+        // diskutil knows only sectors of 512 bytes, and with others FAT32 is not read (seen 01.01.2027).
+        let said = try sector == 512
+            ? output("/usr/sbin/diskutil", ["image", "attach", "--readOnly", "--mountPolicy", "autoMount", address])
+            : output("/usr/bin/hdiutil", ["attach", "-readonly", "-nomount", "-blocksize", "\(sector)", "-imagekey", "diskimage-class=CRawDiskImage", address])
+        guard let name = said.firstMatch(of: #/disk[0-9]+/#) else { throw Trouble.failed(nil) }
+        if sector != 512 { try? runDiskutil(["mountDisk", String(name.output)]) { _ in } }
+        return String(name.output)
     }
 
     /// Finder gives it back. Somebody may be reading a file there: `Trouble.busy`.

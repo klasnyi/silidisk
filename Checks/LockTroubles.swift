@@ -156,6 +156,32 @@ private func checkOddOnes(_ folder: String, _ vhd: String, _ password: String, _
         try o.close()
     }
     check("nothing of them is left", Opened.everything.isEmpty)
+
+    // Large disks often have sectors of 4096 bytes. Windows has not locked such a one for us here, so what is behind the lock is a plain image.
+    for (kind, tool, options) in [("exFAT", "/sbin/newfs_exfat", ["-v", "LARGE"]), ("FAT32", "/sbin/newfs_msdos", ["-F", "32", "-v", "LARGE"])] {
+        let file = folder + "/large-\(kind).img", raw = ["-nomount", "-blocksize", "4096", "-imagekey", "diskimage-class=CRawDiskImage"]
+        FileManager.default.createFile(atPath: file, contents: nil)
+        truncate(file, 600 << 20)
+        func own(_ words: [String]) throws -> String { try String(output("/usr/bin/hdiutil", ["attach"] + words).firstMatch(of: #/disk[0-9]+/#)!.output) }
+        let made = try own(raw + [file])
+        _ = try output(tool, options + ["/dev/r" + made])
+        run("/usr/sbin/diskutil", "mount", made)
+        let bytes = Data((0..<3_000_000).map { UInt8(truncatingIfNeeded: $0 * 7) })
+        try bytes.write(to: URL(fileURLWithPath: readDisks().first { $0.bsd == made }!.partitions[0].mounts[0] + "/film.bin"))
+        run("/usr/sbin/diskutil", "eject", made)
+        let fd = open(file, O_RDONLY)
+        let outlet = try Outlet(600 << 20) { at, b in guard at % 4096 == 0, b.count % 4096 == 0, pread(fd, b.baseAddress, b.count, at) == b.count else { throw POSIXError(.EIO) } }
+        let name = try Opened.attach(outlet.address, 4096)
+        outlet.settle()
+        let d = readDisks().first { $0.bsd == name }
+        check("\(kind) on sectors of 4096 bytes: macOS reads it", d?.sector == 4096 && (try? Data(contentsOf: URL(fileURLWithPath: (d?.partitions.first?.mounts.first ?? "/nowhere") + "/film.bin"))) == bytes, "\(String(describing: d))")
+        // For this very address hdiutil tells of the disk that is there already, and makes no other one.
+        let disks = readDisks().count, stranger = run("/usr/bin/hdiutil", "attach", "-readonly", "-nomount", "-imagekey", "diskimage-class=CRawDiskImage", outlet.address)
+        check("\(kind) on sectors of 4096 bytes: others are not let in", run("/usr/bin/curl", "-s", "-r", "0-511", outlet.address).code != 0 && readDisks().count == disks && (stranger.code != 0 || stranger.out.contains("/dev/\(name) ")), stranger.out)
+        run("/usr/sbin/diskutil", "eject", name)
+        outlet.close()
+        close(fd)
+    }
 }
 
 /// The number of a disk and of a descriptor goes to the next one as soon as it is free, and whoever remembers only the number takes another one for it.

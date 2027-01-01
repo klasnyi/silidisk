@@ -8,7 +8,8 @@ final class Outlet {
     private let port: UInt16, secret = "silidisk-" + UUID().uuidString
     private let door: DispatchSourceRead, lock = NSLock(), serving = DispatchGroup()
     private var settled = false, closed = false
-    private var open: [Int32: Bool] = [:]  // connections; true: of a program of this user
+    private var open: [Int32: pid_t] = [:]  // connections, and the programs of this user that have made them; 0: macOS, or another person
+    private var helpers: Set<pid_t> = []  // with sectors of another size macOS reads the disk by a helper that works for this user
     var address: String { "http://127.0.0.1:\(port)/\(secret).img" }
     private static let most = 256
 
@@ -45,7 +46,8 @@ final class Outlet {
     func settle() {
         lock.withLock {
             settled = true
-            for (c, ours) in open where ours { shutdown(c, SHUT_RDWR) }
+            helpers = Set(open.values.filter { $0 != 0 && executable($0)?.hasPrefix("/System/Library/PrivateFrameworks/DiskImages.framework/") == true })
+            for (c, pid) in open where pid != 0 && !helpers.contains(pid) { shutdown(c, SHUT_RDWR) }
         }
     }
 
@@ -71,10 +73,10 @@ final class Outlet {
     }
 
     private func meet(_ c: Int32, _ peer: UInt16) {
-        let ours = Outlet.isOurs(peer, port)
+        let pid = Outlet.owner(peer, port)
         let welcome = lock.withLock {
-            guard !closed, !(ours && settled), open.count < Self.most else { return false }
-            open[c] = ours
+            guard !closed, !settled || pid == 0 || helpers.contains(pid), open.count < Self.most else { return false }
+            open[c] = pid
             return true
         }
         guard welcome else { Darwin.close(c); return }
@@ -99,11 +101,11 @@ final class Outlet {
         setsockopt(c, SOL_SOCKET, SO_RCVTIMEO, &t, socklen_t(MemoryLayout<timeval>.size))
     }
 
-    /// A program of this user has the other end of the connection. Of others the system does not tell.
-    private static func isOurs(_ peer: UInt16, _ port: UInt16) -> Bool {
+    /// The program of this user that has the other end of the connection, or 0: of others the system does not tell.
+    private static func owner(_ peer: UInt16, _ port: UInt16) -> pid_t {
         var all = [pid_t](repeating: 0, count: Int(proc_listallpids(nil, 0)) + 64)
         let n = Int(proc_listallpids(&all, Int32(all.count * 4)))
-        return all.prefix(max(0, n)).contains { pid in
+        return all.prefix(max(0, n)).first { pid in
             let one = MemoryLayout<proc_fdinfo>.stride
             var fds = [proc_fdinfo](repeating: .init(), count: Int(proc_pidinfo(pid, PROC_PIDLISTFDS, 0, nil, 0)) / one + 16)
             let got = Int(proc_pidinfo(pid, PROC_PIDLISTFDS, 0, &fds, Int32(fds.count * one))) / one
@@ -115,7 +117,7 @@ final class Outlet {
                 let i = s.psi.soi_proto.pri_tcp.tcpsi_ini
                 return UInt16(truncatingIfNeeded: i.insi_lport).byteSwapped == peer && UInt16(truncatingIfNeeded: i.insi_fport).byteSwapped == port
             }
-        }
+        } ?? 0
     }
 
     private func serve(_ c: Int32) {

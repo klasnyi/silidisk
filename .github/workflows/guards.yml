@@ -24,8 +24,22 @@ jobs:
           name: ntfs
           path: ntfs
           retention-days: 3
+  # The last Windows that still makes disks an older one can read.
+  lock:
+    runs-on: windows-2022
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: Checks
+      - run: pwsh Checks/locked.ps1 make locked
+      - uses: actions/upload-artifact@v4
+        with:
+          name: locked
+          path: locked
+          retention-days: 3
   mac:
-    needs: source
+    needs: [source, lock]
     runs-on: macos-26
     timeout-minutes: 180
     strategy:
@@ -34,6 +48,7 @@ jobs:
         share: [0/12, 1/12, 2/12, 3/12, 4/12, 5/12, 6/12, 7/12, 8/12, 9/12, 10/12, 11/12]
     env:
       SILIDISK_NTFS: ${{ github.workspace }}/ntfs
+      SILIDISK_LOCKED: ${{ github.workspace }}/locked
       SHARE: ${{ matrix.share }}
       AT_ONCE: 3
       DISKS_AT_ONCE: 1
@@ -43,4 +58,8 @@ jobs:
         with:
           name: ntfs
           path: ntfs
+      - uses: actions/download-artifact@v4
+        with:
+          name: locked
+          path: locked
       - run: ./build.sh guards

@@ -1,6 +1,6 @@
 # Silidisk
 
-All your flash drives and external disks in one window, on a Mac with Apple Silicon: what is on them, which app keeps them busy, partitions and their sizes, files on NTFS, which macOS itself only reads, and formatting for Windows, a Mac or a TV.
+All your flash drives and external disks in one window, on a Mac with Apple Silicon: what is on them, which app keeps them busy, partitions and their sizes, files on NTFS, which macOS itself only reads, disks locked with BitLocker, and formatting for Windows, a Mac or a TV.
 Free and open source under the [MIT license](LICENSE), under 4 MB to download.
 
 ![Silidisk: a disk with two partitions and free space, and the page that makes its NTFS partition smaller](docs/silidisk.jpg)
@@ -13,6 +13,7 @@ Free and open source under the [MIT license](LICENSE), under 4 MB to download.
 - **Changes the size of a partition with its files on it**: NTFS, exFAT, FAT32, APFS and Mac OS Extended. To divide a flash drive in two, make its only partition smaller and create another one in the free space. How it is done is described below.
 - **Changes the format and keeps the files**: from NTFS, exFAT, FAT32, APFS or Mac OS Extended to exFAT, FAT32 or APFS, a whole disk or one partition. How it is done is described below.
 - **Changes files on NTFS**: adds, replaces, renames and deletes them, makes folders, copies to the Mac and back, also by dragging to and from Finder. How it is done is described below.
+- **Opens disks locked with BitLocker** in Windows, with the password or the recovery key: Finder reads the files, and on NTFS they can be changed in the app. How it is done is described below.
 - **Creates NTFS**, which macOS cannot do. Windows has checked such disks with `chkdsk` and found nothing to correct.
 - **Ejects a disk, or says what stops it**, with the name and the icon of the app. It also finds apps that keep a file only in memory, as Preview does with a picture.
 - **Is honest before erasing**: “now” and “after” side by side, the serial number, and, where files will be erased, a tick you have to put yourself. A format it does not know is called unknown, not empty.
@@ -28,7 +29,7 @@ A partition is closed first, and if an app has files open on it, nothing happens
 - Format one partition for a Mac on a disk with the old partition table, MBR: macOS loses such a partition. The whole disk can be formatted for a Mac.
 - Create a partition before the first one on a disk with GPT, or change single partitions where Windows has made logical ones.
 - NTFS on disks with 4096-byte sectors, FAT32 larger than 2 TB, names other than Latin in FAT32.
-- Open disks locked with a password.
+- Change files on exFAT and FAT32 behind BitLocker: they are only read. Lock a disk, change its password or turn BitLocker off: that is done in Windows. Open disks locked by another program, or with BitLocker by Windows 7 and earlier.
 
 ## How the files are kept
 
@@ -63,13 +64,24 @@ The other partitions of the disk do not change by a byte. For NTFS they are disc
 - There is no trash there: what is deleted is gone.
 - A disk Windows has not closed, or sleeps on, or one that is damaged, is opened only for reading, and the page says what to do. If it was pulled out of a computer without ejecting, the last files may not be seen: only Windows can finish what it has begun.
 
+## Disks locked with BitLocker
+
+macOS does not know such disks at all: the app shows “The format is not recognised” and the button “Open with a Password…”. Type the password or the 48 digits of the recovery key, and then, in a window of macOS, the password of an administrator of the Mac. Without that macOS lets nobody look at the disk, so the app cannot tell beforehand whether it is BitLocker. The exception is a flash drive that Windows has made readable for its older versions: on a Mac it looks like a full FAT32 with one small program on it, and the app calls it what it is.
+
+- Finder gets the disk only for reading, whatever its format is, and only as long as the app is open. That is on purpose: macOS writes to the places where BitLocker keeps its keys as soon as they look free, and after that nobody could open the disk, with any password.
+- Files on NTFS are changed with “Change Files…”, as on any other NTFS disk, see above. They are encrypted on the way. What would touch the places of BitLocker is refused, and the three copies of its records are compared before: if they differ, the disk is only read.
+- “Lock”, ejecting the disk in Finder or quitting the app locks it again. The password is not kept, the key is only in memory.
+- While the disk is open, its files can be read by the programs of this Mac, like those of any connected disk. macOS takes them from the app over an address of this Mac only; programs of yours that ask there are turned away, those of another person signed in at the same time are stopped only by the secret part of the address.
+
+Windows has unlocked disks with files the app had written, in every way of encryption it offers, checked them with `chkdsk` and compared every file. The power was cut off in the checks at thousands of moments: no file was lost.
+
 ## Install
 
 1. Download the `.dmg` file from [Releases](../../releases/latest), open it and drag Silidisk into Applications.
 2. Open Silidisk. macOS will refuse the first time, because the app is not notarized by Apple.
 3. Go to System Settings → Privacy & Security, find the message about Silidisk at the bottom and click **Open Anyway**. You need to do this once for each version you download.
 
-macOS asks for the password of an administrator for NTFS, to change the size of exFAT and FAT32, and for partitions on a disk with the old partition table, MBR, when it has free space. The window is its own, the app does not see the password. Before that the app says why.
+macOS asks for the password of an administrator for NTFS, for disks locked with BitLocker, to change the size of exFAT and FAT32, and for partitions on a disk with the old partition table, MBR, when it has free space. The window is its own, the app does not see the password. Before that the app says why.
 
 To remove Silidisk, move it to the Trash. It keeps no settings. If files of a disk are still waiting on this Mac, return them first.
 

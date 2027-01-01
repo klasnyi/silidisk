@@ -1,5 +1,12 @@
 # Changes
 
+## 0.6
+
+- **Disks locked with BitLocker are opened.** The new button “Open with a Password…” takes the password or the recovery key. Finder reads the files, whatever the format is; on NTFS they are changed here with “Change Files…”. “Lock”, ejecting in Finder or quitting locks the disk again
+- A flash drive that Windows has locked so that older versions can read it looks like a full FAT32 on a Mac. The app calls it locked and opens it too
+- What the app cannot do yet: change files on exFAT and FAT32 behind BitLocker, lock a disk, change its password
+- A file or a folder is deleted from a folder of NTFS also in the rare case when the list of names had no room to be put in order. Before, the app refused, and nothing was changed
+
 ## 0.5
 
 - **The size of a partition is changed, and its files stay.** The new button “Change Size…” makes a partition smaller or larger, as far as the free space right behind it goes. On NTFS the app moves the files that are in the way on the disk itself; files on exFAT and FAT32 go to this Mac and back, and every one of them is checked; APFS and Mac OS Extended are done by macOS

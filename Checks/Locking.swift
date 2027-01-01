@@ -12,7 +12,9 @@ func checkLocked(_ folder: String) {
     if data.starts(with: [0xEF, 0xBB, 0xBF]) { data.removeFirst(3) }
     let keys = try! JSONDecoder().decode([Key].self, from: data)
     check("there are disks with every kind of lock", Set(keys.map { $0.method.lowercased() }).count >= 4 && Set(keys.map { $0.fs.lowercased() }).count == 3, "\(keys.map(\.name))")
-    for k in keys {
+    // To take a protection out of the code, one disk of a kind is enough.
+    let only = all["SILIDISK_LOCKED_ONLY"]?.split(separator: " ").map(String.init)
+    for k in keys where only?.contains(k.name) != false {
         autoreleasepool { do { try checkLock(folder, from, k, all["SILIDISK_RESULTS"]) } catch { check("\(k.name): the work goes on to the end", false, "\(error)") } }
     }
     let one = keys.first { $0.fs.lowercased() == "ntfs" }!
@@ -29,7 +31,7 @@ private func images() -> [String] {
 
 private func checkLock(_ folder: String, _ from: String, _ k: Key, _ results: String?) throws {
     print("Locked with BitLocker: \(k.name)")
-    let i = Image(folder, copyOf: "\(from)/\(k.name).vhd"), others = images(), looks = k.disguised == true
+    let i = Image(folder, copyOf: "\(from)/\(k.name).vhd"), others = images(), looks = k.disguised == true && k.fs.lowercased() == "fat32"  // exFAT so locked macOS does not take for FAT32
     if looks { run("/usr/sbin/diskutil", "mount", "readOnly", i.disk.partitions[0].bsd) }
     let before = sum(i.file), d = i.disk, p = d.partitions[0]
     for bsd in [d.bsd, p.bsd] { chmod("/dev/r" + bsd, 0o600) }
@@ -38,6 +40,7 @@ private func checkLock(_ folder: String, _ from: String, _ k: Key, _ results: St
     func refusal(_ secret: String) -> BitLocker.Problem? { do { try lock.unlock(secret); return nil } catch { return error as? BitLocker.Problem } }
     check("another password does not open it", refusal(k.password + "1") == .secret && refusal(String(k.recovery.dropLast(6)) + "000011") == .secret)
     check("the recovery key opens it, also without dashes", refusal(k.recovery) == nil && refusal(k.recovery.filter(\.isNumber)) == nil)
+    check("«й» typed as two characters is the same", refusal(k.password.decomposedStringWithCanonicalMapping) == nil)
     try lock.unlock(k.password)
 
     var o: Opened! = Opened(p, lock)

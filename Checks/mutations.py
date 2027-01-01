@@ -120,7 +120,7 @@ CASES = [ # file, what is there, what instead, the check that must notice
     (G, 'guard carrier == nil else { return waiting.append((errand, title, done)) }', '', 'one after another'),
     (O, 'guard page.carrier != nil else {\n            close()\n            return .terminateLater\n        }\n', '', 'quit from the list'),
     (O, 'yes in yes ? close() : reply(false) }', 'yes in close() }', 'and the work goes on if the person wants so'),
-    (O, 'guard let page = filesPage else { return busy ? .terminateCancel : .terminateNow }', 'if true { return busy ? .terminateCancel : .terminateNow }; guard let page = filesPage else { return .terminateNow }', 'quit from the list'),
+    (O, '        guard let page = filesPage else {\n            if busy { return .terminateCancel }\n', '        if true { return busy ? .terminateCancel : .terminateNow }\n        guard let page = filesPage else {\n', 'quit from the list'),
     (B, 'filesPage == nil ? showDisk(d) : closeFiles(then: { [unowned self] in showDisk(d) })', 'showDisk(d)', 'another disk is chosen'),
     (B, 'changes = !d.locked && d.writable && format == .ntfs', 'changes = true', 'only NTFS that can be written to'),
     (G, 'guard browser.filesPage === self, carrier == nil, mine == reading else { return }', 'guard browser.filesPage === self else { return }', 'the list that comes late does not hide the work'),
@@ -170,6 +170,17 @@ CASES = [ # file, what is there, what instead, the check that must notice
     (P, 'if known != nil || isBetween || t == .stopped {', 'if known != nil || t == .stopped {', 'just this size cannot be made'),
     (P, 'let words = hasSlept && t == .stopped ?', 'let words = !hasSlept && t == .stopped ?', 'and it is said why, and that the size'),
     (E, 'do { fd = try t.open("/dev/r" + part.bsd) } catch Trouble.busy { throw Trouble.ntfs("in use") }', 'fd = try t.open("/dev/r" + part.bsd)', 'in use when NTFS is to be created'),
+]
+LO, OU, OP, LP = (f'Sources/{n}.swift' for n in ('BitLocker', 'Outlet', 'Opened', 'LockPage'))
+same = 'unlocked: no other format, size or name, and the partition is not deleted'
+CASES += [  # a disk locked with BitLocker, its pages
+    (B, '        if p != .secret, p != .work { lock = nil }\n', '', 'not now: the disk is let go'),
+    (B, 'let isOpened = d.partitions.contains(where: \\.isOpened)', 'let isOpened = false', same),
+    (B, '!p.isOpened, p.canBeRenamed', 'p.canBeRenamed', same),
+    (B, 'if d.divisible, !p.isOpened {', 'if d.divisible {', same),
+    (L, '!p.isOpened && !p.isDisguised && d.canResize(p)', 'd.canResize(p)', same),
+    (LP, 'showDisk(here, .held(work.holders(here, pids), changing: true))\n        }\n    }\n\n    /// Unlocked disks', 'showDisk(here, .held(work.holders(here, pids), changing: false))\n        }\n    }\n\n    /// Unlocked disks', 'a file is open there: it is said, and there is nothing to eject by mistake'),
+    (LP, '(lock == nil ? [passwordBox(', '(true ? [passwordBox(', 'a mistake: it is said, and macOS does not ask for its password again'),
 ]
 KEEP = [  # the same with the files kept; the last word is the part of `images` that must notice, a few at a time: they work with disks
     (H, 'guard keepsNumber else { return }', 'guard keepsNumber, node.isEmpty else { return }', 'the other disk has another number and stays as it was', 'replaced'),
@@ -263,7 +274,7 @@ KEEP = [  # the same with the files kept; the last word is the part of `images` 
     (Z, 'try volume.onlyRead != nil || place.tidy()', 'true', 'opened again, nothing half done is left', 'carrying'),
     (Z, 'let same = now.partitions.first(where: { $0.start == p.start && $0.size == p.size })', 'let same = now.partitions.first', 'another partition is in its place', 'carrying'),
     (Z, '            guard let still = try? found().1, still.bsd == part.bsd, still.mounts.isEmpty else {\n                Darwin.close(fd)\n                throw Trouble.changed\n            }\n', '', 'another partition is in its place', 'carrying'),
-    (Z, '            try? t.diskutil(["mount", part.bsd]) { _ in }\n            throw error', '            throw error', 'without the password macOS has it back', 'carrying'),
+    (Z, '            Self.back(part, nil, t)\n            throw error', '            throw error', 'without the password macOS has it back', 'carrying'),
     (Z, 'let now = try verified(d, t, images)', 'let now = d', 'the work goes on to the end', 'carrying'),
     (X, "guard UUID(uuidString: String(mark)) != nil, inside.contains(where: { $0.name == mark && $0.size == 0 && !$0.isFolder }) else { continue }", '', 'a folder of the person with a name like ours stays', 'carrying'),
     (X, 'guard inside.allSatisfy({ !$0.isFolder && ($0.name == mark || Int($0.name) != nil) }) else { continue }', '', 'nor one with a file of theirs beside our mark', 'carrying'),
@@ -350,11 +361,36 @@ KEEP = [  # the same with the files kept; the last word is the part of `images` 
     (I, 'do { try change(opened(size)) } catch { throw Trouble.failed(nil) }', '', 'the same size once more finishes it', 'sizes-gpt'),
     (I, 'let write = try t.inTable(fd, d, p.start, size)\n    said(', 'let write = { try t.inTable(fd, d, p.start, size)() }\n    said(', 'it is known before the files move', 'sizes-gpt'),
     (C, '(p.format?.purpose == .mac ? 4 : 1) * Gap.step', 'Gap.step', 'larger up to the end of the disk', 'sizes-mac'),
+    # Locked with BitLocker, real disks from Windows
+    (OP, 'readDisks().first { $0.id == image && $0.image }', 'readDisks().last { $0.image }', 'another disk with the same number is left alone', 'locked'),
+    (OP, 'every.first(where: { $0.id == image })', 'every.last(where: { $0.image })', 'nothing of another disk is shown in its place', 'locked'),
+    (OP, 'DispatchQueue.global(qos: .userInitiated).async { o.ejected(image) }\n', '_ = o\n', 'look: ejected in Finder, it is locked again', 'locked'),
+    (OP, 'try sector == 512\n', 'try sector > 0\n', 'FAT32 on sectors of 4096 bytes: macOS reads it', 'locked'),
+    (OP, '"--mountPolicy", "autoMount", ', '', 'unlocked, and macOS cannot read it: the password is not blamed', 'locked'),
+    (OP, '            outlet.settle()\n', '', 'another program does not get in, though it knows the address', 'locked'),
+    (OP, '        if !waits { lock.release() }\n', '', 'ejected while it is open: it is locked first', 'locked'),
+    (OU, 'for (c, pid) in open where pid != 0 && !helpers.contains(pid) { shutdown(c, SHUT_RDWR) }', '', 'who has come in before is turned out', 'locked'),
+    (OU, '!settled || pid == 0 || helpers.contains(pid), ', '', 'another program does not get in, though it knows the address', 'locked'),
+    (OU, '!settled || pid == 0 || helpers.contains(pid), ', '!settled || pid == 0, ', 'FAT32 on sectors of 4096 bytes: macOS reads it', 'locked'),
+    (OU, 'what.count == 3, what[1] == "/\\(secret).img"', 'what.count == 3', 'another address: nothing of the disk', 'locked'),
+    (OU, '                guard last >= at else { return }\n', '', 'a range that runs back: nothing of the disk', 'locked'),
+    (Z, '        try o.hide()\n', '', 'while the files are changed here, Finder does not have it', 'locked'),
+    (Z, 'do { try o.show() } catch { o.drop() }', '_ = o', 'files are written and deleted, and Finder has it again', 'locked'),
+    (LP, '    guard try found().1.bsd == part.bsd else { throw Trouble.changed }\n', '', 'another partition is there by the time of the password', 'locked'),
+    (LP, 'guard now.serial == d.serial, now.size', 'guard now.size', 'no password of macOS, another disk: not opened', 'locked'),
+    (LP, '(now.writable ? t.open : t.openToRead)', 't.open', 'the work goes on to the end', 'locked'),
+    (LP, ' where !Outlet.answers(UInt16(m.output.1) ?? 0) {', ' {', 'an app that is alive keeps its disk', 'locked'),
+    (B, '                for p in d.partitions { try Opened.of(p)?.close(comesBack: false) }\n', '', 'ejected while it is open: it is locked first', 'locked'),
+    (B, '        forgetGone()\n', '', 'the window: taken out, and nothing is left', 'locked'),
+    (LO, 'secret.precomposedStringWithCanonicalMapping', 'secret', 'typed as two characters is the same', 'locked'),
+    (R, 'found.isDisguised = format == .fat32', 'found.isDisguised = format == .hfs', 'it looks like a full FAT32, and it is known for what it is', 'locked'),
 ]
 # Without this protection macOS erases whatever is connected in the next five seconds, a real disk as well: never on somebody's Mac.
 if not os.environ.get('CI'): KEEP = [c for c in KEEP if c[4] != 'replaced']; print('The case with another disk connected instead is only for a Mac of GitHub')
+if not os.environ.get('SILIDISK_LOCKED'): KEEP = [c for c in KEEP if c[4] != 'locked']; print('SILIDISK_LOCKED is not set: what needs disks locked by Windows is left out')
 if not os.environ.get('SILIDISK_NTFS'): KEEP = [c for c in KEEP if c[4] != 'ntfs']; print('SILIDISK_NTFS is not set: what needs disks from Windows is left out')
 
+os.environ.setdefault('SILIDISK_LOCKED_ONLY', 'ntfs-xts128 disguised-fat32')
 LONG = {'sizes-mbr', 'sizes-gpt'}  # half an hour each on a Mac of GitHub, the others take minutes
 
 def run(case, part=None):
@@ -416,8 +452,9 @@ if share := os.environ.get('SHARE'):  # «0/5»: the first of five parts, for as
     KEEP = [c for c in sorted(KEEP, key=lambda c: c[4]) for _ in range(8 if c[4] in LONG else 1)]
     KEEP = [c for j, c in enumerate(KEEP) if j * n // len(KEEP) == k and (j == 0 or KEEP[j - 1] is not c)]
 if not CASES + KEEP: sys.exit('Nothing to check')
+# Two parts that open locked disks at the same time see the disks of each other.
 # Those without disks mostly wait, so many go at the same time: AT_ONCE. Without one of the protections the disks of a neighbour are erased.
 works = [([('', '', '', 'the code as it is')] + CASES, int(os.environ.get('AT_ONCE', 5)))] if CASES else []
-works += [([('', '', '', f'the code as it is: {p}', p) for p in dict.fromkeys(c[4] for c in KEEP)] + KEEP, 1 if any(c[4] == 'replaced' for c in KEEP) else int(os.environ.get('DISKS_AT_ONCE', 4)))] if KEEP else []
+works += [([('', '', '', f'the code as it is: {p}', p) for p in dict.fromkeys(c[4] for c in KEEP)] + KEEP, 1 if any(c[4] in ('replaced', 'locked') for c in KEEP) else int(os.environ.get('DISKS_AT_ONCE', 4)))] if KEEP else []
 with cf.ThreadPoolExecutor(2) as pool: bad = any(list(pool.map(lambda w: go(*w), works)))
 print(f'{len(CASES) + len(KEEP)} protections'); sys.exit(bad)
