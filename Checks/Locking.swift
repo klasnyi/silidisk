@@ -16,6 +16,9 @@ func checkLocked(_ folder: String) {
     let only = all["SILIDISK_LOCKED_ONLY"]?.split(separator: " ").map(String.init)
     for k in keys where only?.contains(k.name) != false {
         autoreleasepool { do { try checkLock(folder, from, k, all["SILIDISK_RESULTS"]) } catch { check("\(k.name): the work goes on to the end", false, "\(error)") } }
+        if k.fs.lowercased() != "ntfs", k.disguised != true {
+            autoreleasepool { do { try checkPulledOut(folder, from, k) } catch { check("\(k.name), pulled out: the work goes on to the end", false, "\(error)") } }
+        }
     }
     let one = keys.first { $0.fs.lowercased() == "ntfs" }!
     do { try checkLockTroubles(folder, "\(from)/\(one.name).vhd", one.password) } catch { check("the work goes on to the end", false, "\(error)") }
@@ -27,6 +30,39 @@ private func shownDisk(_ i: Image) -> Disk { Opened.fill([i.disk], readDisks())[
 private func seen(_ i: Image) -> Partition { shownDisk(i).partitions[0] }
 private func images() -> [String] {
     run("/usr/bin/hdiutil", "info").out.split(separator: "\n").filter { $0.hasPrefix("image-path") && $0.contains("http://127.0.0.1:") }.map { String($0.split(separator: " ").last!) }
+}
+
+/// exFAT and FAT32 have no log by which a disk could be put in order: ours does it.
+private func checkPulledOut(_ folder: String, _ from: String, _ k: Key) throws {
+    let i = Image(folder, copyOf: "\(from)/\(k.name).vhd"), f = FileManager.default, mine = folder + "/pulled-" + k.name
+    try f.createDirectory(atPath: mine + "/Снимки й", withIntermediateDirectories: true)
+    for n in 0..<120 { f.createFile(atPath: "\(mine)/Снимки й/\(n).jpg", contents: Data(repeating: UInt8(n), count: 9000 + n * 100)) }
+    f.createFile(atPath: mine + "/film.mkv", contents: Data((0..<(40 << 20)).map { UInt8(truncatingIfNeeded: $0 >> 9) }))
+    func opened() throws -> (Opened, Shelf) {
+        let p = i.disk.partitions[0]
+        for bsd in [i.disk.bsd, p.bsd] { chmod("/dev/r" + bsd, 0o600) }
+        let lock = try openLocked(i.disk, p, ownTools, images: true)
+        try lock.unlock(k.password)
+        let o = Opened(p, lock)
+        try o.show()
+        return (o, try Shelf(i.disk, seen(i), o, ownTools, images: true))
+    }
+    var (o, s) = try opened()
+    let first = put(s, [mine + "/Снимки й"]).1
+    i.keepers = i.findKeepers()
+    let lost = put(s, [mine + "/film.mkv"]) { $0.moved = { if $0.bytes > 12 << 20 { i.pull() } } }.1 as? CarryTrouble
+    try? s.close()
+    o.drop()
+    i.attach(["-imagekey", "diskimage-class=CRawDiskImage"])
+    (o, s) = try opened()
+    let root = try s.place.inside(DiskPlace.root).0.map(\.name), free = try s.place.volume.free()
+    check("\(k.name), pulled out while a film was written: it is in order again and can be written to", first == nil && lost == .gone && s.onlyRead == nil && !root.contains("film.mkv") && free > 40 << 20 && put(s, [mine + "/film.mkv"]).1 == nil, "\(String(describing: first)) \(String(describing: lost)) \(String(describing: s.onlyRead)) \(root) \(free)")
+    try s.close()
+    let now = seen(i).mounts.first ?? "/nowhere"
+    check("every file is there, and nothing of ours", told(now + "/Снимки й") == told(mine + "/Снимки й") && sum(now + "/film.mkv") == sum(mine + "/film.mkv") && sum(now + "/Folder/three.bin").uppercased() == k.sha256
+        && (try? f.contentsOfDirectory(atPath: now))?.contains { $0.contains("silidisk") } == false, "\((try? f.contentsOfDirectory(atPath: now)) ?? [])")
+    try o.close()
+    i.detach(force: true)
 }
 
 private func checkLock(_ folder: String, _ from: String, _ k: Key, _ results: String?) throws {

@@ -209,6 +209,7 @@ final class Carrier {
         case ENOSPC, EDQUOT: throw CarryTrouble.noRoom(nil)
         case EACCES, EROFS: throw CarryTrouble.noPermission
         case EEXIST: note(t.path, .sameName)
+        case ERANGE: note(t.path, .tooMany)
         case EINVAL, ENAMETOOLONG, EILSEQ: note(t.path, .name)
         default:
             // Is it this file or the whole disk?

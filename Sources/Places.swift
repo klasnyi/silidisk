@@ -287,7 +287,8 @@ final class DiskPlace: Place {
     }
     /// After every piece of work: nothing of ours is left, and the disk may be taken out.
     func rest() throws {
-        if let store { try clear(store.id, store.name) }
+        // What could not be thrown away is thrown away the next time; that is no reason to leave the disk open.
+        if let store { try? clear(store.id, store.name) }
         store = nil
         try volume.rest()
     }
