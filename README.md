@@ -70,6 +70,7 @@ macOS does not know such disks at all: the app shows “The format is not recogn
 
 - Finder gets the disk only for reading, whatever its format is, and only as long as the app is open. That is on purpose: macOS writes to the places where BitLocker keeps its keys as soon as they look free, and after that nobody could open the disk, with any password.
 - Files on NTFS are changed with “Change Files…”, as on any other NTFS disk, see above. They are encrypted on the way. What would touch the places of BitLocker is refused, and the three copies of its records are compared before: if they differ, the disk is only read.
+- A disk that Windows has not finished locking or unlocking is refused: a part of it is encrypted and a part is not, and only Windows knows which. Connect it to that computer and wait for the end.
 - “Lock”, ejecting the disk in Finder or quitting the app locks it again. The password is not kept, the key is only in memory.
 - While the disk is open, its files can be read by the programs of this Mac, like those of any connected disk. macOS takes them from the app over an address of this Mac only; other programs of yours that ask there are turned away. Those of another person who is signed in to this Mac at the same time are not: the system does not tell the app about them.
 

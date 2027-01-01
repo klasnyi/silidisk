@@ -177,6 +177,53 @@ private func checkOddOnes(_ folder: String, _ vhd: String, _ password: String, _
         check("unlocked, and macOS cannot read it: the password is not blamed", disk(i).partitions[0].isOpened && s.texts.contains(L("It is unlocked, but macOS cannot read its format")) && s.find(L("Lock")) != nil && s.find(L("Open with a Password…")) == nil, "\(s.texts)")
         try o.close()
     }
+    autoreleasepool {
+        // As Windows leaves a disk it has stopped half way with: the rest of its records tells of a finished one.
+        let i = Image(folder, copyOf: vhd) { f in
+            try f.seek(toOffset: 454)
+            let start = UInt64(try f.read(upToCount: 4)!.withUnsafeBytes { $0.loadUnaligned(as: UInt32.self) }) * 512
+            try f.seek(toOffset: start + 160)
+            try f.write(contentsOf: Data([0x3B, 0x4D, 0xA8, 0x92, 0x80, 0xDD, 0x0E, 0x4D, 0x9E, 0x4E, 0xB1, 0xE3, 0x28, 0x4E, 0xAE, 0xD8]))
+        }
+        var why: Error?
+        do { _ = try unlocked(i) } catch { why = error }
+        check("Windows has stopped half way: the disk is not opened, and it is said why", why as? BitLocker.Problem == .unfinished && Opened.everything.isEmpty, "\(String(describing: why))")
+    }
+    try autoreleasepool {
+        // A locked partition beside another one that Finder has open all the time.
+        let from = FileHandle(forReadingAtPath: vhd)!
+        try from.seek(toOffset: 454)
+        let (start, count) = try from.read(upToCount: 8)!.withUnsafeBytes { (UInt64($0.loadUnaligned(as: UInt32.self)), UInt64($0.loadUnaligned(fromByteOffset: 4, as: UInt32.self))) }
+        try from.seek(toOffset: start * 512)
+        let locked = try from.read(upToCount: Int(count * 512))!
+        let i = Image(folder, "600m")
+        i.layout("MBR", "ExFAT", "NEIGHBOUR", "200m", "ExFAT", "PLACE", "\(count * 512)b", "Free Space", "x", "R")
+        let place = i.disk.partitions[1]
+        check("there is a place of the same size", place.size == Int64(count * 512), "\(place.size) \(count * 512)")
+        insist("unmount", place.bsd)
+        chmod("/dev/r" + place.bsd, 0o600)
+        let to = FileHandle(forWritingAtPath: "/dev/r" + place.bsd)!
+        try to.write(contentsOf: locked)
+        try to.close()
+        // Until it is connected again, macOS remembers what was there.
+        i.detach()
+        i.attachAgain()
+        let root = i.disk.partitions[0].mounts[0]
+        try Data([1, 2, 3]).write(to: URL(fileURLWithPath: root + "/before.txt"))
+        for bsd in [i.disk.bsd] + i.disk.partitions.map(\.bsd) { chmod("/dev/r" + bsd, 0o600) }
+        let p = i.disk.partitions[1], lock = try openLocked(i.disk, p, ownTools, images: true)
+        try lock.unlock(password)
+        let o = Opened(p, lock)
+        try o.show()
+        let now = disk(i).partitions
+        check("a locked partition beside an open one: each is where it was", now.count == 2 && now[0].label == "NEIGHBOUR" && now[0].mounts == [root] && !now[0].isOpened && now[1].label == "LOCKED" && now[1].isOpened && now[1].mounts.count == 1, "\(now)")
+        let s = try Shelf(i.disk, now[1], o, ownTools, images: true)
+        try s.work { v in _ = try Carrier.makeFolder("рядом", in: DiskPlace.root, v) }
+        try s.close()
+        try Data([4]).write(to: URL(fileURLWithPath: root + "/after.txt"))
+        check("files are changed there, and the neighbour does not notice", FileManager.default.fileExists(atPath: disk(i).partitions[1].mounts[0] + "/рядом") && (try? Data(contentsOf: URL(fileURLWithPath: root + "/before.txt"))) == Data([1, 2, 3]))
+        try o.close()
+    }
     check("nothing of them is left", Opened.everything.isEmpty)
 
     // Large disks often have sectors of 4096 bytes. Windows has not locked such a one for us here, so what is behind the lock is a plain image.
