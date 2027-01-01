@@ -115,7 +115,7 @@ extension Browser {
                     held.partitions.removeAll { $0.start != p.start }
                     return showDisk(here, .held(work.holders(held, pids), changing: true))
                 }
-                showDisk(here, error as? Trouble == .password ? .noPassword : .closed)
+                showDisk(here, error as? Trouble == .password ? .noPassword : .damaged)
             }
         }
     }
@@ -148,20 +148,22 @@ extension Browser {
     /// The person quits. Files that go on being copied are asked about, and the partition is never left without macOS.
     func leave(_ reply: @escaping (Bool) -> Void) -> NSApplication.TerminateReply {
         guard filesPage != nil || !busy else { return .terminateCancel }
-        guard filesPage != nil || !Opened.everything.isEmpty else { return .terminateNow }
+        guard filesPage != nil || lock != nil || !Opened.everything.isEmpty else { return .terminateNow }
         // Everything is asked before anything is done: after «Go On» all is as it was.
-        func lock() {
-            guard !Opened.everything.isEmpty else { return reply(true) }
+        func letGo() {
+            let tried = lock  // open, and the right password has not been typed
+            guard tried != nil || !Opened.everything.isEmpty else { return reply(true) }
             turn(.work, shown)
             message("lock.fill", .controlAccentColor, L("Locking the disks"), nil, [])
             DispatchQueue.global(qos: .userInitiated).async {
                 Opened.everything.forEach { $0.drop() }
+                tried?.release()
                 DispatchQueue.main.async { reply(true) }
             }
         }
         func close() {
-            guard let page = filesPage else { return lock() }
-            page.stop { [unowned self] in closeFiles(then: lock, stays: { [unowned self] in
+            guard let page = filesPage else { return letGo() }
+            page.stop { [unowned self] in closeFiles(then: letGo, stays: { [unowned self] in
                 view.window?.makeKeyAndOrderFront(nil)  // it may have been closed, and there it is said
                 reply(false)
             }) }

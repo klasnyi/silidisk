@@ -444,11 +444,13 @@
 "locked with BitLocker" = "закрыт BitLocker";
 "Windows has locked it with a password. Without it only a small program for an older Windows is seen here, and no files." = "Windows закрыла его паролем. Без пароля здесь видна только маленькая программа для старых Windows, а файлов не видно.";
 "While a partition is unlocked, the sizes, formats and names of the partitions cannot be changed. Lock it first." = "Пока раздел открыт, размеры, форматы и имена разделов этого диска менять нельзя. Сначала закройте его.";
-"There is no password on this disk, only a recovery key of 48 digits. It is not the password one signs in to Windows with. Its owner finds the key in the Microsoft account: account.microsoft.com/devices/recoverykey" = "Пароля на этом диске нет, только ключ восстановления из 48 цифр. Пароль, с которым входят в Windows, не подойдёт. Владелец найдёт ключ в своей учётной записи Microsoft: account.microsoft.com/devices/recoverykey";
+"There is no password on this disk, only a recovery key of 48 digits. It is not the password one signs in to Windows with. The key is usually in the Microsoft account of its owner: account.microsoft.com/devices/recoverykey. For a computer from work, ask its administrator. It may also have been saved to a file or printed." = "Пароля на этом диске нет, только ключ восстановления из 48 цифр. Пароль, с которым входят в Windows, не подойдёт. Ключ обычно лежит в учётной записи Microsoft владельца: account.microsoft.com/devices/recoverykey. Ключ рабочего компьютера спросите у его администратора. Ещё его могли сохранить в файл или распечатать.";
+"There is no BitLocker on it, it is a FAT32 disk like any other. Press “Open”." = "BitLocker на нём нет, это обычный диск FAT32. Нажмите «Открыть».";
+"Something on the disk is damaged or cannot be read. Connect it to a computer with Windows and let it check the disk." = "На диске что-то повреждено или не читается. Подключите его к компьютеру с Windows и дайте ей проверить диск.";
 "The password fits, but macOS has not taken the disk. Try once more. If that does not help, restart the Mac." = "Пароль верный, но macOS не подключила диск. Попробуйте ещё раз. Если не поможет, перезагрузите Mac.";
 "The disk cannot be read. Connect it again, to another port if there is one." = "Диск не читается. Подключите его заново, лучше к другому разъёму.";
 "Locking “%@”" = "Закрываем «%@»";
-"Only an administrator may look at a disk that macOS does not know." = "Диск, которого macOS не знает, открывают только администратору.";
+"Only an administrator may look at a disk past macOS." = "Читать диск в обход macOS может только администратор.";
 "Open a disk locked with BitLocker" = "Открыть диск, закрытый BitLocker";
 "Open with a Password…" = "Открыть паролем…";
 "Opening the disk" = "Открываем диск";

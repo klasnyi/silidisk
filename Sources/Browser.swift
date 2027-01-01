@@ -30,7 +30,7 @@ struct Work {
                 if lock == nil { lock = try openLocked(d, p, t, images: images) }
                 try lock!.unlock(secret)
                 // The password was right: whatever goes wrong now is not about it.
-                do { try Opened(p, lock!).show() } catch { throw BitLocker.Problem.notShown }
+                do { try Opened(p, lock!).show() } catch { throw error as? BitLocker.Problem ?? .notShown }
             }, disks: disks) { done(lock, $0, $1) }
         }
     }
@@ -100,6 +100,7 @@ final class Browser: NSSplitViewController {
     enum Notice {
         case held([Holder], changing: Bool)
         case stays, closed, noPassword, notClosed
+        case damaged  // the files of an NTFS partition cannot be changed
         case lock(BitLocker.Problem?)  // nil: macOS has not let the app to the disk
     }
     var disks: [Disk]
@@ -305,6 +306,13 @@ final class Browser: NSSplitViewController {
                 [
                     label(L("The files have not been opened"), 13, .semibold),
                     text(L("macOS lets the app write to NTFS only with the password of an administrator of this Mac.")),
+                ], spacing: 6)
+            buttons = []
+        case .damaged:
+            words = column(
+                [
+                    label(L("The files have not been opened"), 13, .semibold),
+                    text(L("Something on the disk is damaged or cannot be read. Connect it to a computer with Windows and let it check the disk.")),
                 ], spacing: 6)
             buttons = []
         case .notClosed:

@@ -6,8 +6,8 @@ final class BitLocker {
     enum Problem: Int32, Error {
         /// It is not locked with BitLocker; the secret is wrong; Windows has not finished; an old or unknown way; its records are damaged; there is no password on it.
         case plain, secret, unfinished, unknown, damaged, onlyKey
-        /// The right secret, and macOS has not taken the disk; a disk that cannot be read; another one in its place.
-        case notShown, unreadable, changed
+        /// The right secret, and macOS has not taken the disk; a disk that cannot be read; another one in its place; a FAT32 like any other.
+        case notShown, unreadable, changed, ordinary
         fileprivate init?(_ code: Int32) {
             guard let i = [EFTYPE, EAUTH, EBUSY, ENOTSUP, EILSEQ, ENEEDAUTH].firstIndex(of: code) else { return nil }
             self.init(rawValue: Int32(i))
@@ -26,7 +26,7 @@ final class BitLocker {
         return pread(fd, &b, b.count, at) == b.count ? b : nil
     }
     /// The disk begins as it did when it was unlocked. Windows marks there what it has begun to unlock, and it may have had the disk while the Mac slept.
-    var isSame: Bool { first != nil && sector(0) == first }
+    var isSame: Bool { first == nil || sector(0) == first }
     /// What macOS gets back when the disk is let go.
     var after: (() -> Void)?
 
@@ -65,8 +65,8 @@ final class BitLocker {
         // Windows takes «й» as one character, and the field may give two.
         let code = disks_unlock(fd, 0, UInt64(size), UInt32(sector), secret.precomposedStringWithCanonicalMapping, &key, &why, why.count)
         if let problem = Problem(code) { throw problem }
-        guard code == 0 else { throw Problem.unreadable }
         first = sector(0)
+        guard code == 0, first != nil else { throw Problem.unreadable }
     }
 
     /// Whole sectors of what is behind the lock; any thread may ask.

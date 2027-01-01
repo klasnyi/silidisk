@@ -52,10 +52,11 @@ extension BitLocker.Problem {
         case .secret: L("This password or key does not fit.")
         case .unfinished: L("Windows has not finished locking or unlocking this disk. Connect it to that computer and wait until Windows is done.")
         case .unknown: L("It was locked in a way of an old Windows, or in one the app does not know. Open it in Windows.")
-        case .onlyKey: L("There is no password on this disk, only a recovery key of 48 digits. It is not the password one signs in to Windows with. Its owner finds the key in the Microsoft account: account.microsoft.com/devices/recoverykey")
+        case .onlyKey: L("There is no password on this disk, only a recovery key of 48 digits. It is not the password one signs in to Windows with. The key is usually in the Microsoft account of its owner: account.microsoft.com/devices/recoverykey. For a computer from work, ask its administrator. It may also have been saved to a file or printed.")
         case .notShown: L("The password fits, but macOS has not taken the disk. Try once more. If that does not help, restart the Mac.")
         case .unreadable: L("The disk cannot be read. Connect it again, to another port if there is one.")
         case .changed: L("The disk has been disconnected or replaced. Nothing has been changed: check the disk and start again.")
+        case .ordinary: L("There is no BitLocker on it, it is a FAT32 disk like any other. Press “Open”.")
         case .damaged: L("What BitLocker keeps on the disk is damaged. Connect it to a computer with Windows: it may be able to repair that.")
         }
     }
@@ -89,7 +90,7 @@ extension Browser {
             [
                 heading(L("Open a disk locked with BitLocker"), L("If Windows has locked this disk with a password, type it here. The 48 digits of the recovery key fit too. If BitLocker is paused on it, or has no password yet, leave the field empty. The app keeps nothing of this.")),
                 box([column([label(title, 13, .semibold), row([hidden, seen, eye, spacer()]), hint], spacing: 8)]),
-            ] + (lock == nil ? [passwordBox(L("Only an administrator may look at a disk that macOS does not know."))] : []),
+            ] + (lock == nil ? [passwordBox(L("Only an administrator may look at a disk past macOS."))] : []),
             right: [button(L("Cancel")) { [unowned self] in showDisk(shown ?? d) }, open])
         view.window?.makeFirstResponder(hidden)
     }
@@ -105,6 +106,7 @@ extension Browser {
             switch error {
             // The disk stays open, and macOS does not ask for its password again.
             case let problem as BitLocker.Problem where [.secret, .onlyKey, .notShown].contains(problem): showSecret(here, p, typed: secret, problem: problem)
+            case BitLocker.Problem.plain where p.format == .fat32: showDisk(here, .lock(.ordinary))
             case let problem as BitLocker.Problem: showDisk(here, .lock(problem))
             case Trouble.busy(let pids): showDisk(here, .held(work.holders(here, pids), changing: true))
             case Trouble.password: showDisk(here, .lock(nil))
@@ -150,6 +152,6 @@ extension Browser {
     func forgetGone(_ now: [Disk]) {
         let there = Set(now.flatMap(\.partitions).map(\.id))
         let gone = Opened.everything.filter { !there.contains($0.id) }
-        if !gone.isEmpty { DispatchQueue.global(qos: .userInitiated).async { gone.forEach { $0.drop() } } }
+        if !gone.isEmpty { DispatchQueue.global(qos: .userInitiated).async { gone.forEach { $0.drop(comesBack: false) } } }
     }
 }

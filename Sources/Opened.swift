@@ -32,7 +32,8 @@ final class Opened {
         try turn.withLock {
             // Taken out meanwhile: macOS would look for it for five seconds.
             var first = [UInt8](repeating: 0, count: lock.sector)
-            try first.withUnsafeMutableBytes { try lock.read(0, $0) }
+            do { try first.withUnsafeMutableBytes { try lock.read(0, $0) } } catch { throw BitLocker.Problem.unreadable }
+            guard lock.isSame else { throw BitLocker.Problem.changed }
             let outlet = try Outlet(lock.size, helped: lock.sector != 512) { [lock] in try lock.read($0, $1) }
             var new: Disk?
             do {

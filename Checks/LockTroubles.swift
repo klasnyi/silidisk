@@ -64,6 +64,7 @@ func checkLockTroubles(_ folder: String, _ vhd: String, _ password: String) thro
         let half = was[..<160] + [0x3B, 0x4D, 0xA8, 0x92, 0x80, 0xDD, 0x0E, 0x4D, 0x9E, 0x4E, 0xB1, 0xE3, 0x28, 0x4E, 0xAE, 0xD8] + was[176...]
         pwrite(o.lock.fd, Array(half), 512, 0)
         check("the lock is not what it was before sleep: nothing is written", (try? s.work { v in _ = try Carrier.makeFolder("зря", in: DiskPlace.root, v) }) == nil)
+        check("the lock is not what it was: Finder does not get the disk", { do { try o.show(); return false } catch { return error as? BitLocker.Problem == .changed } }() && addresses() == others)
         pwrite(o.lock.fd, was, 512, 0)
         try s.close()
     }
@@ -131,7 +132,11 @@ func checkLockTroubles(_ folder: String, _ vhd: String, _ password: String) thro
     s.write("не тот")
     s.press(L("Open"))
     check("the window: a wrong password", until { s.texts.contains(L("This password or key does not fit.")) })
+    Opened.isLost = true
     s.write(password)
+    s.press(L("Open"))
+    check("the window: the password fits, and macOS has not taken the disk", until { s.texts.contains(BitLocker.Problem.notShown.words) } && s.browser.lock != nil && addresses() == others, "\(s.texts)")
+    Opened.isLost = false
     s.press(L("Open"))
     check("the window: the disk is open, and has its name", until { s.texts.contains("LOCKED") && s.find(L("Lock")) != nil }, "\(s.texts)")
     // The person quits while another app reads a file there.
@@ -157,6 +162,12 @@ func checkLockTroubles(_ folder: String, _ vhd: String, _ password: String) thro
     _ = until { s.find(L("Lock")) != nil }
     w.pull()
     check("the window: taken out, and nothing is left", until { s.browser.page == .empty && Opened.everything.isEmpty && addresses() == others }, "\(s.browser.page) \(Opened.everything.count) \(addresses())")
+    // Another work has taken the new list already, and the disk is not in it.
+    let late = image()
+    _ = try unlocked(late)
+    s.browser.disks = []
+    s.browser.update([])
+    check("the window: gone from the list before, and it is locked all the same", until { Opened.everything.isEmpty && addresses() == others }, "\(Opened.everything.count) \(addresses())")
 }
 
 private func checkOddOnes(_ folder: String, _ vhd: String, _ password: String, _ image: () -> Image, _ unlocked: (Image) throws -> Opened) throws {

@@ -47,6 +47,15 @@ func checkLockPages() {
     var away = sampleDisks[0]
     (away.partitions[0].format, away.partitions[0].mounts, away.partitions[0].used) = (.fat32, [], nil)
     check("a FAT32 that is not connected may have a lock under it", Stage("", [away], sampleWork([away])).find(ask) != nil)
+    let plain = Stage("", [away], sampleWork([away]))
+    plain.press(ask)
+    answer(plain, "other")
+    check("it has none: the person is not sent away to another device", plain.texts.contains(BitLocker.Problem.ordinary.words) && !plain.texts.contains(BitLocker.Problem.plain.words) && plain.find(L("Open")) != nil, "\(plain.texts)")
+    var broken = sampleWork()
+    broken.files = { _, _, done in done(.failure(Trouble.failed(nil)), sampleDisks) }
+    let files = Stage("", sampleDisks, broken)
+    files.browser.openFiles(sampleDisks[0], sampleDisks[0].partitions[0])
+    check("the files cannot be opened: a password is not blamed", files.browser.page == .disk && files.texts.contains(L("The files have not been opened")) && !files.texts.contains(L("macOS cannot open this partition")), "\(files.texts)")
     (away.partitions[0].mounts, away.partitions[0].used) = (["/Volumes/x"], 5)
     check("and one that is connected has shown that it has none", Stage("", [away], sampleWork([away])).find(ask) == nil)
     for (kind, all) in [("right", sampleDisks), ("exfat", sampleDisks), ("right", [divided]), ("exfat", [divided])] {

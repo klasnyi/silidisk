@@ -79,7 +79,7 @@ private func checkLock(_ folder: String, _ from: String, _ k: Key, _ results: St
     try o.close()
     o = nil
     if looks {
-        for way in ["eject", "eject", "Finder", "rename", "quit"] {
+        for way in ["eject", "eject", "Finder", "rename", "quit", "quit at the password"] {
             try autoreleasepool {
                 if way == "rename" {
                     // Nobody has seen it connected, so it looks like any other FAT32.
@@ -99,6 +99,16 @@ private func checkLock(_ folder: String, _ from: String, _ k: Key, _ results: St
                 var came = false
                 let after = lock.after
                 lock.after = { came = true; after?() }
+                if way.hasPrefix("quit") {
+                    let s = Stage("", [shownDisk(i)], sampleWork())
+                    if way == "quit" { try Opened(p, lock).show() } else { s.browser.lock = lock }
+                    lock = nil
+                    var replied: Bool?
+                    let answer = s.browser.leave { replied = $0 }
+                    while answer == .terminateLater, replied == nil { RunLoop.main.run(until: Date() + 0.02) }
+                    check("the app quits: what macOS saw before is there again (\(way))", replied == true && i.disk.partitions[0].mounts.count == 1 && i.disk.partitions[0].isDisguised, "\(answer) \(i.disk.partitions[0])")
+                    return
+                }
                 try Opened(p, lock).show()
                 lock = nil
                 if way == "Finder" {
@@ -107,13 +117,6 @@ private func checkLock(_ folder: String, _ from: String, _ k: Key, _ results: St
                     sleep(2)
                     let now = shownDisk(i).partitions[0]
                     check("ejected in Finder: what macOS saw before does not come back, and the disk is still known for what it is", Opened.everything.isEmpty && now.mounts.isEmpty && now.isDisguised && !now.isOpened && !now.canBeRenamed, "\(now)")
-                    return
-                }
-                if way == "quit" {
-                    let gone = DispatchSemaphore(value: 0)
-                    DispatchQueue.global().async { Opened.everything.forEach { $0.drop() }; gone.signal() }
-                    gone.wait()
-                    check("the app quits: what macOS saw before is there again", i.disk.partitions[0].mounts.count == 1 && i.disk.partitions[0].isDisguised)
                     return
                 }
                 // Ejected while it is open, what macOS saw before does not come back in the middle of that.
