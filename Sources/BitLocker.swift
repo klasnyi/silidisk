@@ -12,14 +12,20 @@ final class BitLocker {
         }
     }
     let fd: Int32, size: Int64, sector: Int
+    private var isReleased = false
     private(set) var key: UnsafeMutableRawPointer?
     /// What macOS gets back when the disk is let go.
     var after: (() -> Void)?
 
     /// Takes the descriptor of the partition over.
     init(_ fd: Int32, _ size: Int64, _ sector: Int) { (self.fd, self.size, self.sector) = (fd, size, sector) }
-    deinit {
+    deinit { release() }
+    /// The key is forgotten and the disk is let go. Nobody may be reading it any more.
+    func release() {
+        guard !isReleased else { return }
+        isReleased = true
         if let key { disks_forget_lock(key) }
+        key = nil
         close(fd)
         if let after { DispatchQueue.global(qos: .userInitiated).async(execute: after) }
     }

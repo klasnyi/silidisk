@@ -15,11 +15,14 @@ func checkLocked(_ folder: String) {
     for k in keys {
         autoreleasepool { do { try checkLock(folder, from, k, all["SILIDISK_RESULTS"]) } catch { check("\(k.name): the work goes on to the end", false, "\(error)") } }
     }
+    let one = keys.first { $0.fs.lowercased() == "ntfs" }!
+    do { try checkLockTroubles(folder, "\(from)/\(one.name).vhd", one.password) } catch { check("the work goes on to the end", false, "\(error)") }
     check("nothing stays open", Opened.everything.isEmpty)
 }
 
 private func sum(_ file: String) -> String { run("/usr/bin/shasum", "-a", "256", file).out.split(separator: " ").first.map(String.init) ?? "" }
 private func shownDisk(_ i: Image) -> Disk { Opened.fill([i.disk], readDisks())[0] }
+private func seen(_ i: Image) -> Partition { shownDisk(i).partitions[0] }
 private func images() -> [String] {
     run("/usr/bin/hdiutil", "info").out.split(separator: "\n").filter { $0.hasPrefix("image-path") && $0.contains("http://127.0.0.1:") }.map { String($0.split(separator: " ").last!) }
 }
@@ -45,12 +48,12 @@ private func checkLock(_ folder: String, _ from: String, _ k: Key, _ results: St
     check("the files are those Windows wrote", sum(root + "/Folder/three.bin").uppercased() == k.sha256)
     check("macOS cannot write to it", !FileManager.default.createFile(atPath: root + "/new.txt", contents: Data([1])) && errno == EROFS)
     let address = images().first { !others.contains($0) } ?? ""
-    check("another program does not get in, though it knows the address", run("/usr/bin/curl", "-s", "-r", "0-511", address).code != 0 && run("/usr/sbin/diskutil", "image", "attach", "--readOnly", address).code != 0, address)
+    check("another program does not get in, though it knows the address", !address.isEmpty && run("/usr/bin/curl", "-s", "-r", "0-511", address).code != 0 && run("/usr/sbin/diskutil", "image", "attach", "--readOnly", address).code != 0, address)
 
     var left: [String: String] = [:]
     if there.format == .ntfs {
         let s = try Shelf(d, there, o, ownTools, images: true)
-        check("while the files are changed here, Finder does not have it", images() == others && s.onlyRead == nil)
+        check("while the files are changed here, Finder does not have it", images() == others && s.onlyRead == nil && (seen(i) as Partition).mounts.isEmpty && seen(i).isOpened)
         let mine = folder + "/files-" + k.name
         try FileManager.default.createDirectory(atPath: mine + "/Ёлки и йод", withIntermediateDirectories: true)
         for n in 0..<40 { try (0..<(n * 1777)).map { UInt8(truncatingIfNeeded: $0 * 7 + n) }.withUnsafeBytes { Data($0) }.write(to: URL(fileURLWithPath: "\(mine)/Ёлки и йод/\(n) й.bin")) }

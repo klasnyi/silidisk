@@ -4,54 +4,99 @@ import Foundation
 /// The address is seen by everybody on this Mac. While the disk is being connected, programs of this user are let in, `diskutil` is
 /// one of them; after `settle` none of them is, and macOS still gets as many connections as it asks for.
 final class Outlet {
-    private let server: Int32, size: Int64, read: (Int64, UnsafeMutableRawBufferPointer) throws -> Void
-    private let port: UInt16, secret = UUID().uuidString
-    private let lock = NSLock()
-    private var settled = false, open: Set<Int32> = []
+    private let size: Int64, read: (Int64, UnsafeMutableRawBufferPointer) throws -> Void
+    private let port: UInt16, secret = "silidisk-" + UUID().uuidString
+    private let door: DispatchSourceRead, lock = NSLock(), serving = DispatchGroup()
+    private var settled = false, closed = false
+    private var open: [Int32: Bool] = [:]  // connections; true: of a program of this user
     var address: String { "http://127.0.0.1:\(port)/\(secret).img" }
+    private static let most = 256
 
     init(_ size: Int64, _ read: @escaping (Int64, UnsafeMutableRawBufferPointer) throws -> Void) throws {
         (self.size, self.read) = (size, read)
         let server = socket(AF_INET, SOCK_STREAM, 0)
-        self.server = server
+        guard server >= 0 else { throw POSIXError(.init(rawValue: errno) ?? .EIO) }
         var a = sockaddr_in(), n = socklen_t(MemoryLayout<sockaddr_in>.size)
         a.sin_family = sa_family_t(AF_INET)
         a.sin_addr.s_addr = UInt32(0x7F00_0001).bigEndian
         let done = withUnsafeMutablePointer(to: &a) {
-            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { bind(server, $0, n) == 0 && listen(server, 64) == 0 && getsockname(server, $0, &n) == 0 }
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { Darwin.bind(server, $0, n) == 0 && listen(server, 64) == 0 && getsockname(server, $0, &n) == 0 }
         }
         port = UInt16(bigEndian: a.sin_port)
-        guard done else { Darwin.close(server); throw POSIXError(.init(rawValue: errno) ?? .EIO) }
-        Thread.detachNewThread { [weak self] in
-            while true {
-                var a = sockaddr_in(), n = socklen_t(MemoryLayout<sockaddr_in>.size)
-                let c = withUnsafeMutablePointer(to: &a) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { accept(server, $0, &n) } }
-                guard c >= 0 else { if errno == EINTR || errno == ECONNABORTED { continue }; return }
-                guard let self else { Darwin.close(c); return }
-                self.meet(c, UInt16(bigEndian: a.sin_port))
-            }
+        guard done, fcntl(server, F_SETFL, O_NONBLOCK) == 0 else {
+            Darwin.close(server)
+            throw POSIXError(.EIO)
+        }
+        door = DispatchSource.makeReadSource(fileDescriptor: server, queue: DispatchQueue(label: "outlet", qos: .userInitiated))
+        door.setCancelHandler { Darwin.close(server) }
+        door.setEventHandler { [weak self] in
+            var a = sockaddr_in(), n = socklen_t(MemoryLayout<sockaddr_in>.size)
+            let c = withUnsafeMutablePointer(to: &a) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { accept(server, $0, &n) } }
+            // No descriptors left: the others are served, and this one is asked again a little later.
+            guard c >= 0 else { if errno == EMFILE || errno == ENFILE { usleep(100_000) }; return }
+            guard let self else { Darwin.close(c); return }
+            self.meet(c, UInt16(bigEndian: a.sin_port))
+        }
+        door.activate()
+    }
+    deinit { door.cancel() }
+
+    /// The disk is connected: programs of this user that have come in so far are turned out.
+    func settle() {
+        lock.withLock {
+            settled = true
+            for (c, ours) in open where ours { shutdown(c, SHUT_RDWR) }
         }
     }
 
-    func settle() { lock.withLock { settled = true } }
+    /// Every connection ends: whoever reads gets an error, and macOS does not hang. `false`: the disk itself does not answer, and somebody
+    /// still waits for it.
+    @discardableResult
+    func close() -> Bool {
+        lock.withLock {
+            closed = true
+            open.keys.forEach { shutdown($0, SHUT_RDWR) }
+        }
+        door.cancel()
+        return serving.wait(timeout: .now() + 20) == .success
+    }
 
-    /// Every connection ends; whoever reads gets an error, and macOS does not hang.
-    func close() {
-        shutdown(server, SHUT_RDWR); Darwin.close(server)
-        lock.withLock { open.forEach { shutdown($0, SHUT_RDWR) } }
+    /// Somebody is there on this Mac: the app that shows the disk is alive.
+    static func answers(_ port: UInt16) -> Bool {
+        let c = socket(AF_INET, SOCK_STREAM, 0)
+        defer { Darwin.close(c) }
+        var a = sockaddr_in()
+        (a.sin_family, a.sin_port, a.sin_addr.s_addr) = (sa_family_t(AF_INET), port.bigEndian, UInt32(0x7F00_0001).bigEndian)
+        return withUnsafePointer(to: &a) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { connect(c, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) } } == 0
     }
 
     private func meet(_ c: Int32, _ peer: UInt16) {
-        let late = lock.withLock { settled }
-        guard !late || !Outlet.isOurs(peer, port) else { Darwin.close(c); return }
+        let ours = Outlet.isOurs(peer, port)
+        let welcome = lock.withLock {
+            guard !closed, !(ours && settled), open.count < Self.most else { return false }
+            open[c] = ours
+            return true
+        }
+        guard welcome else { Darwin.close(c); return }
         var yes: Int32 = 1
-        setsockopt(c, SOL_SOCKET, SO_NOSIGPIPE, &yes, 4); setsockopt(c, IPPROTO_TCP, TCP_NODELAY, &yes, 4)
-        lock.withLock { _ = open.insert(c) }
+        _ = fcntl(c, F_SETFL, 0)  // not as the door
+        setsockopt(c, SOL_SOCKET, SO_NOSIGPIPE, &yes, 4)
+        setsockopt(c, IPPROTO_TCP, TCP_NODELAY, &yes, 4)
+        Outlet.patience(c, 20)
+        serving.enter()
         Thread.detachNewThread { [self] in
             serve(c)
-            lock.withLock { _ = open.remove(c) }
-            Darwin.close(c)
+            lock.withLock {
+                open[c] = nil
+                Darwin.close(c)
+            }
+            serving.leave()
         }
+    }
+    /// How long one waits for a request; 0: for ever.
+    private static func patience(_ c: Int32, _ seconds: Int) {
+        var t = timeval(tv_sec: seconds, tv_usec: 0)
+        setsockopt(c, SOL_SOCKET, SO_RCVTIMEO, &t, socklen_t(MemoryLayout<timeval>.size))
     }
 
     /// A program of this user has the other end of the connection. Of others the system does not tell.
@@ -101,6 +146,7 @@ final class Outlet {
                 _ = "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".utf8CString.withUnsafeBytes { send(.init(rebasing: $0.dropLast())) }
                 return
             }
+            Outlet.patience(c, 0)  // who knows the address is macOS, and it may be silent for hours
             var (at, last, whole) = (Int64(0), size - 1, true)
             if let r = lines.dropFirst().first(where: { $0.lowercased().hasPrefix("range:") }) {
                 let ends = r.components(separatedBy: "bytes=").last!.split(separator: "-", omittingEmptySubsequences: false).map { Int64($0.trimmingCharacters(in: .whitespaces)) }

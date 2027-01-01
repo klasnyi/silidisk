@@ -37,10 +37,11 @@ final class Image {
         attach(options)
     }
     /// A disk made elsewhere, for example by Windows; the original stays as it is.
-    init(_ folder: String, copyOf other: String) {
+    init(_ folder: String, copyOf other: String, _ options: [String] = [], _ change: (FileHandle) throws -> Void = { _ in }) {
         file = "\(folder)/\(UUID().uuidString).vhd"
         try! FileManager.default.copyItem(atPath: other, toPath: file)
-        attach(["-imagekey", "diskimage-class=CRawDiskImage"])
+        try! change(FileHandle(forUpdatingAtPath: file)!)
+        attach(["-imagekey", "diskimage-class=CRawDiskImage"] + options)
     }
     func attach(_ options: [String]) {
         // Right after it was pulled out macOS may still be busy with it.

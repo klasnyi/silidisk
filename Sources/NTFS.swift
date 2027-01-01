@@ -13,7 +13,7 @@ final class NTFS {
     /// The number from errno.h: ENOSPC, EEXIST and so on.
     struct Refused: Error, Equatable { var code: Int32, why: String }
     /// Why the disk must not be written to; the numbers are those of disks.h.
-    enum OnlyRead: Int32 { case notClosed = 1, asleep, damaged, smallBlocks }
+    enum OnlyRead: Int32 { case notClosed = 1, asleep, damaged, smallBlocks, lockDamaged }
     /// What does not let the volume be smaller.
     enum Wall: Int32 { case files = 1, system, snapshots }
     static let root: UInt64 = 0

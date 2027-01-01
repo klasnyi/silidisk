@@ -2,83 +2,134 @@ import Foundation
 
 /// A locked partition the person has opened. macOS gets it as a disk it can only read: whatever it wrote could fall on the places
 /// where BitLocker keeps its keys. Files on NTFS are changed on the page of files, and for that time macOS gives it back.
+/// Ejected in Finder, it is locked again: the person is going to take the disk out.
 final class Opened {
-    let lock: BitLocker
-    let id: UInt64
-    private var outlet: Outlet?, image = ""
+    let lock: BitLocker, id: UInt64
+    private let turn = NSRecursiveLock()  // one thing at a time: a disk may be taken out while it is being locked
+    private var outlet: Outlet?, waits = false  // somebody still waits for the disk: the key has to stay until then
+    /// The record in IOKit of the disk macOS has got. Never its number: that goes to the next disk as soon as it is free.
+    private var image: UInt64?
 
     private static let guarded = NSLock()
     private static var all: [UInt64: Opened] = [:]
     static func of(_ p: Partition) -> Opened? { guarded.withLock { all[p.id] } }
     static var everything: [Opened] { guarded.withLock { Array(all.values) } }
+    private func remember(_ image: UInt64?) { Self.guarded.withLock { self.image = image } }
+    private func forget() { Self.guarded.withLock { if Self.all[id] === self { Self.all[id] = nil } } }
 
     init(_ p: Partition, _ lock: BitLocker) { (id, self.lock) = (p.id, lock) }
 
+    private var current: Disk? {
+        let image = Self.guarded.withLock { self.image }
+        return image.flatMap { image in readDisks().first { $0.id == image && $0.image } }
+    }
+
     /// In Finder, only for reading.
     func show() throws {
-        let outlet = try Outlet(lock.size) { [lock] in try lock.read($0, $1) }
-        do {
-            let said = try output("/usr/sbin/diskutil", ["image", "attach", "--readOnly", outlet.address])
-            guard let name = said.firstMatch(of: #/disk[0-9]+/#) else { throw Trouble.failed(nil) }
-            (self.outlet, image) = (outlet, String(name.output))
-        } catch {
-            outlet.close()
-            throw error
+        try turn.withLock {
+            let outlet = try Outlet(lock.size) { [lock] in try lock.read($0, $1) }
+            var new: Disk?
+            do {
+                // Without this a disk macOS cannot read would be a failure, and the person would be told that the password is wrong.
+                let said = try output("/usr/sbin/diskutil", ["image", "attach", "--readOnly", "--mountPolicy", "autoMount", outlet.address])
+                guard let name = said.firstMatch(of: #/disk[0-9]+/#) else { throw Trouble.failed(nil) }
+                for _ in 0..<40 where new == nil {
+                    new = readDisks().first { $0.bsd == name.output && $0.image }
+                    if new == nil { usleep(50_000) }
+                }
+                guard new != nil else { throw Trouble.failed(nil) }
+            } catch {
+                outlet.close()
+                throw error
+            }
+            outlet.settle()
+            self.outlet = outlet
+            remember(new!.id)
+            Self.guarded.withLock { Self.all[id] = self }
+            for _ in 0..<40 {
+                guard let p = current?.partitions.first, p.format != nil, p.mounts.isEmpty else { break }
+                usleep(50_000)
+            }
         }
-        outlet.settle()
-        Self.guarded.withLock { Self.all[id] = self }
-        for _ in 0..<100 where inside?.mounts.isEmpty != false { usleep(50_000) }
     }
 
     /// Finder gives it back. Somebody may be reading a file there: `Trouble.busy`.
     func hide() throws {
-        guard !image.isEmpty else { return }
-        do { try runDiskutil(["eject", image]) { _ in } } catch {
-            guard let d = readDisks().first(where: { $0.bsd == image }) else { return gone() }
-            let named = withHolders(error, d)
-            try? runDiskutil(["mountDisk", image]) { _ in }
-            throw named
+        try turn.withLock {
+            if let d = current {
+                do { try runDiskutil(["eject", d.bsd]) { _ in } } catch {
+                    if let still = current {
+                        let named = withHolders(error, still)
+                        try? runDiskutil(["mountDisk", still.bsd]) { _ in }
+                        throw named
+                    }
+                }
+            }
+            gone()
         }
-        gone()
     }
 
-    /// Locked again: the key is forgotten.
-    func close() throws {
-        try hide()
-        _ = Self.guarded.withLock { Self.all.removeValue(forKey: id) }
+    /// Locked again: the key is forgotten, and the disk is let go. `comesBack`: macOS gets again what it saw before, if it saw anything.
+    func close(comesBack: Bool = true) throws {
+        try turn.withLock {
+            try hide()
+            end(comesBack)
+        }
     }
 
-    /// The disk is not there any more, or the app quits. Nothing can be lost: nothing was written.
+    /// The disk is not there any more, or the app quits. Nothing can be lost: nothing was written from there.
     func drop() {
-        outlet?.close()
-        if !image.isEmpty {
-            try? runDiskutil(["unmountDisk", "force", image]) { _ in }
-            try? runDiskutil(["eject", image]) { _ in }
+        turn.withLock {
+            forget()
+            let d = current
+            outlet?.close()
+            if let d {
+                try? runDiskutil(["unmountDisk", "force", d.bsd]) { _ in }
+                if let d = current { try? runDiskutil(["eject", d.bsd]) { _ in } }
+            }
+            gone()
+            end(true)
         }
-        gone()
-        _ = Self.guarded.withLock { Self.all.removeValue(forKey: id) }
     }
 
     private func gone() {
-        outlet?.close()
-        (outlet, image) = (nil, "")
+        if outlet?.close() == false { waits = true }
+        outlet = nil
+        remember(nil)
     }
-
-    private var inside: Partition? { readDisks().first { $0.bsd == image }?.partitions.first }
+    private func end(_ comesBack: Bool) {
+        forget()
+        if !comesBack { lock.after = nil }
+        if !waits { lock.release() }
+    }
 
     /// The name, the format and the space come from what is behind the lock.
     static func fill(_ disks: [Disk], _ every: [Disk]) -> [Disk] {
-        let all = guarded.withLock { Self.all }
+        let all = guarded.withLock { Self.all.mapValues { ($0, $0.image) } }
         guard !all.isEmpty else { return disks }
         return disks.map { d in
             var d = d
             for (i, p) in d.partitions.enumerated() {
-                guard let o = all[p.id] else { continue }
-                var new = every.first { $0.bsd == o.image }?.partitions.first ?? p
-                (new.start, new.size, new.id, new.bsd, new.isOpened) = (p.start, p.size, p.id, p.bsd, true)
+                guard let (o, image) = all[p.id] else { continue }
+                var new = p
+                if let image {
+                    guard let seen = every.first(where: { $0.id == image })?.partitions.first else {
+                        DispatchQueue.global(qos: .userInitiated).async { o.ejected(image) }
+                        continue
+                    }
+                    new = seen
+                }
+                (new.start, new.size, new.id, new.bsd, new.isOpened, new.isDisguised) = (p.start, p.size, p.id, p.bsd, true, false)
                 d.partitions[i] = new
             }
             return d
+        }
+    }
+    private func ejected(_ image: UInt64) {
+        turn.withLock {
+            // It may have been given back by the app itself meanwhile.
+            guard Self.guarded.withLock({ self.image == image }), current == nil else { return }
+            drop()
         }
     }
 }

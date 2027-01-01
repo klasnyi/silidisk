@@ -25,6 +25,7 @@ extension NTFS.OnlyRead {
         case .notClosed: L("It was taken out of a computer without ejecting, and the last files may not be seen here. Connect it to a computer with Windows, let it check the disk and eject it there.")
         case .asleep: L("Windows sleeps on it and will come back to what it remembers. Start that computer, choose Restart, not Shut Down, and take the disk out as soon as the screen goes dark.")
         case .damaged: L("The disk is damaged. Copy what you can from it, then check it on a computer with Windows: This PC → Properties of the disk → Tools → Check.")
+        case .lockDamaged: L("BitLocker keeps three copies of what it needs on the disk, and they are not the same any more. The files can be read. Copy them to another place, then turn BitLocker off and on again in Windows.")
         case .smallBlocks: L("It was formatted in an unusual way, and writing to it is not safe.")
         }
     }
@@ -148,11 +149,9 @@ extension Browser {
     func leave(_ reply: @escaping (Bool) -> Void) -> NSApplication.TerminateReply {
         guard let page = filesPage else {
             if busy { return .terminateCancel }
-            // Whoever reads a file there gets an error, and nothing is lost.
-            Opened.everything.forEach { $0.drop() }
-            return .terminateNow
+            return lockAll(reply) ? .terminateNow : .terminateLater
         }
-        func close() { page.stop { [unowned self] in closeFiles(then: { Opened.everything.forEach { $0.drop() }; reply(true) }, stays: { [unowned self] in
+        func close() { page.stop { [unowned self] in closeFiles(then: { [unowned self] in if lockAll(reply) { reply(true) } }, stays: { [unowned self] in
             view.window?.makeKeyAndOrderFront(nil)  // it may have been closed, and there it is said
             reply(false)
         }) } }
@@ -162,6 +161,17 @@ extension Browser {
         }
         confirm(L("Files are being copied or deleted. Stop and quit?"), L("What is done already stays."), L("Stop and Quit")) { yes in yes ? close() : reply(false) }
         return .terminateLater
+    }
+    /// Finder has an unlocked disk only as long as the app is there. `false`: files are in use, the person is asked, and `reply` hears the answer.
+    private func lockAll(_ reply: @escaping (Bool) -> Void) -> Bool {
+        let busy = Opened.everything.filter { (try? $0.close()) == nil }
+        guard !busy.isEmpty else { return true }
+        view.window?.makeKeyAndOrderFront(nil)
+        confirm(L("Files on the unlocked disk are in use. Lock it and quit?"), L("What is being copied from it in Finder will stop. Nothing on the disk will change."), L("Lock and Quit")) { yes in
+            if yes { busy.forEach { $0.drop() } }
+            reply(yes)
+        }
+        return false
     }
     private func confirm(_ title: String, _ note: String, _ yes: String, _ answer: @escaping (Bool) -> Void) {
         if let asked { return asked(answer) }

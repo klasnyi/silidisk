@@ -427,10 +427,14 @@
 "Windows and macOS see only %@ of this partition: a change of its size was not finished, or another program left it so. The files are there. “Change Size…” gives the rest back." = "Windows и macOS видят в этом разделе только %@: смена размера не закончена или так его оставила другая программа. Файлы на месте. Остальное вернёт «Изменить размер…».";
 "Connect the disk to the computer where it was used." = "Подключите диск к компьютеру, где им пользовались.";
 "Finder gives the partition back for that time." = "На это время раздел уйдёт из Finder.";
-"Finder only reads it; here files can be added, renamed and deleted." = "Finder его только читает, а здесь файлы можно добавлять, переименовывать и удалять.";
+"Finder only reads it, as long as this app is open; here files can be added, renamed and deleted." = "Finder его только читает, пока открыта эта программа, а здесь файлы можно добавлять, переименовывать и удалять.";
 "Format: %@, unlocked with the password of BitLocker." = "Формат: %@, открыт паролем BitLocker.";
 "If Windows has locked this disk with a password, type it here. The 48 digits of the recovery key fit too. The app does not keep them." = "Если Windows закрыла этот диск паролем, введите его здесь. Подойдут и 48 цифр ключа восстановления. Программа их не хранит.";
-"It can only be read on a Mac so far." = "На Mac его пока можно только читать.";
+"It can only be read on a Mac so far, as long as this app is open." = "На Mac его пока можно только читать, и только пока открыта эта программа.";
+"Files on the unlocked disk are in use. Lock it and quit?" = "Файлы на открытом диске сейчас используются. Закрыть его и выйти?";
+"What is being copied from it in Finder will stop. Nothing on the disk will change." = "Копирование с него в Finder остановится. На самом диске ничего не изменится.";
+"Lock and Quit" = "Закрыть и выйти";
+"BitLocker keeps three copies of what it needs on the disk, and they are not the same any more. The files can be read. Copy them to another place, then turn BitLocker off and on again in Windows." = "BitLocker хранит на диске три копии своих записей, и они разошлись. Файлы прочитать можно. Скопируйте их в другое место, потом выключите и снова включите BitLocker в Windows.";
 "It is unlocked, but macOS cannot read its format" = "Раздел открыт, но macOS не может прочитать его формат";
 "It was locked in a way of an old Windows, or in one the app does not know. Open it in Windows." = "Он закрыт способом старой Windows или таким, которого программа не знает. Откройте его в Windows.";
 "Hide" = "Скрыть";

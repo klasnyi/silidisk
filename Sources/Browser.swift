@@ -22,13 +22,16 @@ struct Work {
     /// An NTFS partition for the page of its files.
     var files: (Disk, Partition, @escaping (Result<OpenFiles, Error>, [Disk]) -> Void) -> Void
     /// A partition locked with BitLocker: the system asks for its password once, then the lock is tried with what the person has typed.
-    var unlock: (Disk, Partition, BitLocker?, String, @escaping (BitLocker?, Error?, [Disk]) -> Void) -> Void = { d, p, lock, secret, done in
-        var lock = lock
-        long({
-            if lock == nil { lock = try openLocked(d, p, Tools(), images: false) }
-            try lock!.unlock(secret)
-            try Opened(p, lock!).show()
-        }) { done(lock, $0, $1) }
+    var unlock: (Disk, Partition, BitLocker?, String, @escaping (BitLocker?, Error?, [Disk]) -> Void) -> Void = unlocking(Tools(), images: false)
+    static func unlocking(_ t: Tools, images: Bool, _ disks: @escaping () -> [Disk] = realDisks) -> (Disk, Partition, BitLocker?, String, @escaping (BitLocker?, Error?, [Disk]) -> Void) -> Void {
+        { d, p, lock, secret, done in
+            var lock = lock
+            long({
+                if lock == nil { lock = try openLocked(d, p, t, images: images) }
+                try lock!.unlock(secret)
+                try Opened(p, lock!).show()
+            }, disks: disks) { done(lock, $0, $1) }
+        }
     }
     var relock: (Partition, @escaping (Trouble?, [Disk]) -> Void) -> Void = { p, done in aside({ try Opened.of(p)?.close() }, done) }
 
@@ -42,7 +45,7 @@ struct Work {
         },
         eject: { d, done in
             aside({
-                for p in d.partitions { try Opened.of(p)?.close() }
+                for p in d.partitions { try Opened.of(p)?.close(comesBack: false) }
                 try Silidisk.eject(d)
             }, done)
         },
@@ -77,15 +80,15 @@ struct Work {
     private static func aside(_ work: @escaping () throws -> Void, _ done: @escaping (Trouble?, [Disk]) -> Void) {
         long(work) { error, disks in done(error.map { $0 as? Trouble ?? .failed(nil) }, disks) }
     }
-    private static func long(_ work: @escaping () throws -> Void, _ done: @escaping (Error?, [Disk]) -> Void) {
+    private static func long(_ work: @escaping () throws -> Void, disks: @escaping () -> [Disk] = realDisks, _ done: @escaping (Error?, [Disk]) -> Void) {
         let awake = ProcessInfo.processInfo.beginActivity(
             options: [.userInitiated, .idleSystemSleepDisabled, .idleDisplaySleepDisabled], reason: "Working with a disk")
         DispatchQueue.global(qos: .userInitiated).async {
             defer { ProcessInfo.processInfo.endActivity(awake) }
             var why: Error?
             do { try work() } catch { why = error }
-            let disks = realDisks()
-            DispatchQueue.main.async { done(why, disks) }
+            let now = disks()
+            DispatchQueue.main.async { done(why, now) }
         }
     }
 }
@@ -375,12 +378,12 @@ final class Browser: NSSplitViewController {
             let changes = !d.locked && d.writable && format == .ntfs
             words = [
                 changes ? row([name, spacer(), button(L("Change Files…")) { [unowned self] in openFiles(d, p) }]) : name, offersSize(d, p) ? row([text(space, 13, .labelColor), spacer(), button(L("Change Size…")) { [unowned self] in showSize(d, p) }]) : text(space, 13, .labelColor)]
-                + (p.isShort && offersSize(d, p) ? [text(L("Windows and macOS see only \(bytes(p.length!)) of this partition: a change of its size was not finished, or another program left it so. The files are there. “Change Size…” gives the rest back."), 13, .labelColor)] : []) + [text(p.isOpened ? L("Format: \(format.name), unlocked with the password of BitLocker.") + " " + (changes ? L("Finder only reads it; here files can be added, renamed and deleted.") : L("It can only be read on a Mac so far.")) : format == .ntfs && !changes ? L("Format: NTFS. macOS only reads such disks.") : format.note),
+                + (p.isShort && offersSize(d, p) ? [text(L("Windows and macOS see only \(bytes(p.length!)) of this partition: a change of its size was not finished, or another program left it so. The files are there. “Change Size…” gives the rest back."), 13, .labelColor)] : []) + [text(p.isOpened ? L("Format: \(format.name), unlocked with the password of BitLocker.") + " " + (changes ? L("Finder only reads it, as long as this app is open; here files can be added, renamed and deleted.") : L("It can only be read on a Mac so far, as long as this app is open.")) : format == .ntfs && !changes ? L("Format: NTFS. macOS only reads such disks.") : format.note),
             ]
         }
         var buttons: [NSView] = []
         if p.format != nil, p.format != .raid, !p.isDisguised { buttons.append(button(L("Open")) { [unowned self] in open(p) }) }
-        if !d.locked, d.writable, p.format == nil && !p.isOpened || p.isDisguised { buttons.append(button(L("Open with a Password…")) { [unowned self] in showSecret(d, p) }) }
+        if !d.locked, p.format == nil && !p.isOpened || p.isDisguised { buttons.append(button(L("Open with a Password…")) { [unowned self] in showSecret(d, p) }) }
         if p.isOpened { buttons.append(button(L("Lock")) { [unowned self] in closeLocked(d, p) }) }
         if !d.locked, d.writable, !p.isOpened, p.canBeRenamed { buttons.append(button(L("Rename…")) { [unowned self] in showNewName(d, p) }) }
         if d.divisible, !p.isOpened {

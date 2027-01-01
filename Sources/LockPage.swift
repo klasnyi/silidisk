@@ -10,10 +10,11 @@ final class SecretField: NSSecureTextField, NSTextFieldDelegate {
 }
 
 /// The partition as it is now, open for reading and writing. Nothing is written until the person changes files, but macOS asks for its
-/// password every time it opens a disk, so it is opened for both at once.
+/// password every time it opens a disk, so it is opened for both at once. A card with its switch on is only read.
 func openLocked(_ d: Disk, _ p: Partition, _ t: Tools, images: Bool) throws -> BitLocker {
     func found() throws -> (Disk, Partition) {
-        let now = try verified(d, t, images)
+        guard let now = t.disks().first(where: { $0.id == d.id }) else { throw Trouble.gone }
+        guard now.serial == d.serial, now.size == d.size, !now.image || images else { throw Trouble.changed }
         guard let same = now.partitions.first(where: { $0.start == p.start && $0.size == p.size }), same.format == p.format else { throw Trouble.changed }
         return (now, same)
     }
@@ -28,7 +29,7 @@ func openLocked(_ d: Disk, _ p: Partition, _ t: Tools, images: Bool) throws -> B
         }
     }
     let fd: Int32
-    do { fd = try t.open("/dev/r" + part.bsd) } catch {
+    do { fd = try (now.writable ? t.open : t.openToRead)("/dev/r" + part.bsd) } catch {
         back()
         throw error
     }
@@ -115,8 +116,18 @@ extension Browser {
             disks = now
             guard let here = now.first(where: { $0.id == d.id }) else { return start() }
             guard let trouble else { return showDisk(here) }
-            guard case .busy(let pids) = trouble else { return showDisk(here, .stays) }
+            var pids: [pid_t] = []
+            if case .busy(let some) = trouble { pids = some }
             showDisk(here, .held(work.holders(here, pids), changing: true))
+        }
+    }
+
+    /// Unlocked disks that the app has left behind when it was killed: nobody reads them any more, and Finder shows an error.
+    static func sweep() {
+        let said = (try? output("/usr/bin/hdiutil", ["info"])) ?? ""
+        for m in said.matches(of: #/http://127\.0\.0\.1:([0-9]+)/silidisk-[-0-9A-F]+\.img(?:(?!image-path)[\s\S])*?\/dev\/(disk[0-9]+)/#) where !Outlet.answers(UInt16(m.output.1) ?? 0) {
+            try? runDiskutil(["unmountDisk", "force", String(m.output.2)]) { _ in }
+            try? runDiskutil(["eject", String(m.output.2)]) { _ in }
         }
     }
 

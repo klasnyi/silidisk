@@ -6,6 +6,7 @@ final class Delegate: NSObject, NSApplicationDelegate {
     init(_ browser: Browser) { self.browser = browser }
     func applicationDidFinishLaunching(_ n: Notification) {
         _ = watcher
+        DispatchQueue.global(qos: .utility).async { Browser.sweep() }
         let sleep = NSWorkspace.shared.notificationCenter
         sleep.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: nil) { [browser] _ in browser.fallAsleep() }
         sleep.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: nil) { [browser] _ in browser.wakeUp() }
