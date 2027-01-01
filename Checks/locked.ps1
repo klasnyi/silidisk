@@ -22,6 +22,8 @@ if ($what -eq 'make') {
             @('disguised-fat32', 'fat32', 'aes128', $true, 'FAT32'), @('disguised-exfat', 'exfat', 'aes128', $true, 'FAT32'))) {
         $name, $fs, $method, $used, $seen = $one
         $file = "$folder\$name.vhd"; $size = $seen ? 200 : 100
+        # The letter of the disk before is not free at once.
+        for ($n = 0; $n -lt 60 -and (Get-Volume -DriveLetter X -ErrorAction SilentlyContinue); $n++) { Start-Sleep 1 }
         Disk "create vdisk file=`"$file`" maximum=$size type=fixed", "select vdisk file=`"$file`"", 'attach vdisk', 'create partition primary', "format fs=$fs quick label=LOCKED", 'assign letter=X'
         Set-Content X:\one.txt 'one'
         New-Item -ItemType Directory X:\Folder | Out-Null
@@ -40,7 +42,8 @@ if ($what -eq 'make') {
         if ($name -like '*paused') { manage-bde -protectors -disable X: | Out-Null; if ($LASTEXITCODE) { throw "pause: $LASTEXITCODE" } }
         [ordered]@{ name = $name; fs = $fs; method = "$($v.EncryptionMethod)"; password = $password; disguised = [bool]$seen; paused = $name -like '*paused'
             recovery = ($v.KeyProtector | Where-Object KeyProtectorType -eq RecoveryPassword).RecoveryPassword; sha256 = (Get-FileHash X:\Folder\three.bin).Hash }
-        manage-bde -lock X: -ForceDismount | Out-Null
+        # One with a paused lock cannot be locked.
+        if ($name -notlike '*paused') { manage-bde -lock X: -ForceDismount | Out-Null } else { mountvol X: /p | Out-Null }
         Disk "select vdisk file=`"$file`"", 'detach vdisk'
         Write-Host "$name $($v.EncryptionMethod)"
     }
