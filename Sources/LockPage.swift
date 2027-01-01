@@ -69,12 +69,7 @@ extension Browser {
         hint.isHidden = !wrong
         func secret() -> String { seen.isHidden ? hidden.stringValue : seen.stringValue }
         let open = primary(button(L("Open")) { [unowned self] in unlock(shown ?? d, p, secret()) })
-        func check() {
-            open.isEnabled = !secret().isEmpty
-            hint.isHidden = true
-        }
-        (hidden.changed, seen.changed) = (check, check)
-        open.isEnabled = !typed.isEmpty
+        (hidden.changed, seen.changed) = ({ hint.isHidden = true }, { hint.isHidden = true })
         var eye: ActionButton!
         eye = button(L("Show"), symbol: "eye") {
             (seen.stringValue, hidden.stringValue) = (secret(), secret())
@@ -84,7 +79,7 @@ extension Browser {
         }
         show(
             [
-                heading(L("Open a disk locked with BitLocker"), L("If Windows has locked this disk with a password, type it here. The 48 digits of the recovery key fit too. The app does not keep them.")),
+                heading(L("Open a disk locked with BitLocker"), L("If Windows has locked this disk with a password, type it here. The 48 digits of the recovery key fit too. If BitLocker is paused on it, or has no password yet, leave the field empty. The app keeps nothing of this.")),
                 box([column([label(title, 13, .semibold), row([hidden, seen, eye, spacer()]), hint], spacing: 8)]),
             ] + (lock == nil ? [passwordBox(L("Only an administrator may look at a disk that macOS does not know."))] : []),
             right: [button(L("Cancel")) { [unowned self] in showDisk(shown ?? d) }, open])

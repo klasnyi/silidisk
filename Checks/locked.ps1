@@ -18,6 +18,7 @@ if ($what -eq 'make') {
     $told = foreach ($one in @(
             @('ntfs-xts128', 'ntfs', 'XtsAes128', $true, ''), @('ntfs-xts256', 'ntfs', 'XtsAes256', $false, ''), @('ntfs-cbc128', 'ntfs', 'Aes128', $true, ''),
             @('ntfs-cbc256', 'ntfs', 'Aes256', $true, ''), @('exfat-xts128', 'exfat', 'XtsAes128', $true, ''), @('fat32-cbc128', 'fat32', 'Aes128', $true, ''),
+            @('ntfs-paused', 'ntfs', 'XtsAes128', $true, ''),
             @('disguised-fat32', 'fat32', 'aes128', $true, 'FAT32'), @('disguised-exfat', 'exfat', 'aes128', $true, 'FAT32'))) {
         $name, $fs, $method, $used, $seen = $one
         $file = "$folder\$name.vhd"; $size = $seen ? 200 : 100
@@ -36,7 +37,8 @@ if ($what -eq 'make') {
         for ($n = 0; $n -lt 300 -and (Get-BitLockerVolume X:).VolumeStatus -ne 'FullyEncrypted'; $n++) { Start-Sleep 1 }
         $v = Get-BitLockerVolume X:
         if ($v.VolumeStatus -ne 'FullyEncrypted') { throw "${name}: $($v.VolumeStatus)" }
-        [ordered]@{ name = $name; fs = $fs; method = "$($v.EncryptionMethod)"; password = $password; disguised = [bool]$seen
+        if ($name -like '*paused') { manage-bde -protectors -disable X: | Out-Null; if ($LASTEXITCODE) { throw "pause: $LASTEXITCODE" } }
+        [ordered]@{ name = $name; fs = $fs; method = "$($v.EncryptionMethod)"; password = $password; disguised = [bool]$seen; paused = $name -like '*paused'
             recovery = ($v.KeyProtector | Where-Object KeyProtectorType -eq RecoveryPassword).RecoveryPassword; sha256 = (Get-FileHash X:\Folder\three.bin).Hash }
         manage-bde -lock X: -ForceDismount | Out-Null
         Disk "select vdisk file=`"$file`"", 'detach vdisk'
@@ -55,7 +57,9 @@ foreach ($d in $disks) {
     Start-Sleep 2
     $p = Get-Disk | Where-Object Location -eq $d.FullName | Get-Partition | Select-Object -First 1
     if (-not $p.DriveLetter) { $p | Set-Partition -NewDriveLetter X; $x = 'X:' } else { $x = "$($p.DriveLetter):" }
-    $state = (Unlock-BitLocker -MountPoint $x -Password $secret).LockStatus
+    # One with a paused lock is open already.
+    $state = (Get-BitLockerVolume $x).LockStatus
+    if ($state -ne 'Unlocked') { $state = (Unlock-BitLocker -MountPoint $x -Password $secret).LockStatus }
     chkdsk $x | Out-Host; $sound = $LASTEXITCODE -eq 0
     $got = @{}
     # Nobody is let into the folders of Windows itself.

@@ -127,7 +127,7 @@ final class DiskBar: NSView {
         setAccessibilityLabel(
             pieces.map {
                 switch $0 {
-                case .partition(_, let p): "\(p.name), \(bytes(p.size)), \(p.format?.name ?? L("format not recognised"))"
+                case .partition(_, let p): "\(p.name), \(bytes(p.size)), \(p.isDisguised ? L("locked with BitLocker") : p.format?.name ?? L("format not recognised"))"
                 case .gap(let g): L("Free space") + ", " + bytes(g.size)
                 }
             }.joined(separator: "; "))
@@ -188,7 +188,7 @@ final class DiskBar: NSView {
             let top: CGFloat = p.used == nil ? 19 : 10  // no strip below: the text goes to the middle
             line(p.name, top, bold)
             let size = bytes(p.size)
-            let full = "\(size), \(p.format?.name ?? L("format not recognised"))"
+            let full = "\(size), \(p.isDisguised ? L("locked with BitLocker") : p.format?.name ?? L("format not recognised"))"
             line(full.size(withAttributes: [.font: small]).width < r.width - 20 ? full : size, top + 18, small)
             guard let used = p.used else { continue }
             let track = NSRect(x: r.minX + 12, y: 54, width: r.width - 24, height: 8)

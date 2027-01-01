@@ -22,7 +22,7 @@ func checkLockPages() {
     first.pick(movies)
     check("only a disk macOS does not know is asked about", first.find(ask) == nil)
     let s = stage()
-    check("nothing is typed: nothing to open", s.find(open)?.isEnabled == false && s.texts.contains(L("macOS will ask for a password")))
+    check("nothing is typed: a paused lock opens so", s.find(open)?.isEnabled == true && s.texts.contains(L("macOS will ask for a password")))
     s.write("wrong")
     s.press(L("Show"))
     check("what is typed can be looked at, and hidden again", s.all(NameField.self).first?.stringValue == "wrong" && s.all(SecretField.self).isEmpty)

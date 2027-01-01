@@ -1,6 +1,6 @@
 import Foundation
 
-private struct Key: Decodable { var name: String, fs: String, method: String, password: String, recovery: String, sha256: String, disguised: Bool? }
+private struct Key: Decodable { var name: String, fs: String, method: String, password: String, recovery: String, sha256: String, disguised: Bool?, paused: Bool? }
 
 /// Disks Windows has locked with BitLocker, in the folder SILIDISK_LOCKED. Files written here are judged by Windows afterwards, if there is a folder
 /// for the results in SILIDISK_RESULTS.
@@ -38,7 +38,9 @@ private func checkLock(_ folder: String, _ from: String, _ k: Key, _ results: St
     check(looks ? "it looks like a full FAT32, and it is known for what it is" : "macOS does not know what it is", looks ? p.isDisguised && p.format == .fat32 && !p.canBeRenamed : p.format == nil && p.mounts.isEmpty && !p.isDisguised, "\(p)")
     var lock: BitLocker! = try openLocked(d, p, ownTools, images: true)
     func refusal(_ secret: String) -> BitLocker.Problem? { do { try lock.unlock(secret); return nil } catch { return error as? BitLocker.Problem } }
-    check("another password does not open it", refusal(k.password + "1") == .secret && refusal(String(k.recovery.dropLast(6)) + "000011") == .secret)
+    if k.paused == true {
+        check("the lock is paused: it opens without a password, as in Windows", refusal("") == nil && refusal("что угодно") == nil)
+    } else { check("another password does not open it", refusal("") == .secret && refusal(k.password + "1") == .secret && refusal(String(k.recovery.dropLast(6)) + "000011") == .secret) }
     check("the recovery key opens it, also without dashes", refusal(k.recovery) == nil && refusal(k.recovery.filter(\.isNumber)) == nil)
     check("«й» typed as two characters is the same", refusal(k.password.decomposedStringWithCanonicalMapping) == nil)
     try lock.unlock(k.password)

@@ -429,7 +429,7 @@
 "Finder gives the partition back for that time." = "На это время раздел уйдёт из Finder.";
 "Finder only reads it, as long as this app is open; here files can be added, renamed and deleted." = "Finder его только читает, пока открыта эта программа, а здесь файлы можно добавлять, переименовывать и удалять.";
 "Format: %@, unlocked with the password of BitLocker." = "Формат: %@, открыт паролем BitLocker.";
-"If Windows has locked this disk with a password, type it here. The 48 digits of the recovery key fit too. The app does not keep them." = "Если Windows закрыла этот диск паролем, введите его здесь. Подойдут и 48 цифр ключа восстановления. Программа их не хранит.";
+"If Windows has locked this disk with a password, type it here. The 48 digits of the recovery key fit too. If BitLocker is paused on it, or has no password yet, leave the field empty. The app keeps nothing of this." = "Если Windows закрыла этот диск паролем, введите его здесь. Подойдут и 48 цифр ключа восстановления. Если BitLocker на нём приостановлен или пароля ещё нет, оставьте поле пустым. Программа ничего из этого не хранит.";
 "It can only be read on a Mac so far, as long as this app is open." = "На Mac его пока можно только читать, и только пока открыта эта программа.";
 "Files on the unlocked disk are in use. Lock it and quit?" = "Файлы на открытом диске сейчас используются. Закрыть его и выйти?";
 "What is being copied from it in Finder will stop. Nothing on the disk will change." = "Копирование с него в Finder остановится. На самом диске ничего не изменится.";
