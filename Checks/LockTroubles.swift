@@ -335,7 +335,9 @@ private func checkNumbers(_ folder: String, _ image: () -> Image, _ unlocked: (I
     try autoreleasepool {
         // The disk does not answer, and while the app waits for it, its number goes to another one.
         let i = image(), o = try unlocked(i), number = behind()!.bsd
-        BitLocker.slow = { sleep(6) }
+        let gate = DispatchGroup()
+        gate.enter()
+        BitLocker.slow = { gate.wait() }
         let fd = open("/dev/r" + number, O_RDONLY)
         DispatchQueue.global().async { var b = [UInt8](repeating: 0, count: 1 << 20); _ = pread(fd, &b, b.count, 40 << 20); close(fd) }
         usleep(300_000)
@@ -347,6 +349,7 @@ private func checkNumbers(_ folder: String, _ image: () -> Image, _ unlocked: (I
         other.layout("MBR", "ExFAT", "OTHER", "R")
         let root = other.disk.partitions[0].mounts[0], early = done.wait(timeout: .now()) == .timedOut
         check("the app still waits, and another disk has the number", early && other.bsd == number, "\(early) \(other.bsd) \(number)")
+        gate.leave()
         done.wait()
         BitLocker.slow = {}
         check("a disk that did not answer is dropped, and the other one is left alone", other.connected != nil && other.disk.partitions[0].mounts == [root] && Opened.everything.isEmpty && addresses() == others)
@@ -400,7 +403,16 @@ private func checkNumbers(_ folder: String, _ image: () -> Image, _ unlocked: (I
     // Somebody still reads while the key is being forgotten.
     try autoreleasepool {
         let i = image(), o = try unlocked(i), key = o.lock
-        let readers = DispatchGroup()
+        let (readers, gate, inside) = (DispatchGroup(), DispatchGroup(), DispatchSemaphore(value: 0))
+        gate.enter()
+        BitLocker.slow = { inside.signal(); gate.wait() }
+        DispatchQueue.global().async(group: readers) { var b = [UInt8](repeating: 0, count: 512); try? b.withUnsafeMutableBytes { try key.read(0, $0) } }
+        inside.wait()
+        key.release()
+        check("the key stays as long as somebody reads", key.key != nil)
+        gate.leave()
+        readers.wait()
+        BitLocker.slow = {}
         for n in 0..<8 {
             DispatchQueue.global().async(group: readers) {
                 var b = [UInt8](repeating: 0, count: 1 << 16)

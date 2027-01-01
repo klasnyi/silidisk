@@ -386,7 +386,7 @@ KEEP = [  # the same with the files kept; the last word is the part of `images` 
     (C, '            guard try !verified(d, t, images).partitions.contains(where: { $0.start == p.start && $0.isDisguised }) else { throw Trouble.unsuitable }\n', '', 'a disguised disk does not get another name', 'locked'),
     (O, 'if Opened.everything.contains(where: \\.isInUse) {', 'if false {', 'it is asked, and «no» changes nothing', 'locked'),
     (B, 'close(comesBack: false)', 'close()', 'ejected at once, and nothing comes back', 'locked'),
-    (LO, 'guard pthread_rwlock_trywrlock(&readers) == 0 else { return false }\n        defer { pthread_rwlock_unlock(&readers) }\n', '', 'did not come to the end', 'locked'),
+    (LO, 'guard pthread_rwlock_trywrlock(&readers) == 0 else { return false }\n        defer { pthread_rwlock_unlock(&readers) }\n', '', 'the key stays as long as somebody reads', 'locked'),
     (LO, 'guard key != nil, case', 'guard case', 'the key is forgotten when nobody reads any more', 'locked'),
     (OU, 'for (c, pid) in open where pid != 0 && !helpers.contains(pid) { shutdown(c, SHUT_RDWR) }', '', 'who has come in before is turned out', 'locked'),
     (OU, '!settled || pid == 0 || helpers.contains(pid), ', '', 'another program does not get in, though it knows the address', 'locked'),
