@@ -173,6 +173,9 @@ func takeSnapshots(to folder: String) {
     secret.shot("75_unlocked-NTFS")
     secret.press(L("Lock"))
     secret.shot("76_in-use-not-locked")
+    var full = sampleDisks[0]
+    (full.partitions[0].label, full.partitions[0].format, full.partitions[0].used, full.partitions[0].isDisguised) = ("NO NAME", .fat32, full.partitions[0].size, true)
+    Stage(folder, [full, sampleDisks[1]]).shot("77_disguised-as-FAT32")
 
     let dark = Stage(folder, dark: true)
     dark.pick(archive)
