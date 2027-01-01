@@ -183,8 +183,30 @@ final class MacPlace: Place {
     private static let partName = ".silidisk-part-"
 }
 
+/// exFAT and FAT32 have no place for tags, icons and old fonts: macOS puts them beside a file as «._name», and there they go where the file goes.
+extension NTFS {
+    fileprivate func head(_ i: Item, _ count: Int = 8) -> [UInt8]? {
+        var b = [UInt8](repeating: 0, count: count)
+        return (try? b.withUnsafeMutableBytes { try read(i.id, at: 0, into: $0) }) == count ? b : nil
+    }
+    fileprivate func litter(_ all: [Item]) -> [Item] { all.filter { i in isLitter(i.name) { head(i) } } }
+    /// By the name of the file they belong to.
+    fileprivate func companions(_ litter: [Item]) -> [String: Item] {
+        keepsTags ? [:] : Dictionary(litter.filter { $0.name.hasPrefix("._") }.map { (alike(String($0.name.dropFirst(2))), $0) }) { a, _ in a }
+    }
+    func companions(in folder: UInt64) -> [String: Item] { keepsTags ? [:] : companions(litter((try? list(folder)) ?? [])) }
+    /// An empty file with a fork of its own: an old font. macOS itself puts 286 bytes there that say nothing.
+    fileprivate func hasFork(_ beside: Item) -> Bool {
+        guard let b = head(beside, 82) else { return false }
+        func number(_ at: Int, _ count: Int) -> Int { b[at..<at + count].reduce(0) { $0 << 8 | Int($1) } }
+        return (0..<min(4, number(24, 2))).contains { number(26 + $0 * 12, 4) == 2 && number(34 + $0 * 12, 4) > 286 }
+    }
+}
+
 final class DiskPlace: Place {
     let volume: NTFS
+    /// What lies beside the files of the folders seen so far.
+    private var beside: [UInt64: [String: NTFS.Item]] = [:]
     /// Files that are not whole yet. After the disk was pulled out in the middle they are found here, and nowhere else.
     private var store: (id: UInt64, name: String)?
     private var count = 0
@@ -198,17 +220,19 @@ final class DiskPlace: Place {
         let (all, trouble) = volume.look(folder.id)
         if all.isEmpty, let trouble, (trouble as? NTFS.Refused)?.code != EIO { throw trouble }
         let isRoot = folder.id == NTFS.root
+        let litter = volume.litter(all), hidden = Set(litter.map(\.id))
+        beside[folder.id] = volume.companions(litter)
         let things = all.filter { i in
-            !(isRoot && (isService(i.name) || i.name.hasPrefix(Self.storeName))) && !isLitter(i.name) { head(i) }
+            !(isRoot && (isService(i.name) || i.name.hasPrefix(Self.storeName))) && !hidden.contains(i.id)
         }.map { i in
             Thing(
                 name: i.name, path: folder.path.isEmpty ? i.name : folder.path + "/" + i.name, isFolder: i.isFolder, size: i.size, made: i.made,
                 changed: i.changed, id: i.id,
-                why: reason(i))
+                why: reason(i, in: folder.id))
         }
         return (things, trouble == nil)
     }
-    private func reason(_ i: NTFS.Item) -> Obstacle.Why? {
+    private func reason(_ i: NTFS.Item, in folder: UInt64) -> Obstacle.Why? {
         // Such a name leads out of the folder it would be put into. Windows makes no such names.
         if i.name.contains("/") || i.name == ".." { return .name }
         if i.kind & 4 != 0 { return .encrypted }
@@ -216,12 +240,13 @@ final class DiskPlace: Place {
         // Its record is damaged, and by such a size there would never be room for the others.
         if i.size > volume.size { return .unreadable }
         // An old font: all of it lies beside, and an empty file would come out. The second name is that of a server.
+        if !i.isFolder, i.size == 0, let b = beside[folder]?[alike(i.name)], volume.hasFork(b) { return .attributes }
         guard !i.isFolder, i.size == 0, i.streams > 0 else { return nil }
         return [XATTR_RESOURCEFORK_NAME, "AFP_Resource"].contains { volume.hasAttribute($0, of: i.id) } ? .attributes : nil
     }
-    private func head(_ i: NTFS.Item) -> [UInt8]? {
-        var b = [UInt8](repeating: 0, count: 8)
-        return (try? b.withUnsafeMutableBytes { try volume.read(i.id, at: 0, into: $0) }) == 8 ? b : nil
+    /// What lies there beside a file of this name belonged to another one.
+    private func isNew(_ name: String, in folder: UInt64) {
+        if let old = beside[folder]?.removeValue(forKey: alike(name)) { try? volume.remove(old.name, in: folder) }
     }
     func read(_ file: Thing, _ take: (UnsafeRawBufferPointer) throws -> Void) throws {
         let room = UnsafeMutableRawBufferPointer.allocate(byteCount: 1 << 20, alignment: 16384)
@@ -239,6 +264,7 @@ final class DiskPlace: Place {
     func tags(_ thing: Thing) -> Data? { volume.keepsTags ? try? volume.attribute(tagsName, of: thing.id) : nil }
     func make(_ name: String, in folder: Thing) throws -> Thing {
         let id = try volume.create(name, in: folder.id, isFolder: true)
+        isNew(name, in: folder.id)
         return Thing(name: name.precomposedStringWithCanonicalMapping, path: folder.path + "/" + name, isFolder: true, id: id)
     }
     func write(
@@ -263,6 +289,7 @@ final class DiskPlace: Place {
             try? volume.remove(part, in: store)
             throw error
         }
+        isNew(new.name, in: folder.id)
         // Another system may have left the same name in another form of «й»: for the engine it was a different file, and it is still there.
         if let over, over.name.unicodeScalars.map(\.value) != new.name.unicodeScalars.map(\.value), try volume.list(folder.id).contains(where: { $0.id == over.id }) {
             try volume.remove(over.name, in: folder.id)

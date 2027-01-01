@@ -32,6 +32,43 @@ private func images() -> [String] {
     run("/usr/bin/hdiutil", "info").out.split(separator: "\n").filter { $0.hasPrefix("image-path") && $0.contains("http://127.0.0.1:") }.map { String($0.split(separator: " ").last!) }
 }
 
+/// macOS puts «._name» with tags, icons and old fonts beside every file it writes to exFAT and FAT32: it goes where the file goes.
+private func checkCompanions(_ folder: String, _ k: Key, _ s: Shelf) throws {
+    let mine = folder + "/beside-" + k.name, f = FileManager.default, v = s.place.volume
+    try f.createDirectory(atPath: mine + "/D", withIntermediateDirectories: true)
+    for n in ["a.txt", "b.txt", "c.txt", "D/d.txt"] { f.createFile(atPath: mine + "/" + n, contents: Data(n.utf8)) }
+    f.createFile(atPath: mine + "/old font", contents: nil)
+    let fork = [UInt8](repeating: 7, count: 5000)
+    setxattr(mine + "/old font", XATTR_RESOURCEFORK_NAME, fork, fork.count, 0, 0)
+    copyfile(mine + "/old font", mine + "/packed", nil, copyfile_flags_t(1 << 2 | 1 << 22))  // COPYFILE_XATTR, COPYFILE_PACK: as macOS does it
+    removexattr(mine + "/old font", XATTR_RESOURCEFORK_NAME, 0)
+    let first = put(s, ["a.txt", "b.txt", "c.txt", "D", "old font"].map { mine + "/" + $0 }).1
+    let packed = try Data(contentsOf: URL(fileURLWithPath: mine + "/packed"))
+    try s.work { v in
+        for n in ["a.txt", "b.txt", "c.txt", "D", "old font"] {
+            let id = try v.create("._" + n, in: NTFS.root)
+            try packed.withUnsafeBytes { try v.write(id, at: 0, $0) }
+        }
+    }
+    func shown() throws -> [Thing] { try s.place.inside(DiskPlace.root).0 }
+    func one(_ n: String) throws -> Thing { try shown().first { $0.name == n }! }
+    let font = try one("old font")
+    check("\(k.name): what macOS has put beside files is not shown, and an old font is not taken for an empty file", try first == nil && packed.count > 5000 && !shown().contains { $0.name.hasPrefix("._") } && font.why == .attributes, "\(String(describing: first)) \(packed.count) \(font)")
+    try s.work { try Carrier.rename(one("a.txt"), to: "a:?.txt", in: DiskPlace.root, $0) }
+    f.createFile(atPath: mine + "/b.txt", contents: Data("new".utf8))
+    let second = put(s, [mine + "/b.txt"]) { $0.ask = { _ in (.replace, false) } }.1
+    try s.work { try Carrier().remove([one("c.txt"), one("D")], in: DiskPlace.root, $0) }
+    let made = try s.work { try Carrier.makeFolder("Папка: й", in: DiskPlace.root, $0) }
+    let third = put(s, [mine + "/b.txt"], Thing(name: "Папка: й", path: "Папка: й", isFolder: true, id: made)).1
+    let names = Set(try v.list(NTFS.root).map(\.name).filter { $0.hasPrefix("._") })
+    check("it goes with the file: renamed, replaced, deleted", second == nil && third == nil && names == ["._a:?.txt", "._old font"], "\(names) \(String(describing: second)) \(String(describing: third))")
+    let to = folder + "/taken-" + k.name
+    try f.createDirectory(atPath: to, withIntermediateDirectories: true)
+    let (c, wrong) = take(s, ["a:?.txt", "b.txt", "Папка: й", "old font"], to)
+    check("and they are copied to the Mac with such names too", wrong == nil && c.left.map(\.why) == [.attributes] && (try? String(contentsOfFile: to + "/a:?.txt", encoding: .utf8)) == "a.txt"
+        && ["b.txt", "Папка: й/b.txt"].allSatisfy { (try? String(contentsOfFile: to + "/" + $0, encoding: .utf8)) == "new" }, "\(String(describing: wrong)) \(c.left) \((try? f.contentsOfDirectory(atPath: to)) ?? [])")
+}
+
 /// exFAT and FAT32 have no log by which a disk could be put in order: ours does it.
 private func checkPulledOut(_ folder: String, _ from: String, _ k: Key) throws {
     let i = Image(folder, copyOf: "\(from)/\(k.name).vhd"), f = FileManager.default, mine = folder + "/pulled-" + k.name
@@ -113,17 +150,23 @@ private func checkLock(_ folder: String, _ from: String, _ k: Key, _ results: St
         if isFAT { check("a file too long for FAT32 is named, and the others are there", c.left.map(\.why) == [.tooLarge] && c.left.first?.path == "long.mkv" && c.now.files == 41 && c.now.all == 41, "\(c.left) \(c.now)") }
         let one = try s.place.inside(DiskPlace.root).0.first { $0.name == "one.txt" }!
         try s.work { v in try Carrier().remove([one], in: DiskPlace.root, v) }
+        if !s.place.volume.keepsTags { try checkCompanions(folder, k, s) }
         check("the folders BitLocker needs are not shown", try !s.place.inside(DiskPlace.root).0.contains { $0.name.hasPrefix("System") })
         try s.close()
         let now = shownDisk(i).partitions[0].mounts.first ?? "/nowhere"
-        for f in run("/usr/bin/find", now, "-type", "f", "-not", "-path", "*/System Volume Information/*").out.split(separator: "\n").map(String.init) { left[String(f.dropFirst(now.count + 1)).precomposedStringWithCanonicalMapping] = sum(f).uppercased() }
+        for f in run("/usr/bin/find", now, "-type", "f", "-not", "-path", "*/System Volume Information/*").out.split(separator: "\n").map(String.init) { left[String(f.dropFirst(now.count + 1)).precomposedStringWithCanonicalMapping.replacing(":", with: "\u{F022}").replacing("?", with: "\u{F025}")] = sum(f).uppercased() }
         check("files are written and deleted, and Finder has it again", wrong == nil && told(now + "/Ёлки и йод") == told(mine + "/Ёлки и йод") && sum(now + "/film.mkv") == sum(mine + "/film.mkv")
             && !FileManager.default.fileExists(atPath: now + "/one.txt") && sum(now + "/Folder/three.bin").uppercased() == k.sha256, "\(String(describing: wrong))")
     }
     let held = FileHandle(forReadingAtPath: (shownDisk(i).partitions[0].mounts.first ?? "") + "/Folder/three.bin")
     do { try o.close(); check("a file is open there: it is not locked", false) } catch { check("a file is open there: it is not locked", { if case Trouble.busy = error { true } else { false } }() && Opened.of(p) != nil && !(shownDisk(i).partitions[0].mounts.isEmpty), "\(error)") }
     try held?.close()
-    try o.close()
+    // As macOS itself does now and then, to look what is on a disk.
+    let look = open("/dev/r" + (readDisks().first { $0.image && $0.partitions.first?.label == "LOCKED" }?.bsd ?? ""), O_RDONLY)
+    DispatchQueue.global().asyncAfter(deadline: .now() + 1) { Darwin.close(look) }
+    var hides: Error?
+    do { try o.close() } catch { hides = error }
+    check("somebody has held the open disk for a second: it is locked all the same", look >= 0 && hides == nil && Opened.of(p) == nil, "\(look) \(String(describing: hides))")
     o = nil
     if looks {
         for way in ["eject", "eject", "Finder", "rename", "quit", "quit at the password"] {

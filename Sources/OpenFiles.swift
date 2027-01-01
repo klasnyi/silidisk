@@ -221,7 +221,7 @@ extension Browser {
             turn(.result, now.first { $0.id == page.disk.id })
             message(
                 "exclamationmark.triangle.fill", .systemOrange, L("The disk has stopped responding"),
-                Self.lost(c) + " " + L("Connect the disk again; if macOS or Windows offers to check it, agree."),
+                Self.lost(c) + " " + (page.partition.isOpened ? L("Connect the disk again, open it with its password and click “Change Files…”: the app puts it in order. If Windows opens it first and offers to check it, agree.") : L("Connect the disk again; if macOS or Windows offers to check it, agree.")),
                 [primary(button(L("Close")) { [unowned self] in start() })])
         }
     }

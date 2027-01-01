@@ -259,7 +259,12 @@ final class Carrier {
     func remove(_ things: [Thing], in folder: Thing, _ v: NTFS) throws {
         removes = true
         now.all = try Self.countAll(things, v, stop)
-        do { for t in things { _ = try remove(t, folder.id, v) } } catch {
+        let beside = v.companions(in: folder.id)
+        do {
+            for t in things where try remove(t, folder.id, v) {
+                if let b = beside[alike(t.name)] { try? v.remove(b.name, in: folder.id) }
+            }
+        } catch {
             if error as? CarryTrouble != .gone, (try? v.sync()) != nil { safe = now.files }
             throw error
         }
@@ -295,7 +300,10 @@ final class Carrier {
     }
     static func rename(_ t: Thing, to name: String, in folder: Thing, _ v: NTFS) throws {
         try check(name, in: folder, v, but: t.id)
+        let beside = v.companions(in: folder.id)
         try v.move(t.name, in: folder.id, to: folder.id, as: name)
+        if alike(name) != alike(t.name), let b = beside[alike(name)] { try? v.remove(b.name, in: folder.id) }
+        if let b = beside[alike(t.name)] { try? v.move(b.name, in: folder.id, to: folder.id, as: "._" + name) }
     }
     private static func check(_ name: String, in folder: Thing, _ v: NTFS, but own: UInt64?) throws {
         guard !name.isEmpty, name != ".", name != "..", name.utf16.count <= 255, !name.contains("/"), !name.contains("\0") else { throw CarryTrouble.badName }

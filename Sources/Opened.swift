@@ -79,15 +79,7 @@ final class Opened {
     /// Finder gives it back. Somebody may be reading a file there: `Trouble.busy`.
     func hide() throws {
         try turn.withLock {
-            if let d = current {
-                do { try runDiskutil(["eject", d.bsd]) { _ in } } catch {
-                    if let still = current {
-                        let named = withHolders(error, still)
-                        try? runDiskutil(["mountDisk", still.bsd]) { _ in }
-                        throw named
-                    }
-                }
-            }
+            try letGo { current }
             gone()
         }
     }

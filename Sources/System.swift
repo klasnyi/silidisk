@@ -81,9 +81,17 @@ private func trouble(_ said: String) -> Trouble {
 }
 
 func eject(_ d: Disk) throws {
-    for more in [true, true, true, false] {
+    try letGo {
         guard let now = readDisks().first(where: { $0.id == d.id }), !now.locked else { throw Trouble.gone }
+        return now
+    }
+}
+/// `find` gives the disk as it is at this moment; if there is none, there is nothing to do.
+func letGo(_ find: () throws -> Disk?) throws {
+    for more in [true, true, true, false] {
+        guard let now = try find() else { return }
         do { return try runDiskutil(["eject", now.bsd]) { _ in } } catch {
+            guard let now = try find() else { return }
             let named = withHolders(error, now)
             // macOS itself may hold a disk for a moment. An app of the person is named at once.
             let isApp = if case Trouble.busy(let pids) = named { !pids.allSatisfy(isBrief) } else { false }

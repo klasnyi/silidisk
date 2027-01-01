@@ -70,13 +70,13 @@ macOS does not know such disks at all: the app shows “The format is not recogn
 
 - Finder gets the disk only for reading, whatever its format is, and only as long as the app is open. That is on purpose: macOS writes to the places where BitLocker keeps its keys as soon as they look free, and after that nobody could open the disk, with any password.
 - Files are changed with “Change Files…”, as on any NTFS disk, see above, whatever the format of the partition is. They are encrypted on the way. What would touch the places of BitLocker is refused, and the three copies of its records are compared before: if they differ, the disk is only read.
-- exFAT and FAT32 have no log by which a disk could be put in order after it was pulled out. While files are changed, the app keeps one of its own there, a hidden file of 2 MB, and deletes it when you are done. A disk that was not ejected is checked as a whole before anything is written to it; if it is not in order, its files can only be copied from it. Neither format has a place for the tags of Finder, and FAT32 takes no file of 4 GB or more.
+- exFAT and FAT32 have no log by which a disk could be put in order after it was pulled out. While files are changed, the app keeps one of its own there, a hidden file of 2 MB, and deletes it when you are done. If the disk was pulled out, “Change Files…” puts it in order; with less than 2 MB free there is no room for the log, and Windows may have to check the disk. A disk that was not ejected is checked as a whole before anything is written to it; if it is not in order, its files can only be copied from it. Neither format has a place for the tags of Finder, and FAT32 takes no file of 4 GB or more. macOS keeps tags and icons there in hidden files beside yours, `._name`: when a file is renamed or deleted here, its own goes with it; a file that is replaced loses them.
 - A disk that Windows has not finished locking or unlocking is refused: a part of it is encrypted and a part is not, and only Windows knows which. Connect it to that computer and wait for the end.
 - While a partition is open, the sizes, formats and names of the partitions of that disk cannot be changed: lock it first.
 - “Lock”, ejecting the disk in Finder or quitting the app locks it again. The password is not kept, the key is only in memory.
 - While the disk is open, its files can be read by the programs of this Mac, like those of any connected disk. macOS takes them from the app over an address of this Mac only; other programs of yours that ask there are turned away. Those of another person who is signed in to this Mac at the same time are not: the system does not tell the app about them.
 
-Windows has unlocked disks with files the app had written, in every way of encryption it offers, checked them with `chkdsk` and compared every file. The power was cut off in the checks at thousands of moments while files were written, and more than two hundred of the disks left behind were checked by Windows itself: no file was lost.
+Windows has unlocked disks with files the app had written, in every way of encryption it offers, checked them with `chkdsk` and compared every file. The power was cut off in the checks at thousands of moments while files were written, and more than five hundred of the disks left behind, with NTFS, exFAT, FAT16 and FAT32, were checked by Windows itself: no file that had been there was lost.
 
 ## Install
 
@@ -111,14 +111,15 @@ Xcode is not needed, only the Command Line Tools (`xcode-select --install`) and 
 ./build.sh
 ```
 
-It downloads the NTFS engine, builds it and puts the app into `build/Silidisk.app`. An app you build yourself opens without the Privacy & Security step.
+It downloads the engine for disks of Windows, builds it and puts the app into `build/Silidisk.app`. An app you build yourself opens without the Privacy & Security step.
 
 | Path | What's inside |
 |---|---|
 | `Sources/Eraser.swift` | erasing a whole disk, the conditions for touching any disk, NTFS |
 | `Sources/Job.swift`, `Changer.swift` | what the person asks for, how the disk will look afterwards, and how it is done with one partition |
 | `Sources/Keeper.swift`, `Returner.swift`, `Files.swift`, `Kept.swift` | another format with the files kept: the order of the work, one file with everything that belongs to it, the copy on this Mac |
-| `Sources/Carrier.swift`, `Places.swift`, `Shelf.swift`, `NTFS.swift` | files on NTFS: how they go there and back, the two sides, the partition taken from macOS and given back, the calls of the engine |
+| `Sources/Carrier.swift`, `Places.swift`, `Shelf.swift`, `NTFS.swift` | files on NTFS, and on exFAT and FAT32 behind BitLocker: how they go there and back, the two sides, the partition taken from macOS and given back, the calls of the engine |
+| `Sources/BitLocker.swift`, `Outlet.swift`, `Opened.swift`, `LockPage.swift` | disks locked with BitLocker: the password and the key, the address macOS reads from, what is open now, the pages |
 | `Sources/Resizer.swift`, `SizePage.swift` | another size of a partition with the files on it |
 | `Sources/Table.swift` | the partition tables: a new line in MBR, which macOS cannot add, and another size in MBR and GPT |
 | `Sources/Reader.swift` | the disks as they are at this moment, and the events of the system |
@@ -132,7 +133,7 @@ It downloads the NTFS engine, builds it and puts the app into `build/Silidisk.ap
 Partitions are checked the same way, and Windows opens the disks they are on: formats, files, `chkdsk`.
 Keeping the files is checked on disks made by macOS and by Windows: the app is killed at every step, the disk is pulled out, formatting fails, bytes of the copy are changed, and all files have to be there in the end or be named.
 Files on NTFS go there and back, names are taken, the room ends, the disk is pulled out in the middle of a file; macOS compares every file, and Windows checks the disk with `chkdsk`.
-`./build.sh guards` takes 390 protections out of a copy of the code, one at a time, and makes sure the checks notice each. One of them is left out on your own Mac: without it macOS would erase whatever disk is connected in those seconds. On GitHub all of them run.
+`./build.sh guards` takes 395 protections out of a copy of the code, one at a time, and makes sure the checks notice each. One of them is left out on your own Mac: without it macOS would erase whatever disk is connected in those seconds. On GitHub all of them run.
 
 ## Thanks
 

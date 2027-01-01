@@ -177,7 +177,7 @@ private func checkOddOnes(_ folder: String, _ vhd: String, _ password: String, _
     func disk(_ i: Image) -> Disk { Opened.fill([i.disk], readDisks())[0] }
     try autoreleasepool {
         let i = Image(folder, copyOf: vhd, ["-readonly"]), o = try? unlocked(i), s = Stage("", [disk(i)], sampleWork())
-        check("a card with its switch on: its files are seen, and nothing is offered but that", o != nil && !i.disk.writable && disk(i).partitions[0].mounts.count == 1 && s.find(L("Open")) != nil && s.find(L("Change Files…")) == nil && s.texts.contains { $0.contains(L("It can only be read on a Mac so far, as long as this app is open.")) }, "\(s.texts)")
+        check("a card with its switch on: its files are seen, and nothing is offered but that", o != nil && !i.disk.writable && disk(i).partitions[0].mounts.count == 1 && s.find(L("Open")) != nil && s.find(L("Change Files…")) == nil && s.texts.contains { $0.contains(L("It is write-protected and can only be read, as long as this app is open. If the card or the drive has a switch, move it and connect the disk again.")) }, "\(s.texts)")
         try o?.close()
     }
     try autoreleasepool {

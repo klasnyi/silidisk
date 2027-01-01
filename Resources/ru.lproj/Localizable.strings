@@ -357,6 +357,7 @@
 "%@ available" = "свободно %@";
 "The files that were there before are not touched." = "Прежние файлы не затронуты.";
 "Connect the disk again; if macOS or Windows offers to check it, agree." = "Подключите диск снова. Если macOS или Windows предложит его проверить, соглашайтесь.";
+"Connect the disk again, open it with its password and click “Change Files…”: the app puts it in order. If Windows opens it first and offers to check it, agree." = "Подключите диск снова, откройте его паролем и нажмите «Изменить файлы…»: программа приведёт его в порядок. Если раньше его откроет Windows и предложит проверить, согласитесь.";
 "Some of the files you were deleting are gone already, %lld of %lld at most. The others are not touched." = "Часть удаляемых файлов уже стёрта: самое большее %lld из %lld. Остальные не затронуты.";
 "It was being changed at that moment" = "Его в это время меняли";
 "All of it lies in an addition of macOS that cannot be carried over" = "Всё содержимое — в дополнении macOS, которое не переносится";
@@ -430,7 +431,7 @@
 "Finder only reads it, as long as this app is open; here files can be added, renamed and deleted." = "Finder его только читает, пока открыта эта программа, а здесь файлы можно добавлять, переименовывать и удалять.";
 "Format: %@, unlocked with the password of BitLocker." = "Формат: %@, открыт паролем BitLocker.";
 "If Windows has locked this disk with a password, type it here. The 48 digits of the recovery key fit too. If BitLocker is paused on it, or has no password yet, leave the field empty. The app keeps nothing of this." = "Если Windows закрыла этот диск паролем, введите его здесь. Подойдут и 48 цифр ключа восстановления. Если BitLocker на нём приостановлен или пароля ещё нет, оставьте поле пустым. Программа ничего из этого не хранит.";
-"It can only be read on a Mac so far, as long as this app is open." = "На Mac его пока можно только читать, и только пока открыта эта программа.";
+"It is write-protected and can only be read, as long as this app is open. If the card or the drive has a switch, move it and connect the disk again." = "Он защищён от записи, его можно только читать, пока открыта эта программа. Если на карте или флешке есть переключатель, сдвиньте его и подключите диск снова.";
 "Files on the unlocked disk are in use. Lock it and quit?" = "Файлы на открытом диске сейчас используются. Закрыть его и выйти?";
 "What is being copied from it in Finder will stop. Nothing on the disk will change." = "Копирование с него в Finder остановится. На самом диске ничего не изменится.";
 "Locking the disks" = "Закрываем диски";

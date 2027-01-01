@@ -1,6 +1,6 @@
 # Licenses of other people's code in Silidisk
 
-NTFS is created, and disks locked with BitLocker are read, by [rust-fs-ntfs](https://github.com/antimatter-studios/rust-fs-ntfs) with [our changes](https://github.com/klasnyi/rust-fs-ntfs/tree/diski). These parts of it are in the app, all of them under the MIT license; where there is a choice of licenses, MIT is the one chosen.
+NTFS is created, its files are changed and disks locked with BitLocker are opened by [rust-fs-ntfs](https://github.com/antimatter-studios/rust-fs-ntfs) with [our changes](https://github.com/klasnyi/rust-fs-ntfs/tree/diski). These parts of it are in the app, all of them under the MIT license; where there is a choice of licenses, MIT is the one chosen.
 
 | Part | Version | License |
 |---|---|---|
