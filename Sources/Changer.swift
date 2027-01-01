@@ -237,7 +237,11 @@ private func rename(
     said(L("Changing the name"))
     guard p.format == .ntfs else {
         let volume = p.volumes.first ?? p.bsd
-        if p.mounts.isEmpty { try t.diskutil(["mount", volume]) { _ in } }
+        if p.mounts.isEmpty {
+            try t.diskutil(["mount", volume]) { _ in }
+            // Only now it is seen that there is BitLocker under it, and where its keys are is told by the very sector a name goes to.
+            guard try !verified(d, t, images).partitions.contains(where: { $0.start == p.start && $0.isDisguised }) else { throw Trouble.unsuitable }
+        }
         return try t.diskutil(["rename", volume, name]) { _ in }
     }
     if !p.mounts.isEmpty {

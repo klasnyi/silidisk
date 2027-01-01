@@ -183,8 +183,21 @@ private func partition(_ p: Media, _ volumes: [Media], _ container: String, _ mo
         mounted: mounted)
     (found.length, found.block) = (length, format == .ntfs ? space.map { Int64($0.f_bsize) } : nil)
     // Only a full one is looked into: for that macOS may ask the person whether the app may see the files of the disk.
-    found.isDisguised = format == .fat32 && found.free == 0 && mounts.first.map { access($0 + "/BitLockerToGo.exe", F_OK) == 0 } == true
+    found.isDisguised = format == .fat32 && Disguised.check(p.id, mounts.first.map { found.free == 0 && access($0 + "/BitLockerToGo.exe", F_OK) == 0 })
     return found
+}
+
+/// Partitions that have turned out to be locked, by their records in IOKit: not connected, such a one looks like any other FAT32.
+private enum Disguised {
+    private static let guarded = NSLock()
+    private static var all: Set<UInt64> = []
+    /// `looks`: what is seen on it now; nil: it is not connected.
+    static func check(_ id: UInt64, _ looks: Bool?) -> Bool {
+        guarded.withLock {
+            if looks == true { all.insert(id) } else if looks == false { all.remove(id) }
+            return all.contains(id)
+        }
+    }
 }
 
 private func stat(_ path: String) -> statfs? {

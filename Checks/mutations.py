@@ -369,7 +369,9 @@ KEEP = [  # the same with the files kept; the last word is the part of `images` 
     (OP, '"--mountPolicy", "autoMount", ', '', 'unlocked, and macOS cannot read it: the password is not blamed', 'locked'),
     (OP, '            outlet.settle()\n', '', 'another program does not get in, though it knows the address', 'locked'),
     (OP, '        lock.release()\n', '', 'ejected while it is open: it is locked first', 'locked'),
-    (OP, 'drop(comesBack: false)', 'drop()', 'look: ejected in Finder, it is locked again', 'locked'),
+    (OP, 'drop(comesBack: false)', 'drop()', 'ejected in Finder: what macOS saw before does not come back', 'locked'),
+    (R, 'return all.contains(id)', 'return looks == true', 'ejected in Finder: what macOS saw before does not come back', 'locked'),
+    (C, '            guard try !verified(d, t, images).partitions.contains(where: { $0.start == p.start && $0.isDisguised }) else { throw Trouble.unsuitable }\n', '', 'a disguised disk does not get another name', 'locked'),
     (O, 'if Opened.everything.contains(where: \\.isInUse) {', 'if false {', 'it is asked, and «no» changes nothing', 'locked'),
     (B, 'close(comesBack: false)', 'close()', 'ejected at once, and nothing comes back', 'locked'),
     (LO, 'guard pthread_rwlock_trywrlock(&readers) == 0 else { return }\n        defer { pthread_rwlock_unlock(&readers) }\n', '', 'did not come to the end', 'locked'),
@@ -388,7 +390,7 @@ KEEP = [  # the same with the files kept; the last word is the part of `images` 
     (B, '                for p in d.partitions { try Opened.of(p)?.close(comesBack: false) }\n', '', 'ejected while it is open: it is locked first', 'locked'),
     (B, '        forgetGone()\n', '', 'the window: taken out, and nothing is left', 'locked'),
     (LO, 'secret.precomposedStringWithCanonicalMapping', 'secret', 'typed as two characters is the same', 'locked'),
-    (R, 'found.isDisguised = format == .fat32', 'found.isDisguised = format == .hfs', 'it looks like a full FAT32, and it is known for what it is', 'locked'),
+    (R, 'found.isDisguised = format == .fat32 &&', 'found.isDisguised = format == .hfs &&', 'it looks like a full FAT32, and it is known for what it is', 'locked'),
 ]
 # Without this protection macOS erases whatever is connected in the next five seconds, a real disk as well: never on somebody's Mac.
 if not os.environ.get('CI'): KEEP = [c for c in KEEP if c[4] != 'replaced']; print('The case with another disk connected instead is only for a Mac of GitHub')

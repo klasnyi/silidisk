@@ -88,7 +88,13 @@ final class Opened {
     }
 
     /// An app works with files there. Parts of macOS, which let go by themselves, do not count.
-    var isInUse: Bool { current.map { !holders($0, []).allSatisfy(\.brief) } ?? false }
+    var isInUse: Bool {
+        guard let d = current else { return false }
+        if !holders(d, []).allSatisfy(\.brief) { return true }
+        // Preview keeps a file only in memory.
+        guard case Trouble.busy(let pids) = withHolders(Trouble.busy([]), d) else { return false }
+        return !pids.allSatisfy(isBrief)
+    }
 
     /// The disk is not there any more, or the app quits. Nothing can be lost: nothing was written from there.
     func drop(comesBack: Bool = true) {

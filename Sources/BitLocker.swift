@@ -56,6 +56,13 @@ final class BitLocker {
         var why = [CChar](repeating: 0, count: 256)
         guard let key, disks_read_locked(key, fd, 0, UInt64(at), to.baseAddress, to.count, &why, why.count) == 0 else { throw POSIXError(.EIO) }
     }
+    /// The key stays as long as the engine looks at it; nil: it is forgotten already.
+    func withKey<T>(_ use: (UnsafeMutableRawPointer?) throws -> T) rethrows -> T {
+        pthread_rwlock_rdlock(&readers)
+        defer { pthread_rwlock_unlock(&readers) }
+        return try use(key)
+    }
+
     /// For the files on NTFS: the same disk, open once more.
     func share() throws -> Int32 {
         pthread_rwlock_rdlock(&readers)

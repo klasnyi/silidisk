@@ -77,20 +77,42 @@ private func checkLock(_ folder: String, _ from: String, _ k: Key, _ results: St
     try o.close()
     o = nil
     if looks {
-        // Ejected while it is open, what macOS saw before does not come back in the middle of that.
-        let again = Image(folder, copyOf: "\(from)/\(k.name).vhd")
-        for _ in 0..<3 where again.connected != nil {
-            run("/usr/sbin/diskutil", "mount", again.disk.partitions[0].bsd)
-            for bsd in [again.disk.bsd] + again.disk.partitions.map(\.bsd) { chmod("/dev/r" + bsd, 0o600) }
-            let p = again.disk.partitions[0]
-            var lock: BitLocker! = try openLocked(again.disk, p, ownTools, images: true)
-            try lock.unlock(k.password)
-            try Opened(p, lock).show()
-            lock = nil
-            var trouble: Trouble?, done = false
-            Work.real.eject(shownDisk(again)) { (trouble, done) = ($0, true); _ = $1 }
-            while !done { RunLoop.main.run(until: Date() + 0.05) }
-            check("ejected at once, and nothing comes back", trouble == nil && again.connected == nil && Opened.everything.isEmpty, "\(String(describing: trouble))")
+        for way in ["eject", "eject", "Finder", "rename"] {
+            try autoreleasepool {
+                let i = Image(folder, copyOf: "\(from)/\(k.name).vhd")
+                run("/usr/sbin/diskutil", "mount", i.disk.partitions[0].bsd)
+                for bsd in [i.disk.bsd] + i.disk.partitions.map(\.bsd) { chmod("/dev/r" + bsd, 0o600) }
+                let p = i.disk.partitions[0]
+                if way == "rename" {
+                    // Nobody has seen it connected, so it looks like any other FAT32.
+                    run("/usr/sbin/diskutil", "unmount", p.bsd)
+                    let was = sum(i.file)
+                    var plain = i.disk, trouble: Error?
+                    plain.partitions[0].isDisguised = false
+                    run("/usr/sbin/diskutil", "mount", "readOnly", p.bsd)
+                    plain.partitions[0].mounts = []
+                    do { try performInChecks(.rename(plain.partitions[0], "OTHER"), plain, tools: ownTools, images: true) } catch { trouble = error }
+                    check("a disguised disk does not get another name", trouble as? Trouble == .unsuitable && sum(i.file) == was, "\(String(describing: trouble))")
+                    return
+                }
+                var lock: BitLocker! = try openLocked(i.disk, p, ownTools, images: true)
+                try lock.unlock(k.password)
+                try Opened(p, lock).show()
+                lock = nil
+                if way == "Finder" {
+                    run("/usr/sbin/diskutil", "eject", readDisks().first { $0.image && $0.partitions.first?.label == "LOCKED" }!.bsd)
+                    for _ in 0..<100 where !Opened.everything.isEmpty { _ = shownDisk(i); usleep(50_000) }
+                    sleep(2)
+                    let now = shownDisk(i).partitions[0]
+                    check("ejected in Finder: what macOS saw before does not come back, and the disk is still known for what it is", Opened.everything.isEmpty && now.mounts.isEmpty && now.isDisguised && !now.isOpened && !now.canBeRenamed, "\(now)")
+                    return
+                }
+                // Ejected while it is open, what macOS saw before does not come back in the middle of that.
+                var trouble: Trouble?, done = false
+                Work.real.eject(shownDisk(i)) { (trouble, done) = ($0, true); _ = $1 }
+                while !done { RunLoop.main.run(until: Date() + 0.05) }
+                check("ejected at once, and nothing comes back", trouble == nil && i.connected == nil && Opened.everything.isEmpty, "\(String(describing: trouble))")
+            }
         }
     }
     for _ in 0..<50 where looks && i.disk.partitions[0].mounts.isEmpty { usleep(100_000) }

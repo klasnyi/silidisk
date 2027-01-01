@@ -21,7 +21,7 @@ func openLocked(_ d: Disk, _ p: Partition, _ t: Tools, images: Bool) throws -> B
     let (now, part) = try found()
     guard part.format == nil || part.isDisguised else { throw Trouble.changed }
     func back() { if part.isDisguised { try? t.diskutil(["mount", part.bsd]) { _ in } } }
-    if part.isDisguised {
+    if !part.mounts.isEmpty {
         do { try t.diskutil(["unmount", part.bsd]) { _ in } } catch {
             var only = now
             only.partitions = [part]
