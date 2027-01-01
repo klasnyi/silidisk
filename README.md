@@ -28,7 +28,7 @@ A partition is closed first, and if an app has files open on it, nothing happens
 - Keep the files when the new format is NTFS, when a whole disk has several partitions or more than one hidden, or when an APFS partition has several volumes. There is no “Keep the files” on the page then, and formatting erases them.
 - Format one partition for a Mac on a disk with the old partition table, MBR: macOS loses such a partition. The whole disk can be formatted for a Mac.
 - Create a partition before the first one on a disk with GPT, or change single partitions where Windows has made logical ones.
-- NTFS on disks with 4096-byte sectors, FAT32 larger than 2 TB, names other than Latin in FAT32.
+- NTFS on disks with 4096-byte sectors, FAT32 larger than 2 TB, names of partitions other than Latin in FAT32.
 - Lock a disk, change its password or turn BitLocker off: that is done in Windows. Open disks locked by another program, or with BitLocker by Windows 7 and earlier.
 
 ## How the files are kept
@@ -70,13 +70,13 @@ macOS does not know such disks at all: the app shows “The format is not recogn
 
 - Finder gets the disk only for reading, whatever its format is, and only as long as the app is open. That is on purpose: macOS writes to the places where BitLocker keeps its keys as soon as they look free, and after that nobody could open the disk, with any password.
 - Files are changed with “Change Files…”, as on any NTFS disk, see above, whatever the format of the partition is. They are encrypted on the way. What would touch the places of BitLocker is refused, and the three copies of its records are compared before: if they differ, the disk is only read.
-- exFAT and FAT32 have no log by which a disk could be put in order after it was pulled out. While files are changed, the app keeps one of its own there, a hidden file of 2 MB, and deletes it when you are done. If the disk was pulled out, “Change Files…” puts it in order; with less than 2 MB free there is no room for the log, and Windows may have to check the disk. A disk that was not ejected is checked as a whole before anything is written to it; if it is not in order, its files can only be copied from it. Neither format has a place for the tags of Finder, and FAT32 takes no file of 4 GB or more. macOS keeps tags and icons there in hidden files beside yours, `._name`: when a file is renamed or deleted here, its own goes with it; a file that is replaced, or copied to the Mac, loses them.
+- exFAT and FAT32 have no log by which a disk could be put in order after it was pulled out. While files are changed, the app keeps one of its own there, a hidden file of 2 MB, and deletes it when you are done. If the disk was pulled out, “Change Files…” puts it in order; with less than about 2 MB free there is no room for the log, and Windows may have to check the disk. A disk that was not ejected is checked as a whole before anything is written to it; if it is not in order, its files can only be copied from it. A disk that is marked as closed is taken at its word, as Windows and macOS do. Neither format has a place for the tags of Finder, and FAT32 takes no file of 4 GB or more. macOS keeps tags and icons there in hidden files beside yours, `._name`: when a file is renamed or deleted here, its own goes with it; a file that is replaced, or copied to the Mac, loses them.
 - A disk that Windows has not finished locking or unlocking is refused: a part of it is encrypted and a part is not, and only Windows knows which. Connect it to that computer and wait for the end.
 - While a partition is open, the sizes, formats and names of the partitions of that disk cannot be changed: lock it first.
 - “Lock”, ejecting the disk in Finder or quitting the app locks it again. The password is not kept, the key is only in memory.
 - While the disk is open, its files can be read by the programs of this Mac, like those of any connected disk. macOS takes them from the app over an address of this Mac only; other programs of yours that ask there are turned away. Those of another person who is signed in to this Mac at the same time are not: the system does not tell the app about them.
 
-Windows has unlocked disks with files the app had written, in every way of encryption it offers, checked them with `chkdsk` and compared every file. The power was cut off in the checks at thousands of moments while files were written, and more than five hundred of the disks left behind, with NTFS, exFAT, FAT16 and FAT32, were checked by Windows itself: no file that had been there was lost.
+Windows has unlocked disks with files the app had written, in every way of encryption it offers, checked them with `chkdsk` and compared every file. The power was cut off in the checks at thousands of moments while files were written, and more than seven hundred of the disks left behind, with NTFS, and with exFAT, FAT16 and FAT32 without BitLocker, were checked by Windows itself: no file that had been there was lost.
 
 ## Install
 
@@ -92,7 +92,7 @@ To remove Silidisk, move it to the Trash. It keeps no settings. If files of a di
 
 **Copy the files you need to another place first**, even if the app is going to keep them. Erased files cannot be recovered, and this is a new program.
 
-It needs an Apple Silicon Mac with macOS 26 or later. So far it has been run only on a 14-inch MacBook Pro with M5 Max and macOS 27.3, with one USB flash drive and with disk images. Memory cards and Thunderbolt disks have not been tried. On macOS 26 the checks pass, with disk images on a virtual Mac, and the app opens; the password has not been tried there.
+It needs an Apple Silicon Mac with macOS 26 or later. So far it has been run only on a 14-inch MacBook Pro with M5 Max and macOS 27.3, with two USB flash drives and with disk images. Memory cards and Thunderbolt disks have not been tried. On macOS 26 the checks pass, with disk images on a virtual Mac, and the app opens; the password has not been tried there.
 If something is wrong on your Mac, please open an issue with the version of macOS and the model of the disk.
 
 ## Privacy and cost

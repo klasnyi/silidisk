@@ -2,10 +2,10 @@
 
 ## 0.7
 
-- **Files on exFAT and FAT32 behind BitLocker can be changed.** “Change Files…” adds, replaces, renames and deletes them on every disk the app has unlocked, as on NTFS so far. If such a disk is pulled out in the middle, the files that were there are whole, and “Change Files…” puts the disk in order the next time
+- **Files on exFAT and FAT32 behind BitLocker can be changed.** “Change Files…” adds, replaces, renames and deletes them on every disk the app has unlocked, as on NTFS so far. If such a disk is pulled out in the middle, the files that were there are whole, and “Change Files…” puts the disk in order the next time; with less than about 2 MB free, Windows may have to check it
 - When macOS itself holds a disk for a moment, “Eject” tries again for two seconds. Before, it failed at once, and had to be pressed once more
 - Tags and icons of Finder, which macOS keeps on these formats in hidden files beside yours, go with a file that is renamed or deleted
-- What is not kept there: tags of Finder, when a file is copied to such a disk or from it, and on FAT32 a file of 4 GB or more. Such a file is named, and the others are copied
+- What is not kept there: tags of Finder, when a file is copied to such a disk or from it, or replaced there, and on FAT32 a file of 4 GB or more. Such a file is named, and the others are copied
 
 ## 0.6
 
