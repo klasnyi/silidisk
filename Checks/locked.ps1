@@ -11,7 +11,8 @@ $password = 'Пароль й-1'
 $secret = ConvertTo-SecureString $password -AsPlainText -Force
 function Disk([string[]]$lines) {
     $said = $lines -join "`n" | diskpart
-    if ($LASTEXITCODE) { throw ($said -join "`n") }
+    # It may end with an error after all of them are done (seen twice on 01.01.2027), so it is asked about every one.
+    if ($LASTEXITCODE -and [regex]::Matches("$said", 'DiskPart succe').Count -lt $lines.Count) { throw "diskpart $LASTEXITCODE`n" + ($said -join "`n") }
 }
 
 if ($what -eq 'make') {
