@@ -79,26 +79,26 @@ private func checkLock(_ folder: String, _ from: String, _ k: Key, _ results: St
     try o.close()
     o = nil
     if looks {
-        for way in ["eject", "eject", "Finder", "rename"] {
+        for way in ["eject", "eject", "Finder", "rename", "quit"] {
             try autoreleasepool {
+                if way == "rename" {
+                    // Nobody has seen it connected, so it looks like any other FAT32.
+                    let i = Image(folder, copyOf: "\(from)/\(k.name).vhd", ["-nomount"]), d = i.disk
+                    var trouble: Error?
+                    let unseen = d.partitions[0].mounts.isEmpty && !d.partitions[0].isDisguised && d.partitions[0].canBeRenamed
+                    do { try performInChecks(.rename(d.partitions[0], "OTHER"), d, tools: ownTools, images: true) } catch { trouble = error }
+                    check("a disguised disk does not get another name", unseen && trouble as? Trouble == .unsuitable && i.disk.partitions[0].label != "OTHER", "\(unseen) \(String(describing: trouble)) \(i.disk.partitions[0])")
+                    return
+                }
                 let i = Image(folder, copyOf: "\(from)/\(k.name).vhd")
                 run("/usr/sbin/diskutil", "mount", i.disk.partitions[0].bsd)
                 for bsd in [i.disk.bsd] + i.disk.partitions.map(\.bsd) { chmod("/dev/r" + bsd, 0o600) }
                 let p = i.disk.partitions[0]
-                if way == "rename" {
-                    // Nobody has seen it connected, so it looks like any other FAT32.
-                    run("/usr/sbin/diskutil", "unmount", p.bsd)
-                    let was = sum(i.file)
-                    var plain = i.disk, trouble: Error?
-                    plain.partitions[0].isDisguised = false
-                    run("/usr/sbin/diskutil", "mount", "readOnly", p.bsd)
-                    plain.partitions[0].mounts = []
-                    do { try performInChecks(.rename(plain.partitions[0], "OTHER"), plain, tools: ownTools, images: true) } catch { trouble = error }
-                    check("a disguised disk does not get another name", trouble as? Trouble == .unsuitable && sum(i.file) == was, "\(String(describing: trouble))")
-                    return
-                }
                 var lock: BitLocker! = try openLocked(i.disk, p, ownTools, images: true)
                 try lock.unlock(k.password)
+                var came = false
+                let after = lock.after
+                lock.after = { came = true; after?() }
                 try Opened(p, lock).show()
                 lock = nil
                 if way == "Finder" {
@@ -109,11 +109,18 @@ private func checkLock(_ folder: String, _ from: String, _ k: Key, _ results: St
                     check("ejected in Finder: what macOS saw before does not come back, and the disk is still known for what it is", Opened.everything.isEmpty && now.mounts.isEmpty && now.isDisguised && !now.isOpened && !now.canBeRenamed, "\(now)")
                     return
                 }
+                if way == "quit" {
+                    let gone = DispatchSemaphore(value: 0)
+                    DispatchQueue.global().async { Opened.everything.forEach { $0.drop() }; gone.signal() }
+                    gone.wait()
+                    check("the app quits: what macOS saw before is there again", i.disk.partitions[0].mounts.count == 1 && i.disk.partitions[0].isDisguised)
+                    return
+                }
                 // Ejected while it is open, what macOS saw before does not come back in the middle of that.
                 var trouble: Trouble?, done = false
                 Work.real.eject(shownDisk(i)) { (trouble, done) = ($0, true); _ = $1 }
                 while !done { RunLoop.main.run(until: Date() + 0.05) }
-                check("ejected at once, and nothing comes back", trouble == nil && i.connected == nil && Opened.everything.isEmpty, "\(String(describing: trouble))")
+                check("ejected at once, and nothing comes back", !came && trouble == nil && i.connected == nil && Opened.everything.isEmpty, "\(String(describing: trouble))")
             }
         }
     }

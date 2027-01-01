@@ -6,10 +6,13 @@ import Foundation
 final class Opened {
     let lock: BitLocker, id: UInt64
     private let turn = NSRecursiveLock()  // one thing at a time: a disk may be taken out while it is being locked
-    private var outlet: Outlet?
+    private var outlet: Outlet?, awake: NSObjectProtocol?
     /// The record in IOKit of the disk macOS has got. Never its number: that goes to the next disk as soon as it is free.
     private var image: UInt64?
 
+    #if CHECKS
+        static var isLost = false  // macOS takes the disk and does not show it
+    #endif
     private static let guarded = NSLock()
     private static var all: [UInt64: Opened] = [:]
     static func of(_ p: Partition) -> Opened? { guarded.withLock { all[p.id] } }
@@ -38,13 +41,19 @@ final class Opened {
                     new = readDisks().first { $0.bsd == name && $0.image }
                     if new == nil { usleep(50_000) }
                 }
+                #if CHECKS
+                    if Self.isLost { new = nil }
+                #endif
                 guard new != nil else { throw Trouble.failed(nil) }
             } catch {
                 outlet.close()
+                Browser.sweep()  // macOS may have taken it all the same
                 throw error
             }
             outlet.settle()
             self.outlet = outlet
+            // Behind other windows macOS would let the app doze, and copying in Finder with it.
+            awake = ProcessInfo.processInfo.beginActivity(options: .userInitiatedAllowingIdleSystemSleep, reason: "Finder reads a disk through the app")
             remember(new!.id)
             Self.guarded.withLock { Self.all[id] = self }
             for _ in 0..<40 {
@@ -102,10 +111,10 @@ final class Opened {
     /// The disk is not there any more, or the app quits. Nothing can be lost: nothing was written from there.
     func drop(comesBack: Bool = true) {
         turn.withLock {
-            let d = current
             outlet?.close()
             outlet = nil  // on a disk that does not answer it takes long, once is enough
-            if let d {
+            // Only now: meanwhile it may have been ejected, and its number given to another disk.
+            if let d = current {
                 try? runDiskutil(["unmountDisk", "force", d.bsd]) { _ in }
                 if let d = current { try? runDiskutil(["eject", d.bsd]) { _ in } }
             }
@@ -117,6 +126,8 @@ final class Opened {
     private func gone() {
         outlet?.close()
         outlet = nil
+        if let awake { ProcessInfo.processInfo.endActivity(awake) }
+        awake = nil
         remember(nil)
     }
     private func end(_ comesBack: Bool) {

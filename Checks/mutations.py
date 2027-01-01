@@ -1,6 +1,6 @@
 """Takes the protections out of a copy of the code one by one: the check of each must turn red. `guards` has no access to real disks, `real` only reads them.
 Run: ./build.sh guards [words]: with words, only those whose check has one of them in its name: 'words|other words'."""
-import concurrent.futures as cf, glob, os, shutil, subprocess as sp, sys, tempfile, threading, time
+import concurrent.futures as cf, glob, os, re, shutil, socket, subprocess as sp, sys, tempfile, threading, time
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ENGINE, HEADER = os.environ['SILIDISK_LIBRARY'], os.environ['SILIDISK_HEADER']
 E, B, R, P, C, J, T, D, F, K, A, W, N, V, S, Q, H, Y, Z, O, G, X, U, I, L = (f'Sources/{n}.swift' for n in ('Eraser', 'Browser', 'Reader', 'Pages', 'Changer', 'Job', 'Table', 'Disk', 'Files', 'Keeper', 'Kept', 'KeepPages', 'NTFS', 'Views', 'System', 'Returner', 'Watch', 'Carrier', 'Shelf', 'OpenFiles', 'FilesPage', 'Places', 'FilesTable', 'Resizer', 'SizePage'))
@@ -172,13 +172,14 @@ CASES = [ # file, what is there, what instead, the check that must notice
     (E, 'do { fd = try t.open("/dev/r" + part.bsd) } catch Trouble.busy { throw Trouble.ntfs("in use") }', 'fd = try t.open("/dev/r" + part.bsd)', 'in use when NTFS is to be created'),
 ]
 LO, OU, OP, LP = (f'Sources/{n}.swift' for n in ('BitLocker', 'Outlet', 'Opened', 'LockPage'))
-same = 'unlocked: no other format, size or name, and the partition is not deleted'
+same = 'unlocked: no other format, size or name for any partition of the disk'
 CASES += [  # a disk locked with BitLocker, its pages
     (B, '        if p != .secret, p != .work { lock = nil }\n', '', 'not now: the disk is let go'),
-    (B, 'let isOpened = d.partitions.contains(where: \\.isOpened)', 'let isOpened = false', same),
-    (B, '!p.isOpened, p.canBeRenamed', 'p.canBeRenamed', same),
-    (B, 'if d.divisible, !p.isOpened {', 'if d.divisible {', same),
-    (L, '!p.isOpened && !p.isDisguised && d.canResize(p)', 'd.canResize(p)', same),
+    (B, 'd.writable && !d.raid && !d.isOpened', 'd.writable && !d.raid', same),
+    (B, '!d.isOpened, p.canBeRenamed', 'p.canBeRenamed', same),
+    (D, ' && !logical && !isOpened }', ' && !logical }', same),
+    (LP, '|| format == .fat32 && mounts.isEmpty', '', 'a FAT32 that is not connected may have a lock under it'),
+    (LP, '[.secret, .onlyKey, .notShown].contains(problem)', '[.secret].contains(problem)', 'the disk stays open, and it is said what is wrong'),
     (LP, 'showDisk(here, .held(work.holders(here, pids), changing: true))\n        }\n    }\n\n    /// Unlocked disks', 'showDisk(here, .held(work.holders(here, pids), changing: false))\n        }\n    }\n\n    /// Unlocked disks', 'a file is open there: it is said, and there is nothing to eject by mistake'),
     (LP, '(lock == nil ? [passwordBox(', '(true ? [passwordBox(', 'a mistake: it is said, and macOS does not ask for its password again'),
 ]
@@ -368,14 +369,18 @@ KEEP = [  # the same with the files kept; the last word is the part of `images` 
     (OP, 'try sector == 512\n', 'try sector > 0\n', 'FAT32 on sectors of 4096 bytes: macOS reads it', 'locked'),
     (OP, '"--mountPolicy", "autoMount", ', '', 'unlocked, and macOS cannot read it: the password is not blamed', 'locked'),
     (OP, '            outlet.settle()\n', '', 'another program does not get in, though it knows the address', 'locked'),
-    (OP, '        lock.release()\n', '', 'ejected while it is open: it is locked first', 'locked'),
+    (OP, '            outlet?.close()\n            outlet = nil  // on a disk that does not answer it takes long, once is enough\n            // Only now: meanwhile it may have been ejected, and its number given to another disk.\n            if let d = current {', '            let late = current\n            outlet?.close()\n            outlet = nil\n            if let d = late {', 'a disk that did not answer is dropped, and the other one is left alone', 'locked'),
+    (OP, '                Browser.sweep()  // macOS may have taken it all the same\n', '', 'the disk was not shown: nothing of it stays', 'locked'),
+    (LO, 'if Thread.isMainThread {', 'if true {', 'the app quits: what macOS saw before is there again', 'locked'),
+    (N, 'guard key != nil, lock.isSame else', 'guard key != nil else', 'the lock is not what it was before sleep', 'locked'),
+    (OP, '        lock.release()\n', '', 'a disk that is open is counted', 'locked'),
     (OP, 'drop(comesBack: false)', 'drop()', 'ejected in Finder: what macOS saw before does not come back', 'locked'),
     (R, 'return all.contains(id)', 'return looks == true', 'ejected in Finder: what macOS saw before does not come back', 'locked'),
     (C, '            guard try !verified(d, t, images).partitions.contains(where: { $0.start == p.start && $0.isDisguised }) else { throw Trouble.unsuitable }\n', '', 'a disguised disk does not get another name', 'locked'),
     (O, 'if Opened.everything.contains(where: \\.isInUse) {', 'if false {', 'it is asked, and «no» changes nothing', 'locked'),
     (B, 'close(comesBack: false)', 'close()', 'ejected at once, and nothing comes back', 'locked'),
-    (LO, 'guard pthread_rwlock_trywrlock(&readers) == 0 else { return }\n        defer { pthread_rwlock_unlock(&readers) }\n', '', 'did not come to the end', 'locked'),
-    (LO, 'guard key != nil, case', 'guard case', 'files are not asked for with a key that is gone', 'locked'),
+    (LO, 'guard pthread_rwlock_trywrlock(&readers) == 0 else { return false }\n        defer { pthread_rwlock_unlock(&readers) }\n', '', 'did not come to the end', 'locked'),
+    (LO, 'guard key != nil, case', 'guard case', 'the key is forgotten when nobody reads any more', 'locked'),
     (OU, 'for (c, pid) in open where pid != 0 && !helpers.contains(pid) { shutdown(c, SHUT_RDWR) }', '', 'who has come in before is turned out', 'locked'),
     (OU, '!settled || pid == 0 || helpers.contains(pid), ', '', 'another program does not get in, though it knows the address', 'locked'),
     (OU, '!settled || pid == 0 || helpers.contains(pid), ', '!settled || pid == 0, ', 'FAT32 on sectors of 4096 bytes: macOS reads it', 'locked'),
@@ -385,10 +390,10 @@ KEEP = [  # the same with the files kept; the last word is the part of `images` 
     (Z, 'do { try o.show() } catch { o.drop() }', '_ = o', 'files are written and deleted, and Finder has it again', 'locked'),
     (LP, '    guard try found().1.bsd == part.bsd else { throw Trouble.changed }\n', '', 'another partition is there by the time of the password', 'locked'),
     (LP, 'guard now.serial == d.serial, now.size', 'guard now.size', 'no password of macOS, another disk: not opened', 'locked'),
-    (LP, '(now.writable ? t.open : t.openToRead)', 't.open', 'the work goes on to the end', 'locked'),
+    (LP, '(now.writable ? t.open : t.openToRead)', 't.open', 'a card with its switch on: its files are seen', 'locked'),
     (LP, ' where Outlet.isDead(dead.port) {', ' {', 'an app that is alive keeps its disk', 'locked'),
     (B, '                for p in d.partitions { try Opened.of(p)?.close(comesBack: false) }\n', '', 'ejected while it is open: it is locked first', 'locked'),
-    (B, '        forgetGone()\n', '', 'the window: taken out, and nothing is left', 'locked'),
+    (B, '        forgetGone(new)\n', '', 'the window: taken out, and nothing is left', 'locked'),
     (LO, 'secret.precomposedStringWithCanonicalMapping', 'secret', 'typed as two characters is the same', 'locked'),
     (R, 'found.isDisguised = format == .fat32 &&', 'found.isDisguised = format == .hfs &&', 'it looks like a full FAT32, and it is known for what it is', 'locked'),
 ]
@@ -426,10 +431,13 @@ def run(case, part=None):
         return red
 
 def eject(folder):
-    """The images of checks that did not come to the end. Only those from their own folder."""
+    """The images of checks that did not come to the end. Only those from their own folder, and unlocked disks that nobody serves any more."""
+    def dead(line):
+        m = re.search(r'http://127\.0\.0\.1:(\d+)/silidisk-', line)
+        with socket.socket() as s: return bool(m) and s.connect_ex(('127.0.0.1', int(m[1]))) != 0
     mine = False
     for l in sp.run(['hdiutil', 'info'], capture_output=True, text=True).stdout.splitlines():
-        if l.startswith('image-path'): mine = folder in l
+        if l.startswith('image-path'): mine = folder in l or dead(l)
         if mine and l.startswith('/dev/disk') and 's' not in l.split()[0][9:]: sp.run(['hdiutil', 'detach', l.split()[0], '-force'], capture_output=True)
 
 def look(case):

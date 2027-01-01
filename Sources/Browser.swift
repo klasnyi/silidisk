@@ -29,7 +29,8 @@ struct Work {
             long({
                 if lock == nil { lock = try openLocked(d, p, t, images: images) }
                 try lock!.unlock(secret)
-                try Opened(p, lock!).show()
+                // The password was right: whatever goes wrong now is not about it.
+                do { try Opened(p, lock!).show() } catch { throw BitLocker.Problem.notShown }
             }, disks: disks) { done(lock, $0, $1) }
         }
     }
@@ -139,10 +140,10 @@ final class Browser: NSSplitViewController {
     /// Something has happened to the disks.
     func update(_ all: [Disk]) {
         let new = all.filter { $0.id != ejected }  // a late event may still tell about it
+        forgetGone(new)
         guard new != disks else { return }
         let old = disks
         disks = new
-        forgetGone()
         guard page != .work else { return }
         let now = new.first { $0.id == shown?.id }
         let added = new.first { d in d.kind != .builtIn && !old.contains { $0.id == d.id } }
@@ -229,8 +230,7 @@ final class Browser: NSSplitViewController {
                 ]))
         } else {
             let format = button(L("Format Disk…")) { [unowned self] in showChoice(d, .disk) }
-            let isOpened = d.partitions.contains(where: \.isOpened)
-            format.isEnabled = d.writable && !d.raid && !isOpened
+            format.isEnabled = d.writable && !d.raid && !d.isOpened
             body.append(
                 box([
                     row([
@@ -239,7 +239,7 @@ final class Browser: NSSplitViewController {
                             text(
                                 d.raid
                                     ? Format.raid.note
-                                    : isOpened ? L("Lock the partition again first.")
+                                    : d.isOpened ? L("While a partition is unlocked, the sizes, formats and names of the partitions cannot be changed. Lock it first.")
                                     : d.writable
                                         ? L("Deletes all files on the disk and prepares it for Windows, a Mac or a TV.")
                                             + (d.logical
@@ -383,10 +383,10 @@ final class Browser: NSSplitViewController {
         }
         var buttons: [NSView] = []
         if p.format != nil, p.format != .raid, !p.isDisguised { buttons.append(button(L("Open")) { [unowned self] in open(p) }) }
-        if !d.locked, p.format == nil && !p.isOpened || p.isDisguised { buttons.append(button(L("Open with a Password…")) { [unowned self] in showSecret(d, p) }) }
+        if !d.locked, p.mayBeLocked { buttons.append(button(L("Open with a Password…")) { [unowned self] in showSecret(d, p) }) }
         if p.isOpened { buttons.append(button(L("Lock")) { [unowned self] in closeLocked(d, p) }) }
-        if !d.locked, d.writable, !p.isOpened, p.canBeRenamed { buttons.append(button(L("Rename…")) { [unowned self] in showNewName(d, p) }) }
-        if d.divisible, !p.isOpened {
+        if !d.locked, d.writable, !d.isOpened, p.canBeRenamed { buttons.append(button(L("Rename…")) { [unowned self] in showNewName(d, p) }) }
+        if d.divisible {
             // The only partition: formatting the whole disk does the same and makes the right table.
             if d.pieces.count > 1 { buttons.append(button(L("Format…")) { [unowned self] in showChoice(d, .partition(p)) }) }
             buttons.append(button(L("Delete…")) { [unowned self] in showConsent(d, .delete(p)) })

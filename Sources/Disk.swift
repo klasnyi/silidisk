@@ -130,7 +130,9 @@ struct Disk: Equatable {
     /// All of the disk is meant, not only the first of its partitions.
     var whole: String { partitions.count == 1 || model.isEmpty ? name : model }
     /// Logical partitions of Windows lie inside another one that macOS does not show.
-    var divisible: Bool { !locked && !raid && writable && table != .none && !logical }
+    /// The app itself holds the disk then, and macOS lets nobody change its table.
+    var divisible: Bool { !locked && !raid && writable && table != .none && !logical && !isOpened }
+    var isOpened: Bool { partitions.contains(where: \.isOpened) }
     var title: String { (model.isEmpty ? kind.title : "\(kind.title) \(model)") + ", " + bytes(size) }
 }
 

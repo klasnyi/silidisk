@@ -66,15 +66,16 @@ The other partitions of the disk do not change by a byte. For NTFS they are disc
 
 ## Disks locked with BitLocker
 
-macOS does not know such disks at all: the app shows “The format is not recognised” and the button “Open with a Password…”. Type the password or the 48 digits of the recovery key, and then, in a window of macOS, the password of an administrator of the Mac. If BitLocker is paused on the disk, or has no password yet, leave the field empty: it opens without one, as in Windows. Without the password of the Mac nobody is let to the disk, so the app cannot tell beforehand whether it is BitLocker. The exception is a flash drive with FAT32 that Windows has locked so that its older versions can read it: on a Mac it looks like a full one with a small program on it, and the app calls it what it is.
+macOS does not know such disks at all: the app shows “The format is not recognised” and the button “Open with a Password…”. Type the password or the 48 digits of the recovery key, and then, in a window of macOS, the password of an administrator of the Mac. If BitLocker is paused on the disk, or has no password yet, leave the field empty: it opens without one, as in Windows. Without the password of the Mac nobody is let to the disk, so the app cannot tell beforehand whether it is BitLocker. The exception is a flash drive with FAT32 that Windows has locked so that its older versions can read it: on a Mac it looks like a full one with a small program on it, and the app calls it what it is as soon as macOS has connected it.
 
 - Finder gets the disk only for reading, whatever its format is, and only as long as the app is open. That is on purpose: macOS writes to the places where BitLocker keeps its keys as soon as they look free, and after that nobody could open the disk, with any password.
 - Files on NTFS are changed with “Change Files…”, as on any other NTFS disk, see above. They are encrypted on the way. What would touch the places of BitLocker is refused, and the three copies of its records are compared before: if they differ, the disk is only read.
 - A disk that Windows has not finished locking or unlocking is refused: a part of it is encrypted and a part is not, and only Windows knows which. Connect it to that computer and wait for the end.
+- While a partition is open, the sizes, formats and names of the partitions of that disk cannot be changed: lock it first.
 - “Lock”, ejecting the disk in Finder or quitting the app locks it again. The password is not kept, the key is only in memory.
 - While the disk is open, its files can be read by the programs of this Mac, like those of any connected disk. macOS takes them from the app over an address of this Mac only; other programs of yours that ask there are turned away. Those of another person who is signed in to this Mac at the same time are not: the system does not tell the app about them.
 
-Windows has unlocked disks with files the app had written, in every way of encryption it offers, checked them with `chkdsk` and compared every file. The power was cut off in the checks at thousands of moments: no file was lost.
+Windows has unlocked disks with files the app had written, in every way of encryption it offers, checked them with `chkdsk` and compared every file. The power was cut off in the checks at thousands of moments while files were written, and more than two hundred of the disks left behind were checked by Windows itself: no file was lost.
 
 ## Install
 
@@ -130,7 +131,7 @@ It downloads the NTFS engine, builds it and puts the app into `build/Silidisk.ap
 Partitions are checked the same way, and Windows opens the disks they are on: formats, files, `chkdsk`.
 Keeping the files is checked on disks made by macOS and by Windows: the app is killed at every step, the disk is pulled out, formatting fails, bytes of the copy are changed, and all files have to be there in the end or be named.
 Files on NTFS go there and back, names are taken, the room ends, the disk is pulled out in the middle of a file; macOS compares every file, and Windows checks the disk with `chkdsk`.
-`./build.sh guards` takes 375 protections out of a copy of the code, one at a time, and makes sure the checks notice each. One of them is left out on your own Mac: without it macOS would erase whatever disk is connected in those seconds. On GitHub all of them run.
+`./build.sh guards` takes 380 protections out of a copy of the code, one at a time, and makes sure the checks notice each. One of them is left out on your own Mac: without it macOS would erase whatever disk is connected in those seconds. On GitHub all of them run.
 
 ## Thanks
 

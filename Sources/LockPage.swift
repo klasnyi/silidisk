@@ -19,7 +19,7 @@ func openLocked(_ d: Disk, _ p: Partition, _ t: Tools, images: Bool) throws -> B
         return (now, same)
     }
     let (now, part) = try found()
-    guard part.format == nil || part.isDisguised else { throw Trouble.changed }
+    guard part.mayBeLocked else { throw Trouble.changed }
     func back() { if part.isDisguised { try? t.diskutil(["mount", part.bsd]) { _ in } } }
     if !part.mounts.isEmpty {
         do { try t.diskutil(["unmount", part.bsd]) { _ in } } catch {
@@ -34,11 +34,15 @@ func openLocked(_ d: Disk, _ p: Partition, _ t: Tools, images: Bool) throws -> B
         throw error
     }
     let lock = BitLocker(fd, part.size, now.sector)
-    // shortcut: when the app quits there is no time for this, and macOS shows that program again only when the disk is connected anew.
     lock.after = back
     // The window with the password may have stayed open for long.
     guard try found().1.bsd == part.bsd else { throw Trouble.changed }
     return lock
+}
+
+extension Partition {
+    /// Not recognised, or a FAT32 that is not connected: one with BitLocker under it is known only when it is.
+    var mayBeLocked: Bool { !isOpened && (format == nil || isDisguised || format == .fat32 && mounts.isEmpty) }
 }
 
 extension BitLocker.Problem {
@@ -48,13 +52,17 @@ extension BitLocker.Problem {
         case .secret: L("This password or key does not fit.")
         case .unfinished: L("Windows has not finished locking or unlocking this disk. Connect it to that computer and wait until Windows is done.")
         case .unknown: L("It was locked in a way of an old Windows, or in one the app does not know. Open it in Windows.")
+        case .onlyKey: L("There is no password on this disk, only a recovery key of 48 digits. It is not the password one signs in to Windows with. Its owner finds the key in the Microsoft account: account.microsoft.com/devices/recoverykey")
+        case .notShown: L("The password fits, but macOS has not taken the disk. Try once more. If that does not help, restart the Mac.")
+        case .unreadable: L("The disk cannot be read. Connect it again, to another port if there is one.")
+        case .changed: L("The disk has been disconnected or replaced. Nothing has been changed: check the disk and start again.")
         case .damaged: L("What BitLocker keeps on the disk is damaged. Connect it to a computer with Windows: it may be able to repair that.")
         }
     }
 }
 
 extension Browser {
-    func showSecret(_ asked: Disk, _ p: Partition, typed: String = "", wrong: Bool = false) {
+    func showSecret(_ asked: Disk, _ p: Partition, typed: String = "", problem: BitLocker.Problem? = nil) {
         guard let d = disks.first(where: { $0.id == asked.id }) else { return start() }
         turn(.secret, d)
         let title = L("Password or recovery key")
@@ -65,8 +73,8 @@ extension Browser {
         hidden.setAccessibilityLabel(title)
         hidden.widthAnchor.constraint(equalToConstant: 420).isActive = true
         seen.isHidden = true
-        let hint = text(wrong ? BitLocker.Problem.secret.words : "", 12, .systemRed)
-        hint.isHidden = !wrong
+        let hint = text(problem?.words ?? "", 12, .systemRed)
+        hint.isHidden = problem == nil
         func secret() -> String { seen.isHidden ? hidden.stringValue : seen.stringValue }
         let open = primary(button(L("Open")) { [unowned self] in unlock(shown ?? d, p, secret()) })
         (hidden.changed, seen.changed) = ({ hint.isHidden = true }, { hint.isHidden = true })
@@ -95,11 +103,13 @@ extension Browser {
             guard let here = now.first(where: { $0.id == d.id }) else { return start() }
             guard let error else { return showDisk(here) }
             switch error {
-            case BitLocker.Problem.secret: showSecret(here, p, typed: secret, wrong: true)
+            // The disk stays open, and macOS does not ask for its password again.
+            case let problem as BitLocker.Problem where [.secret, .onlyKey, .notShown].contains(problem): showSecret(here, p, typed: secret, problem: problem)
             case let problem as BitLocker.Problem: showDisk(here, .lock(problem))
             case Trouble.busy(let pids): showDisk(here, .held(work.holders(here, pids), changing: true))
             case Trouble.password: showDisk(here, .lock(nil))
-            default: showDisk(here, .closed)
+            case Trouble.gone, Trouble.changed: showDisk(here, .lock(.changed))
+            default: showDisk(here, .lock(.unreadable))
             }
         }
     }
@@ -137,8 +147,8 @@ extension Browser {
     }
 
     /// The disk was taken out while it was open.
-    func forgetGone() {
-        let there = Set(disks.flatMap(\.partitions).map(\.id))
+    func forgetGone(_ now: [Disk]) {
+        let there = Set(now.flatMap(\.partitions).map(\.id))
         let gone = Opened.everything.filter { !there.contains($0.id) }
         if !gone.isEmpty { DispatchQueue.global(qos: .userInitiated).async { gone.forEach { $0.drop() } } }
     }

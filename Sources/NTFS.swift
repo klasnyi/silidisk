@@ -37,7 +37,7 @@ final class NTFS {
         if let lock {
             // Locked again meanwhile: without the key the disk is noise.
             try lock.withKey { key in
-                guard key != nil else { throw Refused(code: EBADF, why: "locked") }
+                guard key != nil, lock.isSame else { throw Refused(code: EBADF, why: "locked") }
                 try open(key)
             }
         } else { try open(nil) }

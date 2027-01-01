@@ -57,6 +57,14 @@ func checkLockTroubles(_ folder: String, _ vhd: String, _ password: String) thro
         try s.work { v in _ = try Carrier.makeFolder("до сна", in: DiskPlace.root, v) }
         try s.place.volume.forget()
         try s.work { v in _ = try Carrier.makeFolder("после сна", in: DiskPlace.root, v) }
+        // Windows has had the disk meanwhile, has begun to unlock it and stopped.
+        try s.place.volume.forget()
+        var was = [UInt8](repeating: 0, count: 512)
+        pread(o.lock.fd, &was, 512, 0)
+        let half = was[..<160] + [0x3B, 0x4D, 0xA8, 0x92, 0x80, 0xDD, 0x0E, 0x4D, 0x9E, 0x4E, 0xB1, 0xE3, 0x28, 0x4E, 0xAE, 0xD8] + was[176...]
+        pwrite(o.lock.fd, Array(half), 512, 0)
+        check("the lock is not what it was before sleep: nothing is written", (try? s.work { v in _ = try Carrier.makeFolder("зря", in: DiskPlace.root, v) }) == nil)
+        pwrite(o.lock.fd, was, 512, 0)
         try s.close()
     }
     check("the Mac has slept in the middle: the work goes on", ["до сна", "после сна"].allSatisfy { FileManager.default.fileExists(atPath: seen(i).mounts[0] + "/" + $0) })
@@ -154,9 +162,9 @@ func checkLockTroubles(_ folder: String, _ vhd: String, _ password: String) thro
 private func checkOddOnes(_ folder: String, _ vhd: String, _ password: String, _ image: () -> Image, _ unlocked: (Image) throws -> Opened) throws {
     func disk(_ i: Image) -> Disk { Opened.fill([i.disk], readDisks())[0] }
     try autoreleasepool {
-        let i = Image(folder, copyOf: vhd, ["-readonly"]), o = try unlocked(i), s = Stage("", [disk(i)], sampleWork())
-        check("a card with its switch on: its files are seen, and nothing is offered but that", !i.disk.writable && disk(i).partitions[0].mounts.count == 1 && s.find(L("Open")) != nil && s.find(L("Change Files…")) == nil && s.texts.contains { $0.contains(L("It can only be read on a Mac so far, as long as this app is open.")) }, "\(s.texts)")
-        try o.close()
+        let i = Image(folder, copyOf: vhd, ["-readonly"]), o = try? unlocked(i), s = Stage("", [disk(i)], sampleWork())
+        check("a card with its switch on: its files are seen, and nothing is offered but that", o != nil && !i.disk.writable && disk(i).partitions[0].mounts.count == 1 && s.find(L("Open")) != nil && s.find(L("Change Files…")) == nil && s.texts.contains { $0.contains(L("It can only be read on a Mac so far, as long as this app is open.")) }, "\(s.texts)")
+        try o?.close()
     }
     try autoreleasepool {
         let (a, b) = (image(), image()), (one, two) = (try unlocked(a), try unlocked(b))
@@ -173,9 +181,9 @@ private func checkOddOnes(_ folder: String, _ vhd: String, _ password: String, _
             try f.seek(toOffset: start + number(records + 56))
             try f.write(contentsOf: Data(repeating: 9, count: 8192))
         }
-        let o = try unlocked(i), s = Stage("", [disk(i)], sampleWork())
-        check("unlocked, and macOS cannot read it: the password is not blamed", disk(i).partitions[0].isOpened && s.texts.contains(L("It is unlocked, but macOS cannot read its format")) && s.find(L("Lock")) != nil && s.find(L("Open with a Password…")) == nil, "\(s.texts)")
-        try o.close()
+        let o = try? unlocked(i), s = Stage("", [disk(i)], sampleWork())
+        check("unlocked, and macOS cannot read it: the password is not blamed", o != nil && disk(i).partitions[0].isOpened && s.texts.contains(L("It is unlocked, but macOS cannot read its format")) && s.find(L("Lock")) != nil && s.find(L("Open with a Password…")) == nil, "\(s.texts)")
+        try o?.close()
     }
     autoreleasepool {
         // As Windows leaves a disk it has stopped half way with: the rest of its records tells of a finished one.
@@ -238,18 +246,17 @@ private func checkOddOnes(_ folder: String, _ vhd: String, _ password: String, _
         let bytes = Data((0..<3_000_000).map { UInt8(truncatingIfNeeded: $0 * 7) })
         try bytes.write(to: URL(fileURLWithPath: readDisks().first { $0.bsd == made }!.partitions[0].mounts[0] + "/film.bin"))
         run("/usr/sbin/diskutil", "eject", made)
-        let fd = open(file, O_RDONLY)
-        let outlet = try Outlet(600 << 20, helped: true) { at, b in guard at % 4096 == 0, b.count % 4096 == 0, pread(fd, b.baseAddress, b.count, at) == b.count else { throw POSIXError(.EIO) } }
-        let name = try Opened.attach(outlet.address, 4096)
-        outlet.settle()
-        let d = readDisks().first { $0.bsd == name }
+        let lock = BitLocker(open(file, O_RDONLY), 600 << 20, 4096)
+        lock.isPlain = true
+        let others = Set(readDisks().map(\.id)), o = Opened(Partition(label: "", size: 600 << 20, used: nil, format: nil, id: 1), lock)
+        try o.show()
+        let d = readDisks().first { $0.image && !others.contains($0.id) }, name = d?.bsd ?? "none"
+        let address = run("/usr/bin/hdiutil", "info").out.split(separator: "\n").first { $0.hasPrefix("image-path") && $0.contains("127.0.0.1") }.map { String($0.split(separator: " ").last!) } ?? "none"
         check("\(kind) on sectors of 4096 bytes: macOS reads it", d?.sector == 4096 && (try? Data(contentsOf: URL(fileURLWithPath: (d?.partitions.first?.mounts.first ?? "/nowhere") + "/film.bin"))) == bytes, "\(String(describing: d))")
         // For this very address hdiutil tells of the disk that is there already, and makes no other one.
-        let disks = readDisks().count, stranger = run("/usr/bin/hdiutil", "attach", "-readonly", "-nomount", "-imagekey", "diskimage-class=CRawDiskImage", outlet.address)
-        check("\(kind) on sectors of 4096 bytes: others are not let in", run("/usr/bin/curl", "-s", "-r", "0-511", outlet.address).code != 0 && readDisks().count == disks && (stranger.code != 0 || stranger.out.contains("/dev/\(name) ")), stranger.out)
-        run("/usr/sbin/diskutil", "eject", name)
-        outlet.close()
-        close(fd)
+        let disks = readDisks().count, stranger = run("/usr/bin/hdiutil", "attach", "-readonly", "-nomount", "-imagekey", "diskimage-class=CRawDiskImage", address)
+        check("\(kind) on sectors of 4096 bytes: others are not let in", run("/usr/bin/curl", "-s", "-r", "0-511", address).code != 0 && readDisks().count == disks && (stranger.code != 0 || stranger.out.contains("/dev/\(name) ")), stranger.out)
+        try o.close()
     }
 }
 
@@ -283,15 +290,52 @@ private func checkNumbers(_ folder: String, _ image: () -> Image, _ unlocked: (I
         }
     }
 
+    autoreleasepool {
+        // macOS has taken the disk, and the app has not seen it: what nobody reads does not stay in Finder.
+        let i = image()
+        Opened.isLost = true
+        let failed = (try? unlocked(i)) == nil
+        Opened.isLost = false
+        check("the disk was not shown: nothing of it stays", failed && addresses() == others && Opened.everything.isEmpty, "\(addresses())")
+        i.detach(force: true)
+    }
+
+    try autoreleasepool {
+        // The disk does not answer, and while the app waits for it, its number goes to another one.
+        let i = image(), o = try unlocked(i), number = behind()!.bsd
+        BitLocker.slow = { sleep(6) }
+        let fd = open("/dev/r" + number, O_RDONLY)
+        DispatchQueue.global().async { var b = [UInt8](repeating: 0, count: 1 << 20); _ = pread(fd, &b, b.count, 40 << 20); close(fd) }
+        usleep(300_000)
+        let done = DispatchGroup()
+        DispatchQueue.global().async(group: done) { o.drop() }
+        usleep(500_000)
+        for _ in 0..<20 where readDisks().contains(where: { $0.bsd == number }) { run("/usr/bin/hdiutil", "detach", "/dev/" + number, "-force") }
+        let other = Image(folder, "40m")
+        other.layout("MBR", "ExFAT", "OTHER", "R")
+        let root = other.disk.partitions[0].mounts[0], early = done.wait(timeout: .now()) == .timedOut
+        check("the app still waits, and another disk has the number", early && other.bsd == number, "\(early) \(other.bsd) \(number)")
+        done.wait()
+        BitLocker.slow = {}
+        check("a disk that did not answer is dropped, and the other one is left alone", other.connected != nil && other.disk.partitions[0].mounts == [root] && Opened.everything.isEmpty && addresses() == others)
+        other.detach(force: true)
+        i.detach(force: true)
+    }
+
     // The same with descriptors: the server is closed twice, and a file opened in between stays open.
     let bytes = Data(count: 1 << 20), o = try Outlet(1 << 20) { at, b in bytes.withUnsafeBytes { b.copyMemory(from: .init(rebasing: $0[Int(at)..<Int(at) + b.count])) } }
-    /// What a program gets that asks for the first bytes over a connection of its own.
+    /// What a program gets that asks for the first bytes over a connection of its own. The ten bytes come after the head, and what
+    /// is left of them would look like an answer to the next question.
     func ask(_ c: Int32, _ head: String) -> String {
         _ = head.withCString { send(c, $0, strlen($0), 0) }
-        var b = [UInt8](repeating: 0, count: 300), limit = timeval(tv_sec: 3, tv_usec: 0)
+        var b = [UInt8](repeating: 0, count: 300), limit = timeval(tv_sec: 3, tv_usec: 0), got = Data()
         setsockopt(c, SOL_SOCKET, SO_RCVTIMEO, &limit, 16)
-        let n = recv(c, &b, b.count, 0)
-        return n > 0 ? String(decoding: b[..<n], as: UTF8.self) : ""
+        while got.range(of: Data("\r\n\r\n".utf8)).map({ got.count - $0.upperBound < 10 }) ?? true {
+            let n = recv(c, &b, b.count, 0)
+            guard n > 0 else { break }
+            got.append(contentsOf: b[..<n])
+        }
+        return String(decoding: got, as: UTF8.self)
     }
     func connected() -> Int32 {
         let c = socket(AF_INET, SOCK_STREAM, 0), port = UInt16(o.address.split(separator: ":").last!.prefix { $0.isNumber })!
@@ -336,6 +380,9 @@ private func checkNumbers(_ folder: String, _ image: () -> Image, _ unlocked: (I
         key.release()
         readers.wait()
         key.release()
+        // The number of its descriptor has gone to somebody else.
+        let taken = (0..<20).map { _ in Darwin.open("/dev/null", O_RDONLY) }
+        defer { taken.forEach { Darwin.close($0) } }
         check("the key is forgotten when nobody reads any more, and then it opens nothing", key.key == nil && (try? key.share()) == nil && { var b = [UInt8](repeating: 0, count: 512); return (try? b.withUnsafeMutableBytes { try key.read(0, $0) }) == nil }())
         check("files are not asked for with a key that is gone", { do { _ = try Shelf(i.disk, i.disk.partitions[0], o, ownTools, images: true); return false } catch { return error as? Trouble == .gone } }())
     }

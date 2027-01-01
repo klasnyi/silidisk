@@ -120,7 +120,7 @@ func sampleWork(
         unlock: { d, p, lock, secret, done in
             let lock = lock ?? BitLocker(-1, p.size, 512)
             let ends: [String: Error] = [
-                "wrong": BitLocker.Problem.secret, "other": BitLocker.Problem.plain, "half": BitLocker.Problem.unfinished, "no": Trouble.password, "busy": Trouble.busy([]), "odd": Trouble.failed(nil),
+                "wrong": BitLocker.Problem.secret, "other": BitLocker.Problem.plain, "half": BitLocker.Problem.unfinished, "no": Trouble.password, "busy": Trouble.busy([]), "odd": Trouble.failed(nil), "gone": Trouble.gone, "key": BitLocker.Problem.onlyKey, "shown": BitLocker.Problem.notShown,
             ]
             after(1) {
                 if ends[secret] == nil {
