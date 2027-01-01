@@ -26,6 +26,14 @@ jobs:
           name: ntfs
           path: ntfs
           retention-days: 3
+  # The last Windows that still makes disks an older one can read.
+  lock:
+    runs-on: windows-2022
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: Checks
       - run: pwsh Checks/locked.ps1 make locked
       - uses: actions/upload-artifact@v4
         with:
@@ -33,7 +41,7 @@ jobs:
           path: locked
           retention-days: 3
   mac:
-    needs: source
+    needs: [source, lock]
     runs-on: macos-26
     timeout-minutes: 75
     strategy:
