@@ -127,7 +127,7 @@ func checkLockTroubles(_ folder: String, _ vhd: String, _ password: String) thro
     work.unlock = Work.unlocking(t2, images: true, all)
     let s = Stage("", all(), work)
     _ = DiskWatcher(all) { s.browser.update($0) }
-    func until(_ good: () -> Bool) -> Bool { for _ in 0..<400 where !good() { s.wait(0.05) }; return good() }
+    func until(_ good: () -> Bool) -> Bool { (0..<400).contains { _ in good() || { s.wait(0.05); return false }() } }
     s.press(L("Open with a Password…"))
     s.write("не тот")
     s.press(L("Open"))
@@ -139,6 +139,7 @@ func checkLockTroubles(_ folder: String, _ vhd: String, _ password: String) thro
     Opened.isLost = false
     s.press(L("Open"))
     check("the window: the disk is open, and has its name", until { s.texts.contains("LOCKED") && s.find(L("Lock")) != nil }, "\(s.texts)")
+    check("the window: Finder has it", until { all().first?.partitions[0].mounts.isEmpty == false })  // on a busy Mac it takes longer
     // The person quits while another app reads a file there.
     let root = all()[0].partitions[0].mounts[0], reader = Process()
     (reader.executableURL, reader.arguments) = (URL(fileURLWithPath: "/usr/bin/tail"), ["-f", root + "/one.txt"])
@@ -156,6 +157,8 @@ func checkLockTroubles(_ folder: String, _ vhd: String, _ password: String) thro
     check("«yes»: it is locked, and the app quits", s.browser.leave { replied = $0 } == .terminateLater && until { replied == true } && Opened.everything.isEmpty && addresses() == others, "\(String(describing: replied))")
     reader.terminate()
     s.browser.showDisk(all()[0])
+    // The list is as it was before until macOS tells of the change.
+    check("the window: locked, and it may be opened again", until { s.find(L("Open with a Password…")) != nil }, "\(s.texts)")
     s.press(L("Open with a Password…"))
     s.write(password)
     s.press(L("Open"))
@@ -257,6 +260,10 @@ private func checkOddOnes(_ folder: String, _ vhd: String, _ password: String, _
         let bytes = Data((0..<3_000_000).map { UInt8(truncatingIfNeeded: $0 * 7) })
         try bytes.write(to: URL(fileURLWithPath: readDisks().first { $0.bsd == made }!.partitions[0].mounts[0] + "/film.bin"))
         run("/usr/sbin/diskutil", "eject", made)
+        let free = try FileHandle(forWritingTo: URL(fileURLWithPath: file))
+        try free.seek(toOffset: 500 << 20)
+        try free.write(contentsOf: bytes)
+        try free.close()
         let lock = BitLocker(open(file, O_RDONLY), 600 << 20, 4096)
         lock.isPlain = true
         let others = Set(readDisks().map(\.id)), o = Opened(Partition(label: "", size: 600 << 20, used: nil, format: nil, id: 1), lock)
@@ -264,6 +271,20 @@ private func checkOddOnes(_ folder: String, _ vhd: String, _ password: String, _
         let d = readDisks().first { $0.image && !others.contains($0.id) }, name = d?.bsd ?? "none"
         let address = run("/usr/bin/hdiutil", "info").out.split(separator: "\n").first { $0.hasPrefix("image-path") && $0.contains("127.0.0.1") }.map { String($0.split(separator: " ").last!) } ?? "none"
         check("\(kind) on sectors of 4096 bytes: macOS reads it", d?.sector == 4096 && (try? Data(contentsOf: URL(fileURLWithPath: (d?.partitions.first?.mounts.first ?? "/nowhere") + "/film.bin"))) == bytes, "\(String(describing: d))")
+        // After a long silence the connection may be gone: here both ends are in reach, and it is cut.
+        let port = UInt16(address.split(separator: ":").last!.prefix { $0.isNumber }) ?? 0
+        var cut = 0
+        for c in Int32(3)..<256 {
+            var (here, there) = (sockaddr_in(), sockaddr_in()), (n, m) = (socklen_t(MemoryLayout<sockaddr_in>.size), socklen_t(MemoryLayout<sockaddr_in>.size))
+            let mine = withUnsafeMutablePointer(to: &here) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { getsockname(c, $0, &n) == 0 } }
+                && withUnsafeMutablePointer(to: &there) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { getpeername(c, $0, &m) == 0 } }
+            if mine, UInt16(bigEndian: here.sin_port) == port, shutdown(c, SHUT_RDWR) == 0 { cut += 1 }
+        }
+        let from = FileHandle(forReadingAtPath: "/dev/r" + name)
+        try? from?.seek(toOffset: 500 << 20)  // what was read before, macOS would have in memory
+        let again = try? from?.read(upToCount: 4096 * 700)
+        try? from?.close()
+        check("\(kind) on sectors of 4096 bytes: the connection is cut, and macOS comes in again", cut > 0 && again == bytes.prefix(4096 * 700), "\(cut) \(again?.count ?? -1)")
         // For this very address hdiutil tells of the disk that is there already, and makes no other one.
         let disks = readDisks().count, stranger = run("/usr/bin/hdiutil", "attach", "-readonly", "-nomount", "-imagekey", "diskimage-class=CRawDiskImage", address)
         check("\(kind) on sectors of 4096 bytes: others are not let in", run("/usr/bin/curl", "-s", "-r", "0-511", address).code != 0 && readDisks().count == disks && (stranger.code != 0 || stranger.out.contains("/dev/\(name) ")), stranger.out)

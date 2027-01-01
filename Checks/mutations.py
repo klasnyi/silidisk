@@ -127,7 +127,7 @@ CASES = [ # file, what is there, what instead, the check that must notice
     (G, 'func readAgain() { if case .told = panel { read(panel) } else { read() } }', 'func readAgain() { read() }', 'and it is still said when the Mac wakes up'),
     (G, '                pressed?.isEnabled = false\n', '', 'pressed twice, it is done once'),
     (G, 'rest.forEach { $0.2(error ?? KeepTrouble.stopped) }', '', 'one fails: the others are not begun'),
-    (O, '        guard let page = filesPage else {\n            then?()\n            return\n        }', '        guard let page = filesPage else { return }', 'the app quits all the same'),
+    (O, 'guard let page = filesPage else { return letGo() }', 'guard let page = filesPage else { return }', 'the disk is gone before the answer'),
     (U, 'fileNameForType _: String) -> String { (p.userInfo as! Thing).name }', 'fileNameForType _: String) -> String { shown((p.userInfo as! Thing).name) }', 'Finder is given a name with «:»'),
     (U, 'done(error == nil && access(url.path, F_OK) == 0 ? nil : CocoaError(.userCancelled))', 'done(error)', 'a file that has not come is not promised as done'),
     (G, 'unread = done == nil ? nil : told', 'unread = nil', 'the trouble with the first is not hidden by the second'),
@@ -365,7 +365,8 @@ KEEP = [  # the same with the files kept; the last word is the part of `images` 
     (I, 'let write = try t.inTable(fd, d, p.start, size)\n    said(', 'let write = { try t.inTable(fd, d, p.start, size)() }\n    said(', 'it is known before the files move', 'sizes-gpt'),
     (C, '(p.format?.purpose == .mac ? 4 : 1) * Gap.step', 'Gap.step', 'larger up to the end of the disk', 'sizes-mac'),
     # Locked with BitLocker, real disks from Windows
-    (OP, 'readDisks().first { $0.id == image && $0.image }', 'readDisks().last { $0.image }', 'another disk with the same number is left alone', 'locked'),
+    # Only the number is remembered, as it was once.
+    (OP, 'readDisks().first { $0.id == image && $0.image }', '{ () -> Disk? in enum Seen { static var number: [UInt64: String] = [:] }; let all = readDisks(); if let d = all.first(where: { $0.id == image }) { Seen.number[image] = d.bsd; return d }; return all.first { $0.image && $0.bsd == Seen.number[image] } }()', 'another disk with the same number is left alone', 'locked'),
     (OP, 'every.first(where: { $0.id == image })', 'every.last(where: { $0.image })', 'nothing of another disk is shown in its place', 'locked'),
     (OP, 'DispatchQueue.global(qos: .userInitiated).async { o.ejected(image) }\n', '_ = o\n', 'look: ejected in Finder, it is locked again', 'locked'),
     (OP, 'try sector == 512\n', 'try sector > 0\n', 'FAT32 on sectors of 4096 bytes: macOS reads it', 'locked'),
@@ -389,7 +390,7 @@ KEEP = [  # the same with the files kept; the last word is the part of `images` 
     (LO, 'guard key != nil, case', 'guard case', 'the key is forgotten when nobody reads any more', 'locked'),
     (OU, 'for (c, pid) in open where pid != 0 && !helpers.contains(pid) { shutdown(c, SHUT_RDWR) }', '', 'who has come in before is turned out', 'locked'),
     (OU, '!settled || pid == 0 || helpers.contains(pid), ', '', 'another program does not get in, though it knows the address', 'locked'),
-    (OU, '!settled || pid == 0 || helpers.contains(pid), ', '!settled || pid == 0, ', 'FAT32 on sectors of 4096 bytes: macOS reads it', 'locked'),
+    (OU, '!settled || pid == 0 || helpers.contains(pid), ', '!settled || pid == 0, ', 'the connection is cut, and macOS comes in again', 'locked'),
     (OU, 'what.count == 3, what[1] == "/\\(secret).img"', 'what.count == 3', 'another address: nothing of the disk', 'locked'),
     (OU, '                guard last >= at else { return }\n', '', 'a range that runs back: nothing of the disk', 'locked'),
     (Z, '        try o.hide()\n', '', 'while the files are changed here, Finder does not have it', 'locked'),
@@ -425,7 +426,8 @@ def run(case, part=None):
         red = []
         os.mkdir(f'{t}/i')
         for words in [['images', f'{t}/i', part]] if part else [['guards', ''], ['real', '']]:
-            p = sp.Popen([f'{t}/p', *words, '-AppleLanguages', '(ru)', '-AppleLocale', 'ru_RU'], stdout=sp.PIPE, stderr=sp.DEVNULL, text=True)
+            said = open(f'{t}/said', 'w+')  # why it fell
+            p = sp.Popen([f'{t}/p', *words, '-AppleLanguages', '(ru)', '-AppleLocale', 'ru_RU'], stdout=sp.PIPE, stderr=said, text=True)
             late = threading.Timer(3600 if part in LONG else 900 if case else 1500, p.kill); late.start()  # without a protection the app may wait for ever
             last = ''
             for last in p.stdout:
@@ -433,7 +435,7 @@ def run(case, part=None):
                 if case and part and red and case[3] in red[-1]:  # noticed: the rest of the part would only take time
                     p.kill(); p.wait(); late.cancel(); eject(t); return red
             late.cancel()
-            if 'passed' not in last and 'failed' not in last: red.append('did not come to the end: ' + last.strip()[:200]); eject(t)
+            if 'passed' not in last and 'failed' not in last: said.seek(0); red.append(f'did not come to the end: {last.strip()[:200]} {said.read()[-300:]}'); eject(t)
         return red
 
 def eject(folder):
