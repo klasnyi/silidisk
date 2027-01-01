@@ -292,7 +292,8 @@ private func checkMacToTheEnd(_ folder: String) {
     var trouble = attempt(i, 1200 * MB)
     check("APFS alone, smaller: every file is there", trouble == nil && told(rootOf(i)) == was, "\(String(describing: trouble)) \(i.disk.partitions)")
     trouble = attempt(i, i.disk.most(i.disk.partitions[0]))
-    check("APFS alone, larger up to the end of the disk: it is done, and it is said so", trouble == nil && i.disk.gaps.isEmpty && told(rootOf(i)) == was, "\(String(describing: trouble)) \(i.disk.partitions) \(i.disk.gaps)")
+    let now = told(rootOf(i))
+    check("APFS alone, larger up to the end of the disk: it is done, and it is said so", trouble == nil && i.disk.gaps.isEmpty && now == was, "\(String(describing: trouble)) \(difference(was, now)) \(i.disk.partitions) \(i.disk.gaps)")
 }
 
 /// A container of APFS beside is a disk of its own for macOS, and it has to let go of this one too.
