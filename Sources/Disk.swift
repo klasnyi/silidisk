@@ -65,6 +65,7 @@ struct Partition: Equatable {
     var isShort: Bool { length.map { $0 + 4 << 20 < size } ?? false }
     var free: Int64? { used.map { (isShort ? length! : size) - $0 } }
     var isOpened = false  // locked with BitLocker, and the person has given the password
+    var isDisguised = false  // locked with BitLocker, and in place of its files one sees a full FAT32 with a program for an older Windows
     var everything = 1  // how many volumes there are, connected or not, shown or not
     var name: String { label.isEmpty ? L("Untitled") : label }
 }

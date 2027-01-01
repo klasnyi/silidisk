@@ -26,6 +26,12 @@ jobs:
           name: ntfs
           path: ntfs
           retention-days: 3
+      - run: pwsh Checks/locked.ps1 make locked
+      - uses: actions/upload-artifact@v4
+        with:
+          name: locked
+          path: locked
+          retention-days: 3
   mac:
     needs: source
     runs-on: macos-26
@@ -35,19 +41,31 @@ jobs:
       matrix:  # as few as fit into the time: a job that waits for a Mac longer than a quarter of an hour is cancelled
         parts:
           - guards-ru guards-en real formats trouble replaced window mbr refused broken single
-          - gpt partitions keep returns writing pulled carrying page ntfs
+          - gpt partitions keep returns writing pulled carrying page ntfs locked
           - sizes-mbr sizes-table
           - sizes-gpt
           - sizes-copy sizes-mac
     env:
       SILIDISK_NTFS: ${{ github.workspace }}/ntfs
+      SILIDISK_LOCKED: ${{ github.workspace }}/locked
+      SILIDISK_RESULTS: ${{ github.workspace }}/results
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           name: ntfs
           path: ntfs
-      - run: ./build.sh check 1 ${{ matrix.parts }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: locked
+          path: locked
+      - run: mkdir results; ./build.sh check 1 ${{ matrix.parts }}
+      - uses: actions/upload-artifact@v4
+        if: always() && contains(matrix.parts, 'locked')
+        with:
+          name: results
+          path: results
+          retention-days: 3
   disks:
     runs-on: macos-26
     timeout-minutes: 20
@@ -78,3 +96,18 @@ jobs:
           name: disks
           path: disks
       - run: python Checks/windows.py disks
+  # Disks Windows has locked and the app has written to.
+  unlocked:
+    needs: mac
+    if: always()
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: Checks
+      - uses: actions/download-artifact@v4
+        with:
+          name: results
+          path: results
+      - run: pwsh Checks/locked.ps1 judge results

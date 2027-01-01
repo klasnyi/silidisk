@@ -353,6 +353,11 @@ final class Browser: NSSplitViewController {
             symbol(p.format == nil ? "questionmark.circle.fill" : "circle.fill", p.format == nil ? 18 : 11, DiskBar.color(i, p), width: 18))
         let words: [NSView]
         switch p.format {
+        case _ where p.isDisguised:
+            words = [
+                label(L("Locked with BitLocker"), 13, .semibold),
+                text(L("Windows has locked it with a password. Without it only a small program for an older Windows is seen here, and no files.")),
+            ]
         case nil where p.isOpened:
             words = [label(L("It is unlocked, but macOS cannot read its format"), 13, .semibold), text(L("Connect the disk to the computer where it was used."))]
         case nil:
@@ -374,8 +379,8 @@ final class Browser: NSSplitViewController {
             ]
         }
         var buttons: [NSView] = []
-        if p.format != nil, p.format != .raid { buttons.append(button(L("Open")) { [unowned self] in open(p) }) }
-        if !d.locked, d.writable, p.format == nil, !p.isOpened { buttons.append(button(L("Open with a Password…")) { [unowned self] in showSecret(d, p) }) }
+        if p.format != nil, p.format != .raid, !p.isDisguised { buttons.append(button(L("Open")) { [unowned self] in open(p) }) }
+        if !d.locked, d.writable, p.format == nil && !p.isOpened || p.isDisguised { buttons.append(button(L("Open with a Password…")) { [unowned self] in showSecret(d, p) }) }
         if p.isOpened { buttons.append(button(L("Lock")) { [unowned self] in closeLocked(d, p) }) }
         if !d.locked, d.writable, !p.isOpened, p.canBeRenamed { buttons.append(button(L("Rename…")) { [unowned self] in showNewName(d, p) }) }
         if d.divisible, !p.isOpened {

@@ -125,7 +125,7 @@ enum Job: Equatable {
 
 extension Partition {
     /// One name, and macOS or the engine knows how to change it.
-    var canBeRenamed: Bool { format?.purpose != nil && volumes.count < 2 }
+    var canBeRenamed: Bool { format?.purpose != nil && volumes.count < 2 && !isDisguised }
 }
 
 extension Disk {

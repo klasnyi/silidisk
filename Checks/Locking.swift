@@ -1,6 +1,6 @@
 import Foundation
 
-private struct Key: Decodable { var name: String, fs: String, method: String, password: String, recovery: String, sha256: String }
+private struct Key: Decodable { var name: String, fs: String, method: String, password: String, recovery: String, sha256: String, disguised: Bool? }
 
 /// Disks Windows has locked with BitLocker, in the folder SILIDISK_LOCKED. Files written here are judged by Windows afterwards, if there is a folder
 /// for the results in SILIDISK_RESULTS.
@@ -11,7 +11,7 @@ func checkLocked(_ folder: String) {
     }
     if data.starts(with: [0xEF, 0xBB, 0xBF]) { data.removeFirst(3) }
     let keys = try! JSONDecoder().decode([Key].self, from: data)
-    check("there are disks with every kind of lock", Set(keys.map(\.method)).count >= 4 && Set(keys.map { $0.fs.lowercased() }).count == 3, "\(keys.map(\.name))")
+    check("there are disks with every kind of lock", Set(keys.map { $0.method.lowercased() }).count >= 4 && Set(keys.map { $0.fs.lowercased() }).count == 3, "\(keys.map(\.name))")
     for k in keys {
         autoreleasepool { do { try checkLock(folder, from, k, all["SILIDISK_RESULTS"]) } catch { check("\(k.name): the work goes on to the end", false, "\(error)") } }
     }
@@ -26,17 +26,19 @@ private func images() -> [String] {
 
 private func checkLock(_ folder: String, _ from: String, _ k: Key, _ results: String?) throws {
     print("Locked with BitLocker: \(k.name)")
-    let i = Image(folder, copyOf: "\(from)/\(k.name).vhd"), before = sum(i.file), others = images()
-    let d = i.disk, p = d.partitions[0]
+    let i = Image(folder, copyOf: "\(from)/\(k.name).vhd"), others = images(), looks = k.disguised == true
+    if looks { run("/usr/sbin/diskutil", "mount", "readOnly", i.disk.partitions[0].bsd) }
+    let before = sum(i.file), d = i.disk, p = d.partitions[0]
     for bsd in [d.bsd, p.bsd] { chmod("/dev/r" + bsd, 0o600) }
-    check("macOS does not know what it is", p.format == nil && p.mounts.isEmpty)
-    let lock = try openLocked(d, p, ownTools, images: true)
+    check(looks ? "it looks like a full FAT32, and it is known for what it is" : "macOS does not know what it is", looks ? p.isDisguised && p.format == .fat32 && !p.canBeRenamed : p.format == nil && p.mounts.isEmpty && !p.isDisguised, "\(p)")
+    var lock: BitLocker! = try openLocked(d, p, ownTools, images: true)
     func refusal(_ secret: String) -> BitLocker.Problem? { do { try lock.unlock(secret); return nil } catch { return error as? BitLocker.Problem } }
     check("another password does not open it", refusal(k.password + "1") == .secret && refusal(String(k.recovery.dropLast(6)) + "000011") == .secret)
     check("the recovery key opens it, also without dashes", refusal(k.recovery) == nil && refusal(k.recovery.filter(\.isNumber)) == nil)
     try lock.unlock(k.password)
 
-    let o = Opened(p, lock)
+    var o: Opened! = Opened(p, lock)
+    lock = nil
     try o.show()
     let there = shownDisk(i).partitions[0], root = there.mounts.first ?? "/nowhere"
     check("the name, the format and the space are those of what was locked", there.label == "LOCKED" && there.format?.name.lowercased() == k.fs.lowercased() && there.used != nil && there.isOpened && there.size == p.size && there.id == p.id, "\(there)")
@@ -45,6 +47,7 @@ private func checkLock(_ folder: String, _ from: String, _ k: Key, _ results: St
     let address = images().first { !others.contains($0) } ?? ""
     check("another program does not get in, though it knows the address", run("/usr/bin/curl", "-s", "-r", "0-511", address).code != 0 && run("/usr/sbin/diskutil", "image", "attach", "--readOnly", address).code != 0, address)
 
+    var left: [String: String] = [:]
     if there.format == .ntfs {
         let s = try Shelf(d, there, o, ownTools, images: true)
         check("while the files are changed here, Finder does not have it", images() == others && s.onlyRead == nil)
@@ -58,6 +61,7 @@ private func checkLock(_ folder: String, _ from: String, _ k: Key, _ results: St
         check("the folders BitLocker needs are not shown", try !s.place.inside(DiskPlace.root).0.contains { $0.name.hasPrefix("System") })
         try s.close()
         let now = shownDisk(i).partitions[0].mounts.first ?? "/nowhere"
+        for f in run("/usr/bin/find", now, "-type", "f", "-not", "-path", "*/System Volume Information/*").out.split(separator: "\n").map(String.init) { left[String(f.dropFirst(now.count + 1)).precomposedStringWithCanonicalMapping] = sum(f).uppercased() }
         check("files are written and deleted, and Finder has it again", wrong == nil && told(now + "/Ёлки и йод") == told(mine + "/Ёлки и йод") && sum(now + "/film.mkv") == sum(mine + "/film.mkv")
             && !FileManager.default.fileExists(atPath: now + "/one.txt") && sum(now + "/Folder/three.bin").uppercased() == k.sha256, "\(String(describing: wrong))")
     }
@@ -65,11 +69,16 @@ private func checkLock(_ folder: String, _ from: String, _ k: Key, _ results: St
     do { try o.close(); check("a file is open there: it is not locked", false) } catch { check("a file is open there: it is not locked", { if case Trouble.busy = error { true } else { false } }() && Opened.of(p) != nil && !(shownDisk(i).partitions[0].mounts.isEmpty), "\(error)") }
     try held?.close()
     try o.close()
-    check("locked again: macOS does not know it any more", shownDisk(i).partitions[0].format == nil && images() == others && Opened.of(p) == nil)
+    o = nil
+    for _ in 0..<50 where looks && i.disk.partitions[0].mounts.isEmpty { usleep(100_000) }
+    check("locked again: it is what it was", shownDisk(i).partitions[0].format == p.format && i.disk.partitions[0].isDisguised == looks && images() == others && Opened.of(p) == nil)
     run("/usr/bin/hdiutil", "detach", i.bsd)
     if k.fs.lowercased() == "ntfs" {
-        if let results { try FileManager.default.copyItem(atPath: i.file, toPath: "\(results)/\(k.name).vhd") }
-    } else {
+        if let results {
+            try FileManager.default.copyItem(atPath: i.file, toPath: "\(results)/\(k.name).vhd")
+            try JSONEncoder().encode(left).write(to: URL(fileURLWithPath: "\(results)/\(k.name).json"))
+        }
+    } else if !looks {
         check("not a byte of the disk has changed", sum(i.file) == before)
     }
 }

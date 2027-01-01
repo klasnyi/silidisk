@@ -435,6 +435,9 @@
 "It was locked in a way of an old Windows, or in one the app does not know. Open it in Windows." = "Он закрыт способом старой Windows или таким, которого программа не знает. Откройте его в Windows.";
 "Hide" = "Скрыть";
 "Lock" = "Закрыть";
+"Locked with BitLocker" = "Закрыт BitLocker";
+"locked with BitLocker" = "закрыт BitLocker";
+"Windows has locked it with a password. Without it only a small program for an older Windows is seen here, and no files." = "Windows закрыла его паролем. Без пароля здесь видна только маленькая программа для старых Windows, а файлов не видно.";
 "Lock the partition again first." = "Сначала закройте открытый раздел.";
 "Locking “%@”" = "Закрываем «%@»";
 "Only an administrator may look at a disk that macOS does not know." = "Диск, которого macOS не знает, открывают только администратору.";

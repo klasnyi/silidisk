@@ -14,11 +14,27 @@ final class SecretField: NSSecureTextField, NSTextFieldDelegate {
 func openLocked(_ d: Disk, _ p: Partition, _ t: Tools, images: Bool) throws -> BitLocker {
     func found() throws -> (Disk, Partition) {
         let now = try verified(d, t, images)
-        guard let same = now.partitions.first(where: { $0.start == p.start && $0.size == p.size }), same.format == nil else { throw Trouble.changed }
+        guard let same = now.partitions.first(where: { $0.start == p.start && $0.size == p.size }), same.format == p.format else { throw Trouble.changed }
         return (now, same)
     }
     let (now, part) = try found()
-    let lock = BitLocker(try t.open("/dev/r" + part.bsd), part.size, now.sector)
+    guard part.format == nil || part.isDisguised else { throw Trouble.changed }
+    func back() { if part.isDisguised { try? t.diskutil(["mount", part.bsd]) { _ in } } }
+    if part.isDisguised {
+        do { try t.diskutil(["unmount", part.bsd]) { _ in } } catch {
+            var only = now
+            only.partitions = [part]
+            throw withHolders(error, only)
+        }
+    }
+    let fd: Int32
+    do { fd = try t.open("/dev/r" + part.bsd) } catch {
+        back()
+        throw error
+    }
+    let lock = BitLocker(fd, part.size, now.sector)
+    // shortcut: when the app quits there is no time for this, and macOS shows that program again only when the disk is connected anew.
+    lock.after = back
     // The window with the password may have stayed open for long.
     guard try found().1.bsd == part.bsd else { throw Trouble.changed }
     return lock

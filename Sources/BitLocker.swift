@@ -13,12 +13,15 @@ final class BitLocker {
     }
     let fd: Int32, size: Int64, sector: Int
     private(set) var key: UnsafeMutableRawPointer?
+    /// What macOS gets back when the disk is let go.
+    var after: (() -> Void)?
 
     /// Takes the descriptor of the partition over.
     init(_ fd: Int32, _ size: Int64, _ sector: Int) { (self.fd, self.size, self.sector) = (fd, size, sector) }
     deinit {
         if let key { disks_forget_lock(key) }
         close(fd)
+        if let after { DispatchQueue.global(qos: .userInitiated).async(execute: after) }
     }
 
     /// The password, or the 48 digits of the recovery key.

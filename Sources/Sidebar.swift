@@ -81,7 +81,7 @@ final class Sidebar: NSViewController, NSTableViewDataSource, NSTableViewDelegat
             let format =
                 d.partitions.isEmpty
                 ? L("no partitions")
-                : d.partitions.count > 1 ? L("\(d.partitions.count) partitions") : d.partitions[0].format?.name ?? L("not recognised")
+                : d.partitions.count > 1 ? L("\(d.partitions.count) partitions") : d.partitions[0].isDisguised ? L("locked with BitLocker") : d.partitions[0].format?.name ?? L("not recognised")
             let lines = NSStackView(views: [label(d.name, 13, .medium), label("\(bytes(d.size)), \(format)", 11)])
             lines.orientation = .vertical
             lines.alignment = .leading

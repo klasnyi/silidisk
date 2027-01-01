@@ -182,6 +182,8 @@ private func partition(_ p: Media, _ volumes: [Media], _ container: String, _ mo
         start: p.base, id: p.id, bsd: p.bsd, container: container, volumes: volumes.map(\.bsd), mounts: mounts,
         mounted: mounted)
     (found.length, found.block) = (length, format == .ntfs ? space.map { Int64($0.f_bsize) } : nil)
+    // Only a full one is looked into: for that macOS may ask the person whether the app may see the files of the disk.
+    found.isDisguised = format == .fat32 && found.free == 0 && mounts.first.map { access($0 + "/BitLockerToGo.exe", F_OK) == 0 } == true
     return found
 }
 
