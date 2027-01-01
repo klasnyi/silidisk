@@ -124,10 +124,20 @@ extension Browser {
 
     /// Unlocked disks that the app has left behind when it was killed: nobody reads them any more, and Finder shows an error.
     static func sweep() {
-        let said = (try? output("/usr/bin/hdiutil", ["info"])) ?? ""
-        for m in said.matches(of: #/http://127\.0\.0\.1:([0-9]+)/silidisk-[-0-9A-F]+\.img(?:(?!image-path)[\s\S])*?\/dev\/(disk[0-9]+)/#) where !Outlet.answers(UInt16(m.output.1) ?? 0) {
-            try? runDiskutil(["unmountDisk", "force", String(m.output.2)]) { _ in }
-            try? runDiskutil(["eject", String(m.output.2)]) { _ in }
+        /// The number of the disk behind this address as it is right now.
+        func disks() -> [(port: UInt16, bsd: String)] {
+            let said = (try? output("/usr/bin/hdiutil", ["info"])) ?? ""
+            return said.components(separatedBy: "image-path").compactMap { one in
+                guard let m = one.firstMatch(of: #/^ *: http://127\.0\.0\.1:([0-9]+)/silidisk-[-0-9A-F]+\.img/#), let port = UInt16(m.output.1), let d = one.firstMatch(of: #/\/dev\/(disk[0-9]+)/#) else { return nil }
+                return (port, String(d.output.1))
+            }
+        }
+        for dead in disks() where Outlet.isDead(dead.port) {
+            for command in [["unmountDisk", "force"], ["eject"]] {
+                // Its number may belong to another disk by now.
+                guard let now = disks().first(where: { $0.port == dead.port }) else { break }
+                try? runDiskutil(command + [now.bsd]) { _ in }
+            }
         }
     }
 

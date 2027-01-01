@@ -20,7 +20,7 @@ final class Shelf {
     init(_ d: Disk, _ p: Partition, _ o: Opened, _ t: Tools, images: Bool) throws {
         (disk, partition, tools, opened) = (try verified(d, t, images), p, t, o)
         try o.hide()
-        do { (place, isRootWhole) = try Self.start(NTFS(dup(o.lock.fd), o.lock.size, o.lock.sector, writable: true, lock: o.lock)) } catch {
+        do { (place, isRootWhole) = try Self.start(NTFS(o.lock.share(), o.lock.size, o.lock.sector, writable: true, lock: o.lock)) } catch {
             Self.back(p, o, t)
             throw error
         }

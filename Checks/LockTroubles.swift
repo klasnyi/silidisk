@@ -125,6 +125,27 @@ func checkLockTroubles(_ folder: String, _ vhd: String, _ password: String) thro
     s.write(password)
     s.press(L("Open"))
     check("the window: the disk is open, and has its name", until { s.texts.contains("LOCKED") && s.find(L("Lock")) != nil }, "\(s.texts)")
+    // The person quits while another app reads a file there.
+    let root = all()[0].partitions[0].mounts[0], reader = Process()
+    (reader.executableURL, reader.arguments) = (URL(fileURLWithPath: "/usr/bin/tail"), ["-f", root + "/one.txt"])
+    reader.standardOutput = FileHandle.nullDevice
+    try reader.run()
+    _ = until { Opened.everything.first?.isInUse == true }
+    var (answer, questions, replied) = (false, 0, nil as Bool?)
+    s.browser.asked = { questions += 1; $0(answer) }
+    check("the window: a file is read there and the person quits: it is asked, and «no» changes nothing", s.browser.leave { replied = $0 } == .terminateLater && replied == false && questions == 1 && !s.browser.busy && Opened.everything.count == 1 && !all()[0].partitions[0].mounts.isEmpty && s.find(L("Lock")) != nil)
+    s.browser.filesPage = FilesPage(all()[0], all()[0].partitions[0], sampleFiles(), s.browser)
+    replied = nil
+    check("the same with the files of a disk open", s.browser.leave { replied = $0 } == .terminateLater && replied == false && questions == 2 && !s.browser.busy && s.browser.filesPage != nil)
+    s.browser.filesPage = nil
+    (answer, replied) = (true, nil)
+    check("«yes»: it is locked, and the app quits", s.browser.leave { replied = $0 } == .terminateLater && until { replied == true } && Opened.everything.isEmpty && addresses() == others, "\(String(describing: replied))")
+    reader.terminate()
+    s.browser.showDisk(all()[0])
+    s.press(L("Open with a Password…"))
+    s.write(password)
+    s.press(L("Open"))
+    _ = until { s.find(L("Lock")) != nil }
     w.pull()
     check("the window: taken out, and nothing is left", until { s.browser.page == .empty && Opened.everything.isEmpty && addresses() == others }, "\(s.browser.page) \(Opened.everything.count) \(addresses())")
 }
@@ -170,7 +191,7 @@ private func checkOddOnes(_ folder: String, _ vhd: String, _ password: String, _
         try bytes.write(to: URL(fileURLWithPath: readDisks().first { $0.bsd == made }!.partitions[0].mounts[0] + "/film.bin"))
         run("/usr/sbin/diskutil", "eject", made)
         let fd = open(file, O_RDONLY)
-        let outlet = try Outlet(600 << 20) { at, b in guard at % 4096 == 0, b.count % 4096 == 0, pread(fd, b.baseAddress, b.count, at) == b.count else { throw POSIXError(.EIO) } }
+        let outlet = try Outlet(600 << 20, helped: true) { at, b in guard at % 4096 == 0, b.count % 4096 == 0, pread(fd, b.baseAddress, b.count, at) == b.count else { throw POSIXError(.EIO) } }
         let name = try Opened.attach(outlet.address, 4096)
         outlet.settle()
         let d = readDisks().first { $0.bsd == name }
@@ -251,6 +272,25 @@ private func checkNumbers(_ folder: String, _ image: () -> Image, _ unlocked: (I
     usleep(200_000)
     check("closed twice: descriptors that others have got meanwhile stay open", mine.allSatisfy { fcntl($0, F_GETFD) >= 0 })
     mine.forEach { Darwin.close($0) }
+
+    // Somebody still reads while the key is being forgotten.
+    try autoreleasepool {
+        let i = image(), o = try unlocked(i), key = o.lock
+        let readers = DispatchGroup()
+        for n in 0..<8 {
+            DispatchQueue.global().async(group: readers) {
+                var b = [UInt8](repeating: 0, count: 1 << 16)
+                for k in 0..<400 { try? b.withUnsafeMutableBytes { try key.read(Int64((n * 400 + k) % 1000) << 16, $0) } }
+            }
+        }
+        usleep(3000)
+        o.drop()
+        key.release()
+        readers.wait()
+        key.release()
+        check("the key is forgotten when nobody reads any more, and then it opens nothing", key.key == nil && (try? key.share()) == nil && { var b = [UInt8](repeating: 0, count: 512); return (try? b.withUnsafeMutableBytes { try key.read(0, $0) }) == nil }())
+        check("files are not asked for with a key that is gone", { do { _ = try Shelf(i.disk, i.disk.partitions[0], o, ownTools, images: true); return false } catch { return error as? Trouble == .gone } }())
+    }
 
     // The app was killed: another one comes, and Finder does not keep a disk that nobody reads.
     let i = image()

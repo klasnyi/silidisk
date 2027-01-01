@@ -147,31 +147,35 @@ extension Browser {
 
     /// The person quits. Files that go on being copied are asked about, and the partition is never left without macOS.
     func leave(_ reply: @escaping (Bool) -> Void) -> NSApplication.TerminateReply {
-        guard let page = filesPage else {
-            if busy { return .terminateCancel }
-            return lockAll(reply) ? .terminateNow : .terminateLater
+        guard filesPage != nil || !busy else { return .terminateCancel }
+        guard filesPage != nil || !Opened.everything.isEmpty else { return .terminateNow }
+        // Everything is asked before anything is done: after «Go On» all is as it was.
+        func lock() {
+            guard !Opened.everything.isEmpty else { return reply(true) }
+            turn(.work, shown)
+            message("lock.fill", .controlAccentColor, L("Locking the disks"), nil, [])
+            DispatchQueue.global(qos: .userInitiated).async {
+                Opened.everything.forEach { $0.drop() }
+                DispatchQueue.main.async { reply(true) }
+            }
         }
-        func close() { page.stop { [unowned self] in closeFiles(then: { [unowned self] in if lockAll(reply) { reply(true) } }, stays: { [unowned self] in
-            view.window?.makeKeyAndOrderFront(nil)  // it may have been closed, and there it is said
-            reply(false)
-        }) } }
-        guard page.carrier != nil else {
-            close()
-            return .terminateLater
+        func close() {
+            guard let page = filesPage else { return lock() }
+            page.stop { [unowned self] in closeFiles(then: lock, stays: { [unowned self] in
+                view.window?.makeKeyAndOrderFront(nil)  // it may have been closed, and there it is said
+                reply(false)
+            }) }
         }
-        confirm(L("Files are being copied or deleted. Stop and quit?"), L("What is done already stays."), L("Stop and Quit")) { yes in yes ? close() : reply(false) }
+        func askFiles() {
+            guard filesPage?.carrier != nil else { return close() }
+            confirm(L("Files are being copied or deleted. Stop and quit?"), L("What is done already stays."), L("Stop and Quit")) { yes in yes ? close() : reply(false) }
+        }
+        // Finder has an unlocked disk only as long as the app is there.
+        if Opened.everything.contains(where: \.isInUse) {
+            view.window?.makeKeyAndOrderFront(nil)
+            confirm(L("Files on the unlocked disk are in use. Lock it and quit?"), L("What is being copied from it in Finder will stop. Nothing on the disk will change."), L("Lock and Quit")) { yes in yes ? askFiles() : reply(false) }
+        } else { askFiles() }
         return .terminateLater
-    }
-    /// Finder has an unlocked disk only as long as the app is there. `false`: files are in use, the person is asked, and `reply` hears the answer.
-    private func lockAll(_ reply: @escaping (Bool) -> Void) -> Bool {
-        let busy = Opened.everything.filter { (try? $0.close()) == nil }
-        guard !busy.isEmpty else { return true }
-        view.window?.makeKeyAndOrderFront(nil)
-        confirm(L("Files on the unlocked disk are in use. Lock it and quit?"), L("What is being copied from it in Finder will stop. Nothing on the disk will change."), L("Lock and Quit")) { yes in
-            if yes { busy.forEach { $0.drop() } }
-            reply(yes)
-        }
-        return false
     }
     private func confirm(_ title: String, _ note: String, _ yes: String, _ answer: @escaping (Bool) -> Void) {
         if let asked { return asked(answer) }

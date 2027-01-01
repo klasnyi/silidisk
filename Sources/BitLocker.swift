@@ -12,16 +12,24 @@ final class BitLocker {
         }
     }
     let fd: Int32, size: Int64, sector: Int
-    private var isReleased = false
+    private var isReleased = false, readers = pthread_rwlock_t()
     private(set) var key: UnsafeMutableRawPointer?
     /// What macOS gets back when the disk is let go.
     var after: (() -> Void)?
 
     /// Takes the descriptor of the partition over.
-    init(_ fd: Int32, _ size: Int64, _ sector: Int) { (self.fd, self.size, self.sector) = (fd, size, sector) }
-    deinit { release() }
-    /// The key is forgotten and the disk is let go. Nobody may be reading it any more.
+    init(_ fd: Int32, _ size: Int64, _ sector: Int) {
+        (self.fd, self.size, self.sector) = (fd, size, sector)
+        pthread_rwlock_init(&readers, nil)
+    }
+    deinit {
+        release()
+        pthread_rwlock_destroy(&readers)
+    }
+    /// The key is forgotten and the disk is let go. If somebody still waits for a disk that does not answer, that happens when nobody does.
     func release() {
+        guard pthread_rwlock_trywrlock(&readers) == 0 else { return }
+        defer { pthread_rwlock_unlock(&readers) }
         guard !isReleased else { return }
         isReleased = true
         if let key { disks_forget_lock(key) }
@@ -43,7 +51,16 @@ final class BitLocker {
 
     /// Whole sectors of what is behind the lock; any thread may ask.
     func read(_ at: Int64, _ to: UnsafeMutableRawBufferPointer) throws {
+        pthread_rwlock_rdlock(&readers)
+        defer { pthread_rwlock_unlock(&readers) }
         var why = [CChar](repeating: 0, count: 256)
         guard let key, disks_read_locked(key, fd, 0, UInt64(at), to.baseAddress, to.count, &why, why.count) == 0 else { throw POSIXError(.EIO) }
+    }
+    /// For the files on NTFS: the same disk, open once more.
+    func share() throws -> Int32 {
+        pthread_rwlock_rdlock(&readers)
+        defer { pthread_rwlock_unlock(&readers) }
+        guard key != nil, case let new = dup(fd), new >= 0 else { throw Trouble.gone }
+        return new
     }
 }

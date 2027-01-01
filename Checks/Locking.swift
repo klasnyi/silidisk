@@ -76,6 +76,23 @@ private func checkLock(_ folder: String, _ from: String, _ k: Key, _ results: St
     try held?.close()
     try o.close()
     o = nil
+    if looks {
+        // Ejected while it is open, what macOS saw before does not come back in the middle of that.
+        let again = Image(folder, copyOf: "\(from)/\(k.name).vhd")
+        for _ in 0..<3 where again.connected != nil {
+            run("/usr/sbin/diskutil", "mount", again.disk.partitions[0].bsd)
+            for bsd in [again.disk.bsd] + again.disk.partitions.map(\.bsd) { chmod("/dev/r" + bsd, 0o600) }
+            let p = again.disk.partitions[0]
+            var lock: BitLocker! = try openLocked(again.disk, p, ownTools, images: true)
+            try lock.unlock(k.password)
+            try Opened(p, lock).show()
+            lock = nil
+            var trouble: Trouble?, done = false
+            Work.real.eject(shownDisk(again)) { (trouble, done) = ($0, true); _ = $1 }
+            while !done { RunLoop.main.run(until: Date() + 0.05) }
+            check("ejected at once, and nothing comes back", trouble == nil && again.connected == nil && Opened.everything.isEmpty, "\(String(describing: trouble))")
+        }
+    }
     for _ in 0..<50 where looks && i.disk.partitions[0].mounts.isEmpty { usleep(100_000) }
     check("locked again: it is what it was", shownDisk(i).partitions[0].format == p.format && i.disk.partitions[0].isDisguised == looks && images() == others && Opened.of(p) == nil)
     run("/usr/bin/hdiutil", "detach", i.bsd)

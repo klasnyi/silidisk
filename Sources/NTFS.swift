@@ -33,6 +33,8 @@ final class NTFS {
     }
     private func open() throws {
         var why: Int32 = 0
+        // Locked again meanwhile: without the key the disk is noise.
+        if let lock, lock.key == nil { throw Refused(code: EBADF, why: "locked") }
         try answer { disks_open_ntfs(fd, UInt64(start), UInt64(size), UInt32(sector), writable, lock?.key, &volume, &why, $0, $1) }
         onlyRead = nil
         if why != 0 { onlyRead = OnlyRead(rawValue: why) ?? .damaged }

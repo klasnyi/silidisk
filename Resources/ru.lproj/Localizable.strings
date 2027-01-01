@@ -433,6 +433,7 @@
 "It can only be read on a Mac so far, as long as this app is open." = "На Mac его пока можно только читать, и только пока открыта эта программа.";
 "Files on the unlocked disk are in use. Lock it and quit?" = "Файлы на открытом диске сейчас используются. Закрыть его и выйти?";
 "What is being copied from it in Finder will stop. Nothing on the disk will change." = "Копирование с него в Finder остановится. На самом диске ничего не изменится.";
+"Locking the disks" = "Закрываем диски";
 "Lock and Quit" = "Закрыть и выйти";
 "BitLocker keeps three copies of what it needs on the disk, and they are not the same any more. The files can be read. Copy them to another place, then turn BitLocker off and on again in Windows." = "BitLocker хранит на диске три копии своих записей, и они разошлись. Файлы прочитать можно. Скопируйте их в другое место, потом выключите и снова включите BitLocker в Windows.";
 "It is unlocked, but macOS cannot read its format" = "Раздел открыт, но macOS не может прочитать его формат";

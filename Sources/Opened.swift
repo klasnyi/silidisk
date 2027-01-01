@@ -6,7 +6,7 @@ import Foundation
 final class Opened {
     let lock: BitLocker, id: UInt64
     private let turn = NSRecursiveLock()  // one thing at a time: a disk may be taken out while it is being locked
-    private var outlet: Outlet?, waits = false  // somebody still waits for the disk: the key has to stay until then
+    private var outlet: Outlet?
     /// The record in IOKit of the disk macOS has got. Never its number: that goes to the next disk as soon as it is free.
     private var image: UInt64?
 
@@ -27,7 +27,7 @@ final class Opened {
     /// In Finder, only for reading.
     func show() throws {
         try turn.withLock {
-            let outlet = try Outlet(lock.size) { [lock] in try lock.read($0, $1) }
+            let outlet = try Outlet(lock.size, helped: lock.sector != 512) { [lock] in try lock.read($0, $1) }
             var new: Disk?
             do {
                 let name = try Self.attach(outlet.address, lock.sector)
@@ -87,30 +87,33 @@ final class Opened {
         }
     }
 
+    /// An app works with files there. Parts of macOS, which let go by themselves, do not count.
+    var isInUse: Bool { current.map { !holders($0, []).allSatisfy(\.brief) } ?? false }
+
     /// The disk is not there any more, or the app quits. Nothing can be lost: nothing was written from there.
-    func drop() {
+    func drop(comesBack: Bool = true) {
         turn.withLock {
-            forget()
             let d = current
             outlet?.close()
+            outlet = nil  // on a disk that does not answer it takes long, once is enough
             if let d {
                 try? runDiskutil(["unmountDisk", "force", d.bsd]) { _ in }
                 if let d = current { try? runDiskutil(["eject", d.bsd]) { _ in } }
             }
             gone()
-            end(true)
+            end(comesBack)
         }
     }
 
     private func gone() {
-        if outlet?.close() == false { waits = true }
+        outlet?.close()
         outlet = nil
         remember(nil)
     }
     private func end(_ comesBack: Bool) {
         forget()
         if !comesBack { lock.after = nil }
-        if !waits { lock.release() }
+        lock.release()
     }
 
     /// The name, the format and the space come from what is behind the lock.
@@ -139,7 +142,7 @@ final class Opened {
         turn.withLock {
             // It may have been given back by the app itself meanwhile.
             guard Self.guarded.withLock({ self.image == image }), current == nil else { return }
-            drop()
+            drop(comesBack: false)  // the person is going to take it out
         }
     }
 }

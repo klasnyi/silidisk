@@ -4,17 +4,18 @@ import Foundation
 /// The address is seen by everybody on this Mac. While the disk is being connected, programs of this user are let in, `diskutil` is
 /// one of them; after `settle` none of them is, and macOS still gets as many connections as it asks for.
 final class Outlet {
-    private let size: Int64, read: (Int64, UnsafeMutableRawBufferPointer) throws -> Void
+    private let size: Int64, helped: Bool, read: (Int64, UnsafeMutableRawBufferPointer) throws -> Void
     private let port: UInt16, secret = "silidisk-" + UUID().uuidString
     private let door: DispatchSourceRead, lock = NSLock(), serving = DispatchGroup()
     private var settled = false, closed = false
     private var open: [Int32: pid_t] = [:]  // connections, and the programs of this user that have made them; 0: macOS, or another person
     private var helpers: Set<pid_t> = []  // with sectors of another size macOS reads the disk by a helper that works for this user
     var address: String { "http://127.0.0.1:\(port)/\(secret).img" }
-    private static let most = 256
+    private static let most = 100  // an app may have 256 descriptors in all, and macOS asks for three dozen
 
-    init(_ size: Int64, _ read: @escaping (Int64, UnsafeMutableRawBufferPointer) throws -> Void) throws {
-        (self.size, self.read) = (size, read)
+    /// `helped`: macOS will read it by a helper of its own that works for this user.
+    init(_ size: Int64, helped: Bool = false, _ read: @escaping (Int64, UnsafeMutableRawBufferPointer) throws -> Void) throws {
+        (self.size, self.helped, self.read) = (size, helped, read)
         let server = socket(AF_INET, SOCK_STREAM, 0)
         guard server >= 0 else { throw POSIXError(.init(rawValue: errno) ?? .EIO) }
         var a = sockaddr_in(), n = socklen_t(MemoryLayout<sockaddr_in>.size)
@@ -46,30 +47,28 @@ final class Outlet {
     func settle() {
         lock.withLock {
             settled = true
-            helpers = Set(open.values.filter { $0 != 0 && executable($0)?.hasPrefix("/System/Library/PrivateFrameworks/DiskImages.framework/") == true })
+            helpers = Set(open.values.filter { helped && $0 != 0 && executable($0)?.hasPrefix("/System/Library/PrivateFrameworks/DiskImages.framework/") == true })
             for (c, pid) in open where pid != 0 && !helpers.contains(pid) { shutdown(c, SHUT_RDWR) }
         }
     }
 
-    /// Every connection ends: whoever reads gets an error, and macOS does not hang. `false`: the disk itself does not answer, and somebody
-    /// still waits for it.
-    @discardableResult
-    func close() -> Bool {
+    /// Every connection ends: whoever reads gets an error, and macOS does not hang.
+    func close() {
         lock.withLock {
             closed = true
             open.keys.forEach { shutdown($0, SHUT_RDWR) }
         }
         door.cancel()
-        return serving.wait(timeout: .now() + 20) == .success
+        _ = serving.wait(timeout: .now() + 20)  // longer only if the disk itself does not answer
     }
 
-    /// Somebody is there on this Mac: the app that shows the disk is alive.
-    static func answers(_ port: UInt16) -> Bool {
+    /// Nobody is there on this Mac: the app that has shown the disk is not alive.
+    static func isDead(_ port: UInt16) -> Bool {
         let c = socket(AF_INET, SOCK_STREAM, 0)
         defer { Darwin.close(c) }
         var a = sockaddr_in()
         (a.sin_family, a.sin_port, a.sin_addr.s_addr) = (sa_family_t(AF_INET), port.bigEndian, UInt32(0x7F00_0001).bigEndian)
-        return withUnsafePointer(to: &a) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { connect(c, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) } } == 0
+        return withUnsafePointer(to: &a) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { connect(c, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) } } != 0 && errno == ECONNREFUSED
     }
 
     private func meet(_ c: Int32, _ peer: UInt16) {
