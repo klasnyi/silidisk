@@ -58,7 +58,9 @@ foreach ($d in $disks) {
     $state = (Unlock-BitLocker -MountPoint $x -Password $secret).LockStatus
     chkdsk $x | Out-Host; $sound = $LASTEXITCODE -eq 0
     $got = @{}
-    Get-ChildItem "$x\" -Recurse -File -Force | Where-Object { $_.FullName -notlike "$x\System Volume Information*" -and $_.FullName -notlike "$x\`$RECYCLE.BIN*" } |
+    # Nobody is let into the folders of Windows itself.
+    Get-ChildItem "$x\" -Force | Where-Object Name -notin 'System Volume Information', '$RECYCLE.BIN' |
+        ForEach-Object { $_.PSIsContainer ? (Get-ChildItem -LiteralPath $_.FullName -Recurse -File -Force) : $_ } |
         ForEach-Object { $got[$_.FullName.Substring(3).Replace('\', '/')] = (Get-FileHash -LiteralPath $_.FullName).Hash }
     $wrong = @($want.Keys | Where-Object { $got[$_] -ne $want[$_] }) + @($got.Keys | Where-Object { -not $want.ContainsKey($_) })
     $good = $state -eq 'Unlocked' -and $sound -and -not $wrong -and $want.Count -gt 40
