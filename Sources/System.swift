@@ -253,7 +253,7 @@ func isBrief(_ pid: pid_t) -> Bool { holder(pid)?.brief ?? true }
 
 private func holder(_ pid: pid_t) -> Holder? {
     guard let path = executable(pid) else { return nil }
-    if path.hasSuffix("/loginwindow") { return Holder(name: L("while the screen is locked, macOS keeps disks connected"), brief: true) }
+    if path.hasSuffix("/loginwindow") { return Holder(name: L("macOS doesn’t eject disks while the screen is locked"), brief: true) }
     // A helper lives inside its app, a command belongs to the app it was started from.
     var p = pid
     while p > 1 {
@@ -265,12 +265,12 @@ private func holder(_ pid: pid_t) -> Holder? {
         p = info.kp_eproc.e_ppid
     }
     let name = (path as NSString).lastPathComponent
-    if name.hasPrefix("md") { return Holder(name: L("Spotlight, the search on this Mac"), brief: true) }
+    if name.hasPrefix("md") { return Holder(name: L("Spotlight"), brief: true) }
     if name.hasPrefix("backupd") { return Holder(name: "Time Machine", brief: true) }
-    if name.hasPrefix("fsck") { return Holder(name: L("the check of the disk after connecting"), brief: true) }
-    if path.lowercased().contains("quicklook") { return Holder(name: L("Quick Look, the file previews"), brief: true) }
-    if name.hasPrefix("diskimage") { return Holder(name: L("an image of a disk opened from here, eject it first")) }
-    return Holder(name: L("a background process, \(name)"))
+    if name.hasPrefix("fsck") { return Holder(name: L("disk check after connecting"), brief: true) }
+    if path.lowercased().contains("quicklook") { return Holder(name: L("Quick Look"), brief: true) }
+    if name.hasPrefix("diskimage") { return Holder(name: L("a disk image opened from this disk (eject it first)")) }
+    return Holder(name: L("background process \(name)"))
 }
 
 func executable(_ pid: pid_t) -> String? {

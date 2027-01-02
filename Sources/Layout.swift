@@ -9,11 +9,11 @@ extension Browser {
 
     func heading(_ title: String, _ note: String) -> NSView { column([label(title, 22, .bold), text(note)], spacing: 4) }
 
-    func header(_ d: Disk, _ buttons: [NSView]) -> NSView {
+    func header(_ d: Disk, _ name: NSView?, _ buttons: [NSView]) -> NSView {
         row(
             [
                 symbol(d.kind.symbol, 34, .controlAccentColor, width: 50),
-                column([label(d.name, 22, .bold), label(d.title, 13, .regular, .secondaryLabelColor)], spacing: 2),
+                column([name ?? label(d.name, 22, .bold), label(d.title, 13, .regular, .secondaryLabelColor)], spacing: 2),
             ] + buttons)
     }
 
@@ -28,12 +28,14 @@ extension Browser {
         pin(v, to: pages.view, NSEdgeInsets())
     }
 
-    /// The buttons stay in their place, a long page scrolls above them.
-    func show(_ body: [NSView], left: [NSView] = [], right: [NSView] = []) {
-        let v = NSView()
+    /// The buttons stay in their place, a long page scrolls above them. `last`: what the person has to read before pressing them is never scrolled away.
+    func show(_ body: [NSView], last: NSView? = nil, left: [NSView] = [], right: [NSView] = [], drop: (([String]) -> Void)? = nil) {
+        let v = DropPage()
+        v.drop = drop
         let inside = Flipped()
         let scroll = NSScrollView()
-        let footer = row(left + [spacer()] + right)
+        let buttons = row(left + [spacer()] + right)
+        let footer = last.map { column([$0, buttons], spacing: 16) } ?? buttons
         pin(column(body, spacing: 14), to: inside, NSEdgeInsets(top: 18, left: 28, bottom: 14, right: 28))
         scroll.drawsBackground = false
         scroll.hasVerticalScroller = true

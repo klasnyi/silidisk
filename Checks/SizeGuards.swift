@@ -6,13 +6,28 @@ func checkSizeGuards() {
     let GB: Int64 = 1_000_000_000
     let disk = toResize
     let (first, second) = (disk.partitions[0], disk.partitions[1])
-    func offers(_ d: Disk) -> Int { Stage("", [d], sampleWork([d])).count(L("Change Size…")) }
+    func offers(_ d: Disk) -> Int {
+        let s = Stage("", [d], sampleWork([d]))
+        s.browser.showDisk(d)  // that of the Mac is not shown by itself
+        return d.partitions.indices.filter { n in
+            s.choose(n)
+            return s.count(L("Change Partition Size…")) + s.count(L("Divide Disk…")) > 0
+        }.count
+    }
     func with(_ change: (inout Disk) -> Void) -> Disk {
         var d = disk
         change(&d)
         return d
     }
     check("it is offered for NTFS and exFAT", offers(disk) == 2)
+    let only = with { d in
+        d.partitions.removeLast()
+        d.partitions[0].size = 999 * GB / Gap.step * Gap.step
+        d.gaps = []
+    }
+    var s = Stage("", [only], sampleWork([only]))
+    s.press(L("Divide Disk…"))
+    check("the only partition: one divides the disk, and half of it is offered", s.count(L("Change Partition Size…")) == 0 && s.all(NameField.self)[0].stringValue.hasPrefix("499"), s.all(NameField.self)[0].stringValue)
     check("not on the disk of the Mac, on one that is write-protected, and on one with logical partitions", [with { $0.kind = .builtIn }, with { $0.writable = false }, with { $0.logical = true }].allSatisfy { offers($0) == 0 })
     check("not for exFAT that is not connected: its files could not be kept", offers(with { $0.partitions[1].mounts = [] }) == 1)
     check("not for NTFS on sectors of 4096 bytes", offers(with { $0.sector = 4096 }) == 1)
@@ -38,21 +53,21 @@ func checkSizeGuards() {
         w.keep = { _, _, _, _, _, _ in asked.append("keep") }
         return w
     }
-    var s = Stage("", [disk], work(disk))
-    s.press(L("Change Size…"), 1)
+    s = Stage("", [disk], work(disk))
+    s.press(L("Change Partition Size…"), of: 1)
     s.type("400")
     s.press(L("Change Size"))
     check("exFAT: its files go to this Mac first", asked == ["keep"], "\(asked)")
     asked = []
     s = Stage("", [disk], work(disk))
-    s.press(L("Change Size…"), 0)
+    s.press(L("Change Partition Size…"), of: 0)
     check("nothing is chosen yet: there is nothing to press", s.find(L("Change Size"))?.isEnabled == false)
     s.type("400")
     check("NTFS: not before the person has said that important files are copied", s.find(L("Change Size"))?.isEnabled == false)
-    s.press(L("Important files are copied to another place"))
+    s.press(L("Important files have been copied to another location"))
     check("now it can be done", s.find(L("Change Size"))?.isEnabled == true)
     s.type("100")
-    check("smaller than the files: it is said so, and cannot be pressed", s.find(L("Change Size"))?.isEnabled == false && s.texts.contains(L("The size is from \(bytes(s.browser.least(first))) to \(bytes(first.size)).")), "\(s.texts)")
+    check("smaller than the files: it is said so, and cannot be pressed", s.find(L("Change Size"))?.isEnabled == false && s.texts.contains(L("Allowed size: from \(bytes(s.browser.least(first))) to \(bytes(first.size)).")), "\(s.texts)")
     s.type("abc")
     check("not a number", s.find(L("Change Size"))?.isEnabled == false)
     s.type("400")
@@ -61,14 +76,14 @@ func checkSizeGuards() {
 
     asked = []
     s = Stage("", [disk], work(disk, .tooSmall(350 * GB, .snapshots)))
-    s.press(L("Change Size…"), 0)
+    s.press(L("Change Partition Size…"), of: 0)
     s.type("330")
-    s.press(L("Important files are copied to another place"))
+    s.press(L("Important files have been copied to another location"))
     s.press(L("Change Size"))
     check("the exact size is known only now: it is said how small it may be, and why", s.texts.contains(Trouble.tooSmall(350 * GB, .snapshots).words(.resize(first, 330 * GB))), "\(s.texts)")
     s.press(L("Choose Another Size"))
     s.type("345")
-    check("and the page knows it from now on", s.texts.contains(L("The size is from \(bytes(350 * GB)) to \(bytes(first.size)).")), "\(s.texts)")
+    check("and the page knows it from now on", s.texts.contains(L("Allowed size: from \(bytes(350 * GB)) to \(bytes(first.size)).")), "\(s.texts)")
 
     // The power went between the volume and the table: the same size has to be offered again, whichever of them is shorter.
     let short = with { d in
@@ -80,14 +95,14 @@ func checkSizeGuards() {
     check("a volume shorter than its partition: the size may be the same, or that of the volume", Job.resize(half, half.size).suits(short) && Job.resize(half, 350 * GB / Gap.step * Gap.step).suits(short) && short.most(half) == half.size)
     check("a volume a block shorter than its partition is an ordinary one", !with { $0.partitions[0].length = first.size - 4096 }.partitions[0].isShort)
     s = Stage("", [short], work(short))
-    check("a change that was not finished is seen on the page of the disk", s.texts.contains(L("Windows and macOS see only \(bytes(350 * GB)) of this partition: a change of its size was not finished, or another program left it so. The files are there. “Change Size…” gives the rest back.")), "\(s.texts)")
+    check("a change that was not finished is seen on the page of the disk", s.texts.contains(L("Only \(bytes(350 * GB)) of this partition is available in Windows and macOS: a size change wasn’t completed or was made by another app. The files have been kept. To get the rest back, click “Change Partition Size…”.")), "\(s.texts)")
     let shut = Stage("", [{ var d = short; d.writable = false; return d }()], work(short))
-    check("and not where the size cannot be changed", !shut.texts.contains { $0.contains("“Change Size…”") || $0.contains("«Изменить размер…»") }, "\(shut.texts)")
+    check("and not where the size cannot be changed", !shut.texts.contains { $0.contains("“Change Partition Size…”") || $0.contains("«Изменить размер раздела…»") }, "\(shut.texts)")
     check("free is what the volume has free, not the partition", s.texts.contains(L("\(bytes(100 * GB)) used, \(bytes(250 * GB)) available")), "\(s.texts)")
-    s.press(L("Change Size…"), 0)
-    check("it is said that the last change was not finished", s.texts.contains(L("Windows and macOS see only \(bytes(350 * GB)) of this partition: a change of its size was not finished, or another program left it so. The files are there. Choose a size.")), "\(s.texts)")
-    check("nothing is to be moved for that, and nothing else is said", s.texts.contains { $0.hasPrefix(L("The files stay where they are. If the power goes in the middle, connect the disk to this Mac first, not to a computer with Windows.")) }, "\(s.texts)")
-    s.press(L("Important files are copied to another place"))
+    s.press(L("Change Partition Size…"), of: 0)
+    check("it is said that the last change was not finished", s.texts.contains(L("Only \(bytes(350 * GB)) of this partition is available in Windows and macOS: a size change wasn’t completed or was made by another app. The files have been kept. Choose a size.")), "\(s.texts)")
+    check("nothing is to be moved for that, and nothing else is said", s.texts.contains { $0.hasPrefix(L("The files stay in place. In case of a power failure, connect the disk to this Mac first, not to a Windows computer.")) }, "\(s.texts)")
+    s.press(L("Important files have been copied to another location"))
     asked = []
     s.press(L("Change Size"))
     check("and it can be finished with the size it has", asked == ["change"], "\(asked)")
@@ -102,24 +117,24 @@ func checkSizeGuards() {
     check("NTFS with blocks of 4 KB: no larger than Windows takes", huge.most(huge.partitions[0]) == 4096 * Int64(UInt32.max) / Gap.step * Gap.step)
 
     s = Stage("", [disk], work(disk))
-    s.press(L("Change Size…"), 0)
-    check("smaller: files are moved, and it is said so", s.texts.contains { $0.hasPrefix(L("The files stay on the disk: the app moves those that lie in the part to be cut off. Every one of them is read again in its new place. If the power goes in the middle, connect the disk to this Mac first, not to a computer with Windows.")) })
+    s.press(L("Change Partition Size…"), of: 0)
+    check("smaller: files are moved, and it is said so", s.texts.contains { $0.hasPrefix(L("The files stay on the disk. The files in the part being freed will be moved and verified. In case of a power failure, connect the disk to this Mac first, not to a Windows computer.")) })
     let lonely = with { $0.gaps = [Gap(start: first.start + first.size, size: 100 * GB)] }
     s = Stage("", [lonely], work(lonely))
-    s.press(L("Change Size…"), 0)
+    s.press(L("Change Partition Size…"), of: 0)
     s.type("550")
-    check("larger: nothing is moved, and nothing else is said", s.texts.contains { $0.hasPrefix(L("The files stay where they are. If the power goes in the middle, connect the disk to this Mac first, not to a computer with Windows.")) }, "\(s.texts)")
+    check("larger: nothing is moved, and nothing else is said", s.texts.contains { $0.hasPrefix(L("The files stay in place. In case of a power failure, connect the disk to this Mac first, not to a Windows computer.")) }, "\(s.texts)")
     s = Stage("", [disk], work(disk))
-    s.press(L("Change Size…"), 1)
-    check("exFAT: it is said beforehand what does not come back", s.texts.contains { $0.hasPrefix(L("Not carried over: the trash and earlier versions of documents.")) })
+    s.press(L("Change Partition Size…"), of: 1)
+    check("exFAT: it is said beforehand what does not come back", s.texts.contains { $0.hasPrefix(L("Not kept: the Trash and previous versions of documents.")) })
     let odd = with { $0.partitions[1].format = .fat32; $0.partitions[1].label = "ФИЛЬМЫ" }
     s = Stage("", [odd], work(odd))
-    s.press(L("Change Size…"), 1)
-    check("FAT32 with a name macOS cannot give: it is said beforehand which it will be", s.texts.contains { $0.contains(L("The name will be “\("NEW VOLUME")”: macOS cannot give it the one it has.")) }, "\(s.texts)")
+    s.press(L("Change Partition Size…"), of: 1)
+    check("FAT32 with a name macOS cannot give: it is said beforehand which it will be", s.texts.contains { $0.contains(L("The name will change to “\("NEW VOLUME")”: macOS doesn’t support the current name.")) }, "\(s.texts)")
     s = Stage("", [disk], work(disk, .unread("/Фото/1.jpg")))
-    s.press(L("Change Size…"), 0)
+    s.press(L("Change Partition Size…"), of: 0)
     s.type("400")
-    s.press(L("Important files are copied to another place"))
+    s.press(L("Important files have been copied to another location"))
     s.press(L("Change Size"))
     check("a file that cannot be read is named", s.texts.contains { $0.contains("/Фото/1.jpg") }, "\(s.texts)")
     var ended = false
@@ -134,19 +149,19 @@ func checkSizeGuards() {
         }
     }
     s = Stage("", [disk], slow)
-    s.press(L("Change Size…"), 0)
+    s.press(L("Change Partition Size…"), of: 0)
     s.type("400")
-    s.press(L("Important files are copied to another place"))
+    s.press(L("Important files have been copied to another location"))
     s.press(L("Change Size"))
     s.browser.fallAsleep()
     check("the Mac falls asleep: the work has ended before that", ended)
     s.wait(0.2)
-    check("and it is said why, and that the size is what it was", s.texts.contains(L("The Mac fell asleep, and the work was stopped before that. The size is what it was, and every file is there.")) && s.browser.moving == nil, "\(s.texts)")
+    check("and it is said why, and that the size is what it was", s.texts.contains(L("The operation was stopped because the Mac went to sleep. All files have been kept.")) && s.browser.moving == nil, "\(s.texts)")
     ended = false
     s = Stage("", [disk], slow)
-    s.press(L("Change Size…"), 0)
+    s.press(L("Change Partition Size…"), of: 0)
     s.type("400")
-    s.press(L("Important files are copied to another place"))
+    s.press(L("Important files have been copied to another location"))
     s.press(L("Change Size"))
     s.press(L("Stop"))
     check("stopped by the person: the button has heard it", s.find(L("Stop"))?.isEnabled == false)
@@ -155,9 +170,9 @@ func checkSizeGuards() {
     var last = work(disk), go: (() -> Void)?
     last.change = { _, _, stop, said, _ in go = { stop.refuse(); said("x") } }
     s = Stage("", [disk], last)
-    s.press(L("Change Size…"), 0)
+    s.press(L("Change Partition Size…"), of: 0)
     s.type("400")
-    s.press(L("Important files are copied to another place"))
+    s.press(L("Important files have been copied to another location"))
     s.press(L("Change Size"))
     check("until the last step the work can be stopped", s.find(L("Stop"))?.isHidden == false)
     go?()
@@ -170,37 +185,37 @@ func checkSizeGuards() {
     ]
     check("every answer of the engine has its own words", answers.allSatisfy { $0.0 == $0.1 }, "\(answers.filter { $0.0 != $0.1 })")
     s = Stage("", [disk], work(disk, .between(200 * GB, 450 * GB)))
-    s.press(L("Change Size…"), 0)
+    s.press(L("Change Partition Size…"), of: 0)
     s.type("400")
-    s.press(L("Important files are copied to another place"))
+    s.press(L("Important files have been copied to another location"))
     s.press(L("Change Size"))
     check("just this size cannot be made: another one can be chosen at once", s.find(L("Choose Another Size")) != nil && s.texts.contains { $0.contains(bytes(450 * GB)) && $0.contains(bytes(200 * GB)) }, "\(s.texts)")
     let new = with { $0.partitions[0].used = 100_000_000 }
     s = Stage("", [new], work(new))
-    s.press(L("Change Size…"), 0)
-    check("a nearly empty NTFS: the smallest size is told as not certain", s.texts.contains { $0.hasPrefix(L("At least about \(bytes(s.browser.least(new.partitions[0]))): so much the files need. The app knows it exactly after the password, before anything is changed.")) }, "\(s.texts)")
+    s.press(L("Change Partition Size…"), of: 0)
+    check("a nearly empty NTFS: the smallest size is told as not certain", s.texts.contains { $0.hasPrefix(L("Minimum size: about \(bytes(s.browser.least(new.partitions[0]))) (required for the files). The exact value will be known after the password is entered, before any changes are made.")) }, "\(s.texts)")
     for why in [NTFS.OnlyRead.asleep, .damaged, .smallBlocks] {
         check("only for reading: the words are those of the page of files", Trouble.onlyRead(why).words(.resize(first, 400 * GB)).contains(why.words))
     }
     let away = with { $0.partitions[0].used = nil; $0.gaps = [Gap(start: first.start + first.size, size: 100 * GB)] }
     s = Stage("", [away], work(away))
-    s.press(L("Change Size…"), 0)
-    check("not connected: it is not said how much the files need", s.texts.contains { $0.hasPrefix(L("It cannot be smaller: the partition is not connected, and nobody knows how much its files need.")) }, "\(s.texts)")
+    s.press(L("Change Partition Size…"), of: 0)
+    check("not connected: it is not said how much the files need", s.texts.contains { $0.hasPrefix(L("The partition can’t be reduced: it isn’t mounted, the size of its files is unknown.")) }, "\(s.texts)")
     let empty = with { $0.partitions[1].used = 1_000_000 }
     s = Stage("", [empty], work(empty))
-    s.press(L("Change Size…"), 1)
-    check("nearly empty: the smallest size is that of the app, not of the files", s.texts.contains { $0.hasPrefix(L("At least \(bytes(Gap.least)): the app makes no smaller partitions.")) }, "\(s.texts)")
+    s.press(L("Change Partition Size…"), of: 1)
+    check("nearly empty: the smallest size is that of the app, not of the files", s.texts.contains { $0.hasPrefix(L("Minimum partition size in Silidisk: \(bytes(Gap.least)).")) }, "\(s.texts)")
     let taken = Trouble.lost.words(.resize(first, 330 * GB))
     check("NTFS taken out in the middle: nobody is told that the files are gone", taken != Trouble.lost.words(.format(first, .windows, "")) && Trouble.lost.words(.resize(odd.partitions[1], 330 * GB)) == Trouble.lost.words(.format(first, .windows, "")))
     checkNumbersOfTable()
 
     let full = with { $0.entries = 4 }
     s = Stage("", [full], work(full))
-    s.press(L("Change Size…"), 0)
+    s.press(L("Change Partition Size…"), of: 0)
     s.type("400")
-    check("four partitions on MBR: it is said beforehand that there can be no new one", s.texts.contains(L("There can be no new partition in the free place: the table of this disk takes four at most.")))
+    check("four partitions on MBR: it is said beforehand that there can be no new one", s.texts.contains(L("A new partition can’t be created in the freed space: this disk can have up to four partitions.")))
     s.type("499.9")
-    check("too little is set free: it is said beforehand", s.texts.contains(L("The free place will be too small for a partition, and it cannot be added back later: the app shows such places from \(bytes(Gap.least)).")), "\(s.texts)")
+    check("too little is set free: it is said beforehand", s.texts.contains(L("The freed space will be too small for a new partition (minimum: \(bytes(Gap.least))), and it can’t be joined back.")), "\(s.texts)")
 
     // macOS tells of its own formats, and it takes a moment.
     let mine = with { d in
@@ -212,7 +227,7 @@ func checkSizeGuards() {
     var answer: ((Int64?) -> Void)?
     mac.least = { _, done in answer = done }
     s = Stage("", [mine], mac)
-    s.press(L("Change Size…"), 1)
+    s.press(L("Change Partition Size…"), of: 1)
     s.type("310")
     answer?(200 * GB)
     s.wait(0.1)

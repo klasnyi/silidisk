@@ -22,11 +22,11 @@ extension NTFS.OnlyRead {
     /// What the person can do.
     var words: String {
         switch self {
-        case .notClosed: L("It was taken out of a computer without ejecting, and the last files may not be seen here. Connect it to a computer with Windows, let it check the disk and eject it there.")
-        case .asleep: L("Windows sleeps on it and will come back to what it remembers. Start that computer, choose Restart, not Shut Down, and take the disk out as soon as the screen goes dark.")
-        case .damaged: L("The disk is damaged. Copy what you can from it, then check it on a computer with Windows: This PC → Properties of the disk → Tools → Check.")
-        case .lockDamaged: L("BitLocker keeps three copies of what it needs on the disk, and they are not the same any more. The files can be read. Copy them to another place, then turn BitLocker off and on again in Windows.")
-        case .smallBlocks: L("It was formatted in an unusual way, and writing to it is not safe.")
+        case .notClosed: L("The disk was disconnected without being ejected, the latest files may not be shown. Connect it to a Windows computer, check it and eject it.")
+        case .asleep: L("The Windows computer the disk was connected to is hibernating and will restore the previous state of the disk when it’s turned on. Connect the disk to that computer, turn it on, choose Restart, not Shut down, and disconnect the disk when the screen goes dark.")
+        case .damaged: L("The disk is damaged. Copy the available files, then check it in Windows: This PC → Properties → Tools → Check.")
+        case .lockDamaged: L("The copies of BitLocker data on the disk differ. The files can be read. Copy them to another location, then turn BitLocker off and on again in Windows.")
+        case .smallBlocks: L("The disk was formatted with non-standard settings. Writing to it isn’t safe.")
         }
     }
 }
@@ -94,10 +94,10 @@ extension OpenFiles {
 }
 
 extension Browser {
-    /// Asks for the password and opens the page.
-    func openFiles(_ d: Disk, _ p: Partition) {
+    /// Asks for the password and opens the page. `adding`: files from this Mac that have been let go on the page of the disk.
+    func openFiles(_ d: Disk, _ p: Partition, adding: [String] = []) {
         turn(.work, d)
-        message("key.fill", .controlAccentColor, L("Opening the files of “\(p.name)”"), p.isOpened ? L("Finder gives the partition back for that time.") : L("Type the password of an administrator of this Mac in the macOS window: only an administrator may write to NTFS. The app does not see the password."), [])
+        message("key.fill", .controlAccentColor, L("Opening the files on “\(p.name)”"), p.isOpened ? L("The partition won’t be available in Finder during this time.") : L("Enter an administrator password for this Mac in the macOS window. It’s required to write to NTFS. Silidisk doesn’t receive the password."), [])
         work.files(d, p) { [unowned self] answer, now in
             disks = now
             let here = now.first { $0.id == d.id }
@@ -107,6 +107,7 @@ extension Browser {
                 let page = FilesPage(here, p, f, self)
                 filesPage = page
                 turn(.work, here)
+                page.coming = adding
                 page.read()
             case .failure(let error):
                 guard let here else { return start() }
@@ -131,7 +132,7 @@ extension Browser {
         page.stopReading()
         let d = page.disk
         turn(.work, shown ?? d)
-        message("externaldrive.fill", .controlAccentColor, L("Returning “\(page.partition.name)” to Finder"), nil, [])
+        message("externaldrive.fill", .controlAccentColor, L("Mounting the partition “\(page.partition.name)”"), nil, [])
         page.files.close { [unowned self] error, now in
             filesPage = nil
             disks = now
@@ -170,12 +171,12 @@ extension Browser {
         }
         func askFiles() {
             guard filesPage?.carrier != nil else { return close() }
-            confirm(L("Files are being copied or deleted. Stop and quit?"), L("What is done already stays."), L("Stop and Quit")) { yes in yes ? close() : reply(false) }
+            confirm(L("Files are being copied or deleted. Stop and quit?"), L("Changes already made will be kept."), L("Stop and Quit")) { yes in yes ? close() : reply(false) }
         }
         // Finder has an unlocked disk only as long as the app is there.
         if Opened.everything.contains(where: \.isInUse) {
             view.window?.makeKeyAndOrderFront(nil)
-            confirm(L("Files on the unlocked disk are in use. Lock it and quit?"), L("What is being copied from it in Finder will stop. Nothing on the disk will change."), L("Lock and Quit")) { yes in yes ? askFiles() : reply(false) }
+            confirm(L("Files on the unlocked disk are in use. Lock the disk and quit?"), L("Copying files from the disk in Finder will be interrupted. The files on the disk won’t change."), L("Lock and Quit")) { yes in yes ? askFiles() : reply(false) }
         } else { askFiles() }
         return .terminateLater
     }
@@ -185,7 +186,7 @@ extension Browser {
         let a = NSAlert()
         (a.messageText, a.informativeText) = (title, note)
         a.addButton(withTitle: yes)
-        a.addButton(withTitle: L("Go On")).keyEquivalent = "\u{1b}"
+        a.addButton(withTitle: L("Continue")).keyEquivalent = "\u{1b}"
         a.beginSheetModal(for: window) { answer($0 == .alertFirstButtonReturn) }
     }
     /// While the Mac sleeps another computer may change the disk. So nothing goes on with it afterwards: the work ends before that.
@@ -220,40 +221,40 @@ extension Browser {
             disks = now
             turn(.result, now.first { $0.id == page.disk.id })
             message(
-                "exclamationmark.triangle.fill", .systemOrange, L("The disk has stopped responding"),
-                Self.lost(c) + " " + (page.partition.isOpened ? L("Connect the disk again, open it with its password and click “Change Files…”: the app puts it in order. If Windows opens it first and offers to check it, agree.") : L("Connect the disk again; if macOS or Windows offers to check it, agree.")),
+                "exclamationmark.triangle.fill", .systemOrange, L("The disk isn’t responding"),
+                Self.lost(c) + " " + (page.partition.isOpened ? L("Connect the disk again, unlock it and click Open: Silidisk will repair the unfinished write. If the disk is opened in Windows first and it offers to check the disk, agree.") : L("Connect the disk again. If macOS or Windows offers to check it, agree.")),
                 [primary(button(L("Close")) { [unowned self] in start() })])
         }
     }
 
     /// What has become of the files.
     static func lost(_ c: Carrier) -> String {
-        if c.removes, c.now.files > 0 { return L("Some of the files you were deleting are gone already, \(c.now.files) of \(c.now.all) at most. The others are not touched.") }
-        let done = c.now.all > 0 ? L("Files done: \(c.safe) of \(c.now.all).") + " " : ""
-        return done + (c.replaced > 0 ? L("Of the files being replaced \(c.replaced) at most are new already. The others are not touched.") : L("The files that were there before are not touched."))
+        if c.removes, c.now.files > 0 { return L("Some of the files have already been deleted: up to \(c.now.files) of \(c.now.all). The others haven’t changed.") }
+        let done = c.now.all > 0 ? L("Files processed: \(c.safe) of \(c.now.all).") + " " : ""
+        return done + (c.replaced > 0 ? L("Files replaced: up to \(c.replaced). The others haven’t changed.") : L("The files that were already on the disk haven’t changed."))
     }
 
     /// What could not be carried, and why.
     func showLeft(_ title: String, _ note: String, _ some: [Obstacle], _ count: Int, _ back: @escaping () -> Void) {
         func why(_ w: Obstacle.Why) -> String {
             switch w {
-            case .packed: L("Windows keeps it in a way of its own, and it cannot be read on a Mac")
-            case .link: L("A link to another place: links are not copied")
-            case .encrypted: L("Encrypted by Windows")
-            case .unreadable: L("It cannot be read")
-            case .unseen: L("A part of this folder cannot be read")
-            case .special: L("Not a file with content")
-            case .name: L("Such a name is not possible there")
-            case .changing: L("It was being changed at that moment")
-            case .sameName: L("This name is taken")
-            case .attributes: L("All of it lies in an addition of macOS that cannot be carried over")
-            case .cloud: L("It is only in a cloud. Download it to this Mac first")
-            case .tooLarge: L("FAT32 takes files up to 4 GB")
-            case .tooMany: L("FAT32 cannot take so many files in one folder")
-            case .unwritten, .tooDeep: L("It could not be written")
+            case .packed: L("The file is stored in a special Windows format and can’t be read on a Mac")
+            case .link: L("A link to another item: links aren’t copied")
+            case .encrypted: L("The file is encrypted in Windows")
+            case .unreadable: L("Couldn’t be read")
+            case .unseen: L("Part of the folder can’t be read")
+            case .special: L("The item isn’t a regular file")
+            case .name: L("The name isn’t supported at the destination")
+            case .changing: L("The file was changing while it was being copied")
+            case .sameName: L("The name is already in use")
+            case .attributes: L("The contents of the file are stored in macOS attributes that can’t be transferred")
+            case .cloud: L("The file is stored only in the cloud. Download it to this Mac first")
+            case .tooLarge: L("The file is larger than 4 GB, FAT32 doesn’t support such files")
+            case .tooMany: L("FAT32 doesn’t support this many files in one folder")
+            case .unwritten, .tooDeep: L("Couldn’t be written")
             }
         }
         turn(.files, shown)
-        show([heading(title, note)] + rows(some.map { ($0.path, why($0.why)) }, count), right: [primary(button(L("Back to the Files"), back))])
+        show([heading(title, note)] + rows(some.map { ($0.path, why($0.why)) }, count), right: [primary(button(L("Back to the List"), back))])
     }
 }

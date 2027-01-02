@@ -158,10 +158,10 @@ extension Disk {
     /// Why a partition cannot be created here.
     func problem(_ g: Gap) -> String? {
         if table == .mbr, entries > 3 {
-            return L("The partition table of this disk takes four partitions at most. To create another one, delete one of them first.")
+            return L("This disk can have up to four partitions. To create a new one, delete an existing one.")
         }
         if table == .gpt, g.after.isEmpty, entries > 0 {
-            return L("macOS cannot create a partition before the first one. Delete that one too, or format the whole disk.")
+            return L("macOS doesn’t create partitions before the first one. Delete the first partition too or change the format of the whole disk.")
         }
         return nil
     }

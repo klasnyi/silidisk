@@ -48,16 +48,16 @@ extension Partition {
 extension BitLocker.Problem {
     var words: String {
         switch self {
-        case .plain: L("This is not BitLocker, so the app does not know how to open it. Connect the disk to the device where it was used.")
-        case .secret: L("This password or key does not fit.")
-        case .unfinished: L("Windows has not finished locking or unlocking this disk. Connect it to that computer and wait until Windows is done.")
-        case .unknown: L("It was locked in a way of an old Windows, or in one the app does not know. Open it in Windows.")
-        case .onlyKey: L("There is no password on this disk, only a recovery key of 48 digits. It is not the password one signs in to Windows with. The key is usually in the Microsoft account of its owner: account.microsoft.com/devices/recoverykey. For a computer from work, ask its administrator. It may also have been saved to a file or printed.")
-        case .notShown: L("The password fits, but macOS has not taken the disk. Try once more. If that does not help, restart the Mac.")
-        case .unreadable: L("The disk cannot be read. Connect it again, to another port if there is one.")
-        case .changed: L("The disk has been disconnected or replaced. Nothing has been changed: check the disk and start again.")
-        case .ordinary: L("There is no BitLocker on it, it is a FAT32 disk like any other. Press “Open”.")
-        case .damaged: L("What BitLocker keeps on the disk is damaged. Connect it to a computer with Windows: it may be able to repair that.")
+        case .plain: L("The disk isn’t encrypted with BitLocker, its format isn’t supported. Connect it to the device where it was used.")
+        case .secret: L("Incorrect password or recovery key.")
+        case .unfinished: L("Encrypting or decrypting of the disk isn’t finished. Connect it to the same Windows computer and wait until it’s done.")
+        case .unknown: L("The encryption method isn’t supported. Unlock the disk in Windows.")
+        case .onlyKey: L("No password is set for this disk. Enter the 48-digit recovery key. The Windows sign-in password won’t work. The key is usually stored in the Microsoft account of the disk’s owner: account.microsoft.com/devices/recoverykey. For a work computer, ask the administrator for the key. It may also have been saved to a file or printed.")
+        case .notShown: L("The password is correct, but macOS didn’t mount the disk. Try again. If this doesn’t help, restart the Mac.")
+        case .unreadable: L("The disk couldn’t be read. Connect it again, to another port if possible.")
+        case .changed: L("The disk was disconnected or replaced. No changes were made. Check the disk and start again.")
+        case .ordinary: L("The disk isn’t encrypted with BitLocker, its format is FAT32. Click Open.")
+        case .damaged: L("The BitLocker data is damaged. Connect the disk to a Windows computer: it may be able to repair the data.")
         }
     }
 }
@@ -77,7 +77,7 @@ extension Browser {
         let hint = text(problem?.words ?? "", 12, .systemRed)
         hint.isHidden = problem == nil
         func secret() -> String { seen.isHidden ? hidden.stringValue : seen.stringValue }
-        let open = primary(button(L("Open")) { [unowned self] in unlock(shown ?? d, p, secret()) })
+        let open = primary(button(L("Unlock")) { [unowned self] in unlock(shown ?? d, p, secret()) })
         (hidden.changed, seen.changed) = ({ hint.isHidden = true }, { hint.isHidden = true })
         var eye: ActionButton!
         eye = button(L("Show"), symbol: "eye") {
@@ -88,16 +88,16 @@ extension Browser {
         }
         show(
             [
-                heading(L("Open a disk locked with BitLocker"), L("If Windows has locked this disk with a password, type it here. The 48 digits of the recovery key fit too. If BitLocker is paused on it, or has no password yet, leave the field empty. The app keeps nothing of this.")),
+                heading(L("Unlock a BitLocker Disk"), L("If the disk is encrypted in Windows, enter the BitLocker password or the 48-digit recovery key. If protection is suspended or not turned on yet, leave the field empty. Silidisk doesn’t store this data.")),
                 box([column([label(title, 13, .semibold), row([hidden, seen, eye, spacer()]), hint], spacing: 8)]),
-            ] + (lock == nil ? [passwordBox(L("Only an administrator may look at a disk past macOS."))] : []),
+            ] + (lock == nil ? [passwordBox(L("It’s required to read an encrypted disk."))] : []),
             right: [button(L("Cancel")) { [unowned self] in showDisk(shown ?? d) }, open])
         view.window?.makeFirstResponder(hidden)
     }
 
     private func unlock(_ d: Disk, _ p: Partition, _ secret: String) {
         turn(.work, d)
-        message("lock.open.fill", .controlAccentColor, L("Opening the disk"), lock == nil ? L("Type the password of an administrator of this Mac in the macOS window. The app does not see it.") : nil, [])
+        message("lock.open.fill", .controlAccentColor, L("Unlocking the disk"), lock == nil ? L("Enter an administrator password for this Mac in the macOS window. Silidisk doesn’t receive it.") : nil, [])
         work.unlock(d, p, lock, secret) { [unowned self] lock, error, now in
             disks = now
             self.lock = lock

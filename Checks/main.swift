@@ -22,6 +22,7 @@ case "snapshots": takeSnapshots(to: folder)
 case "guards":
     checkGuards()
     checkPartitionGuards()
+    checkDiskPages()
     checkKeptPages()
     checkFilesPages()
     checkLockPages()

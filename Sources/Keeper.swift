@@ -104,7 +104,7 @@ private func performKeeping(
         if job.isSize {
             // In the old table nothing can be wrong that macOS does not show: `readFirst` has looked. The new one is read here.
             if case .resize(let p, let size) = job, before.table == .gpt {
-                said(L("Waiting for the password in the macOS window"))
+                said(L("Waiting for the password"))
                 let fd = try t.openToRead("/dev/r" + before.bsd)
                 defer { close(fd) }
                 _ = try verified(before, t, images)
@@ -257,7 +257,7 @@ private func copy(
 ) throws {
     var look: NTFS?
     if p.format == .ntfs {
-        said(L("Waiting for the password in the macOS window"))
+        said(L("Waiting for the password"))
         let fd = try t.openToRead("/dev/r" + p.bsd)
         // It is the app that cannot, the disk may be sound.
         do { look = try NTFS(fd, p.size, d.sector, writable: false) } catch { throw Trouble.unchanged(nil) }

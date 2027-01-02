@@ -16,73 +16,73 @@ enum Trouble: Error, Equatable {
     /// What the person reads after unsuccessful work.
     func words(_ job: Job) -> String {
         switch self {
-        case .gone: L("The disk has been disconnected or replaced. Nothing has been changed: check the disk and start again.")
-        case .changed: L("The disk is not the same as it was a moment ago. Nothing has been changed: check the disk and start again.")
-        case .locked, .image, .notWhole: L("This disk cannot be changed. Nothing has been touched.")
+        case .gone: L("The disk was disconnected or replaced. No changes were made. Check the disk and start again.")
+        case .changed: L("The disk has changed since the page was opened, the operation wasn’t performed. Check the disk and start again.")
+        case .locked, .image, .notWhole: L("This disk can’t be changed. No changes were made.")
         case .readOnly:
-            L("The disk is write-protected. If the card or the drive has a switch, move it and try again. Nothing has been changed.")
-        case .unsuitable: L("This format, size or name does not suit the disk. Nothing has been changed.")
-        case .busy: L("The disk is in use. Nothing has been changed.")
-        case .noAccess: L("The app has not got access to the disk: macOS gives it only for the password. Nothing has been changed.")
-        case .odd where job.isSize: L("The partition table of this disk is damaged, or it tells of something that macOS does not show. The app does not change such a table. Nothing has been changed.")
+            L("The disk is write-protected. If it has a lock switch, move the switch and try again. No changes were made.")
+        case .unsuitable: L("The format, size or name isn’t suitable for this disk. No changes were made.")
+        case .busy: L("The disk is in use. No changes were made.")
+        case .noAccess: L("No access to the disk: an administrator password is required. No changes were made.")
+        case .odd where job.isSize: L("The partition map is damaged or contains data that macOS doesn’t show. It can’t be changed. No changes were made.")
         case .odd:
             L(
-                "There is something on the disk that macOS does not show: a hidden or damaged partition. The app does not touch single partitions of such a disk, only the whole disk can be formatted. Nothing has been changed."
+                "The disk has a hidden or damaged partition, so only the format of the whole disk can be changed. No changes were made."
             )
         case .notClosed:
-            L("The disk was taken out of a computer without ejecting, or it is damaged. Connect it to a computer with Windows, let it check the disk and eject it there. Nothing has been changed.")
+            L("The disk was disconnected without being ejected or is damaged. Connect it to a Windows computer, check it and eject it. No changes were made.")
         case .tooSmall(let least, let wall):
             switch wall {
-            case .files: L("The files on it need at least \(bytes(least)). Nothing has been changed.")
-            case .system: L("What Windows needs on the disk itself ends at \(bytes(least)), and the partition cannot be smaller. Nothing has been changed.")
+            case .files: L("The files on the partition require at least \(bytes(least)). No changes were made.")
+            case .system: L("Minimum partition size: \(bytes(least)). It’s limited by Windows system data. No changes were made.")
             case .snapshots:
-                L("Windows keeps restore points on this partition, they end at \(bytes(least)) and cannot be moved. Delete them in Windows, or choose at least this size. Nothing has been changed.")
+                L("Minimum partition size: \(bytes(least)). It’s limited by Windows restore points, which can’t be moved. Delete them in Windows or choose a size not smaller than this. No changes were made.")
             }
-        case .unfit: L("The size of this NTFS partition cannot be changed: there are bad places on the disk, its log is an unusual one, or its lists do not agree with each other. Copy the files to another place, and let Windows check the disk: This PC → Properties of the disk → Tools → Check. Nothing has been changed.")
-        case .unread(let file): L("A place on the disk cannot be read, and the file “\(file)” lies there. The partition has the size it had, and the other files have not been changed. The disk may be failing: copy the files you need to another one.")
-        case .spoils: L("The disk does not keep what is written to it: a file read back is not the same. The partition has the size it had, and the files have not been changed. The disk may be failing or a fake: copy the files you need to another one, and write nothing more to this one.")
-        case .onlyRead(let why): L("This disk must not be written to now.") + " " + why.words + " " + L("Nothing on the disk has changed.")
-        case .between(let less, let more): L("Just this size cannot be made: what Windows keeps for the disk itself lies in the way. Choose \(bytes(more)) or more, or a smaller one, down to \(bytes(less)). Nothing has been changed.")
-        case .smallTable(let most): L("The partition table of this disk was made for a smaller one, as after copying a whole disk to a larger one. With it the partition can have at most \(bytes(most)). Nothing has been changed.")
-        case .stopped: L("The work has been stopped. The size is what it was, and every file is there.")
-        case .unchanged(let code): L("macOS could not do it, error \(code.map(String.init) ?? "?"). Nothing has been changed.")
+        case .unfit: L("The size of this NTFS partition can’t be changed: the disk has bad sectors, a non-standard journal or file system errors. Copy the files to another location and check the disk in Windows: This PC → Properties → Tools → Check. No changes were made.")
+        case .unread(let file): L("The area of the disk with the file “\(file)” couldn’t be read. The partition size and the other files haven’t changed. The disk may be failing: copy the files you need to another disk.")
+        case .spoils: L("The disk doesn’t store data correctly: a written file failed verification. The partition size and the files haven’t changed. The disk may be failing or counterfeit. Copy the files you need to another disk and don’t write to this one any more.")
+        case .onlyRead(let why): L("Writing to this disk isn’t available now.") + " " + why.words + " " + L("No changes were made.")
+        case .between(let less, let more): L("This size is unavailable because of Windows system data. Choose a size of \(bytes(more)) or more, or a size smaller than the selected one but not less than \(bytes(less)). No changes were made.")
+        case .smallTable(let most): L("The partition map was created for a smaller disk, for example by cloning. Maximum partition size: \(bytes(most)). No changes were made.")
+        case .stopped: L("The operation was stopped. All files have been kept.")
+        case .unchanged(let code): L("The operation couldn’t be completed (macOS error: \(code.map(String.init) ?? "?")). No changes were made.")
         case .lost where job.isSize && job.purpose == .windows:
-            L("The disk has stopped responding. The files are on it: every one of them is either in its old place or in the new one. Connect the disk to this Mac again, look whether everything is there, and change the size once more. Do not format it.")
-        case .lost where job.isSize && job.purpose == .mac: L("The disk has stopped responding. Connect it to this Mac again and look whether everything is there. Do not format it.")
+            L("The disk isn’t responding. All files are still on the disk, some of them may have been moved. Connect the disk to this Mac again, check the files and change the size again. Don’t format the disk.")
+        case .lost where job.isSize && job.purpose == .mac: L("The disk isn’t responding. Connect it to this Mac again and check the files. Don’t format the disk.")
         case .lost:
-            L("The disk has stopped responding. Take it out, connect it again and try once more. The files that were on it may be gone.")
+            L("The disk isn’t responding. Disconnect it, connect it again and retry. The previous files may have been deleted.")
         case .password:
             switch job {
-            case .create: L("The app has not got access to the disk: NTFS needs the password. The partition is there, its format is exFAT.")
+            case .create: L("No access to the disk: writing NTFS requires an administrator password. The partition has been created as exFAT.")
             case .format:
                 L(
-                    "The app has not got access to the disk: NTFS needs the password. The old files of the partition are erased already, its format is exFAT now."
+                    "No access to the disk: writing NTFS requires an administrator password. The previous files of the partition have been deleted, it’s now exFAT."
                 )
             default:
                 L(
-                    "The app has not got access to the disk: NTFS needs the password. The old files are erased already, the disk has the exFAT format now."
+                    "No access to the disk: writing NTFS requires an administrator password. The previous files have been deleted, the disk is now exFAT."
                 )
             }
         case .ntfs:
             if job.isNew {
-                L("The partition is there, but NTFS could not be created on it. Format this partition once more. The other partitions have not been touched.")
+                L("The partition has been created but not formatted as NTFS. Change its format again. The other partitions haven’t changed.")
             } else {
-                L("NTFS could not be created. Take the disk out, connect it again and try once more. The old files are erased already.")
+                L("NTFS couldn’t be created. Disconnect the disk, connect it again and retry. The previous files have been deleted.")
             }
         case .failed(let code):
             if case .resize(let p, _) = job, p.format == .ntfs {
-                L("The size could not be changed to the end. The files are on the disk. Take it out, connect it again and look whether everything is there, then change the size once more.")
+                L("The size change wasn’t completed. The files are on the disk. Disconnect it, connect it again, check the files and change the size again.")
             } else if job.lost != nil {
                 L(
-                    "macOS could not do it, error \(code.map(String.init) ?? "?"). Take the disk out, connect it again and look what is on it. The files of the partition “\(job.lost!.name)” may be gone."
+                    "The operation couldn’t be completed (macOS error: \(code.map(String.init) ?? "?")). Disconnect the disk, connect it again and check its contents. The files of the partition “\(job.lost!.name)” may have been deleted."
                 )
             } else if case .erase = job {
                 L(
-                    "macOS could not format the disk, error \(code.map(String.init) ?? "?"). Take it out, connect it again and try once more. The files that were on it may be gone."
+                    "The disk couldn’t be formatted (macOS error: \(code.map(String.init) ?? "?")). Disconnect it, connect it again and retry. The previous files may have been deleted."
                 )
             } else {
                 L(
-                    "macOS could not finish the work, error \(code.map(String.init) ?? "?"). Take the disk out, connect it again and look what is on it."
+                    "The operation couldn’t be completed (macOS error: \(code.map(String.init) ?? "?")). Disconnect the disk, connect it again and check its contents."
                 )
             }
         }
@@ -140,7 +140,7 @@ func erase(_ d: Disk, _ p: Purpose, _ name: String, _ said: (String) -> Void, _ 
             // a file nobody has seen.
             if case Trouble.busy(let pids) = named, pids.allSatisfy(isBrief), tries > 0, left.isUntouched(since: now) {
                 tries -= 1
-                said(L("The disk is still in use, waiting"))
+                said(L("The disk is in use, waiting"))
                 for _ in 0..<10 { t.wait() }
                 let again = try verified(d, t, images)
                 if again.isUntouched(since: left) {
@@ -197,7 +197,7 @@ func makeNTFS(_ d: Disk, at start: Int64?, _ name: String, _ said: (String) -> V
     }
     let (now, part) = try partition()
     try t.diskutil(["unmount", "force", part.bsd]) { _ in }  // empty, made a moment ago
-    said(L("Waiting for the password in the macOS window"))
+    said(L("Waiting for the password"))
     do {
         let fd: Int32
         // The words for a disk in use say that nothing has been changed, but the old files are gone already.
@@ -209,17 +209,17 @@ func makeNTFS(_ d: Disk, at start: Int64?, _ name: String, _ said: (String) -> V
         said(L("Creating \("NTFS")"))
         try t.ntfs(fd, 0, part.size, now.sector, name)
     }
-    said(L("Connecting the disk"))
+    said(L("Mounting the disk"))
     try? t.diskutil(["mount", part.bsd]) { _ in }  // not connected yet is not a failure
     guard try partition().1.format == .ntfs else { throw Trouble.ntfs("macOS does not see it") }
 }
 
 /// What diskutil is doing right now, in the words of the app. Lines that mean nothing to the person are left out.
 private func step(_ line: String, _ p: Purpose) -> String? {
-    if line.hasPrefix("Unmounting disk") { return L("Closing the disk") }
-    if line.hasPrefix("Creating the partition map") { return L("Creating the partition table") }
+    if line.hasPrefix("Unmounting disk") { return L("Preparing the disk") }
+    if line.hasPrefix("Creating the partition map") { return L("Creating the partition map") }
     if line.hasPrefix("Waiting for") { return L("Waiting for the new partition") }
     if line.hasPrefix("Formatting disk") { return p == .windows ? L("Preparing the partition") : L("Creating \(p.format.name)") }
-    if line.hasPrefix("Mounting disk") { return L("Connecting the disk") }
+    if line.hasPrefix("Mounting disk") { return L("Mounting the disk") }
     return nil
 }

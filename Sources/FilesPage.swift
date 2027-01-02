@@ -26,7 +26,7 @@ final class FilesPage: NSObject {
         (disk, partition, files, browser) = (d, p, f, b)
         super.init()
         promises.maxConcurrentOperationCount = 1
-        for (id, title, width) in [("name", L("Name"), 260.0), ("changed", L("Changed"), 90), ("size", L("Size"), 80)] {
+        for (id, title, width) in [("name", L("Name"), 260.0), ("changed", L("Modified"), 90), ("size", L("Size"), 80)] {
             let c = NSTableColumn(identifier: .init(id))
             c.title = title
             c.width = width
@@ -62,6 +62,10 @@ final class FilesPage: NSObject {
                 (way, look, files.onlyRead) = (new, l, l.onlyRead)  // it may have been in another computer
                 look.things.sort { shown($0.name).localizedStandardCompare(shown($1.name)) == .orderedAscending }
                 show(p, select: select)
+                guard !coming.isEmpty else { return }
+                let new = coming
+                coming = []
+                if l.onlyRead == nil, l.whole { put(new) }
             case .failure:
                 if new.count > 1 { return read(p, way: new.dropLast()) }  // the folder is not there any more
                 (way, look) = (new, .init(things: [], whole: false, free: nil, onlyRead: files.onlyRead))
@@ -70,6 +74,7 @@ final class FilesPage: NSObject {
         }
     }
     private var reading = 0
+    var coming: [String] = []  // are copied as soon as the list is there
     func stopReading() { reading += 1 }
     /// What has gone wrong and has not been closed by the person yet.
     var told: (title: String, note: String, left: [Obstacle], count: Int)? {
@@ -99,16 +104,17 @@ final class FilesPage: NSObject {
         // While something is asked, Return is not for leaving.
         let asks = if case .name = p { true } else if case .remove = p { true } else { false }
         if !asks { _ = browser.primary(done) }
-        let title = row([label(L("Files on “\(partition.name)”"), 22, .bold), spacer(), done])
-        let note = text(files.onlyRead == nil ? L("Drag files here from Finder, or from here to Finder. Until you are done, Finder does not show this partition.") : L("Drag files from here to Finder. Until you are done, Finder does not show this partition."), 12)
+        let out = button(L("Eject"), symbol: "eject.fill") { [unowned self] in browser.closeFiles(then: { [unowned browser, disk] in browser.eject(browser.disks.first { $0.id == disk.id } ?? disk) }) }
+        let title = row([label(L("Files on “\(partition.name)”"), 22, .bold), spacer(), out, done])
+        let note = text(files.onlyRead == nil ? L("Drag files here from Finder or from this window to Finder. The partition isn’t shown in Finder until you click Done. Before you disconnect the disk, click Eject.") : L("Drag files from this window to Finder. The partition isn’t shown in Finder until you click Done. Before you disconnect the disk, click Eject."), 12)
         let up = button(L("Back"), symbol: "chevron.left") { [unowned self] in back() }
         up.isEnabled = way.count > 1
         let path = label(([partition.name] + way.dropFirst().map { shown($0.name) }).joined(separator: " › "), 13, .medium)
         path.lineBreakMode = .byTruncatingHead
         var body: [NSView] = [title, note]
-        if let why = files.onlyRead { body.append(warning(L("Files on this disk can only be copied from it"), why.words)) }
+        if let why = files.onlyRead { body.append(warning(L("Files can only be copied from the disk"), why.words)) }
         if !look.whole {
-            body.append(warning(L("Not all files are shown"), L("A part of this folder cannot be read, and nothing can be put here. Copy what you can to another place, then check the disk on a computer with Windows: This PC → Properties of the disk → Tools → Check.")))
+            body.append(warning(L("Some files aren’t shown"), L("Part of the folder can’t be read, files can’t be added to it. Copy the available files to another location, then check the disk in Windows: This PC → Properties → Tools → Check.")))
         }
         if let box = panelBox(p) { body.append(box) }
         let new = button(L("New Folder")) { [unowned self] in show(.name(nil)) }
@@ -124,7 +130,7 @@ final class FilesPage: NSObject {
         scroll.heightAnchor.constraint(greaterThanOrEqualToConstant: 120).isActive = true
         body.append(scroll)
         body.append(actions(new))
-        let count = look.things.isEmpty && look.whole ? L("Nothing here yet") : L("Objects: \(look.things.count)")
+        let count = look.things.isEmpty && look.whole ? L("No files") : L("Items: \(look.things.count)")
         body.append(text(count + (look.free.map { ", " + L("\(bytes($0)) available") } ?? ""), 12))
         table.reloadData()
         if files.onlyRead == nil { table.registerForDraggedTypes([.fileURL]) } else { table.unregisterDraggedTypes() }
@@ -168,7 +174,7 @@ final class FilesPage: NSObject {
         case .told(let title, let note, let some, let count):
             let ok = button(L("Close")) { [unowned self] in show() }
             guard !some.isEmpty else { return box([row([firstLine(symbol("exclamationmark.triangle.fill", 18, .systemOrange, width: 28)), column([label(title, 13, .semibold), text(note, 12)], spacing: 3), ok], .top)], fill: .systemOrange.withAlphaComponent(0.12)) }
-            let more = button(L("Which ones?")) { [unowned self] in browser.showLeft(title, note, some, count) { [unowned self] in read() } }
+            let more = button(L("Show List")) { [unowned self] in browser.showLeft(title, note, some, count) { [unowned self] in read() } }
             return box([row([firstLine(symbol("exclamationmark.triangle.fill", 18, .systemOrange, width: 28)), column([label(title, 13, .semibold), text(note, 12)], spacing: 3), more, ok], .top)], fill: .systemOrange.withAlphaComponent(0.12))
         case .name(let t):
             let field = NameField(string: t.map { shown($0.name) } ?? L("New folder"))
@@ -184,9 +190,9 @@ final class FilesPage: NSObject {
                 start(t == nil ? .folder(name, folder) : .rename(t!, name, folder), "") { [unowned self] error in
                     switch error as? CarryTrouble {
                     case nil where error == nil: read(select: [name])
-                    case .taken: show(panel); panelProblem?.stringValue = L("This name is taken"); panelField?.stringValue = shown(name)
-                    case .badName: show(panel); panelProblem?.stringValue = L("Such a name is not possible"); panelField?.stringValue = shown(name)
-                    default: ended(error, t == nil ? L("The folder has not been made") : L("The name has not been changed"), Carrier())
+                    case .taken: show(panel); panelProblem?.stringValue = L("The name is already in use"); panelField?.stringValue = shown(name)
+                    case .badName: show(panel); panelProblem?.stringValue = L("The name isn’t valid"); panelField?.stringValue = shown(name)
+                    default: ended(error, t == nil ? L("The folder couldn’t be created") : L("The name couldn’t be changed"), Carrier())
                     }
                 }
             }
@@ -204,16 +210,16 @@ final class FilesPage: NSObject {
             }
             return box([column([label(t == nil ? L("Name of the new folder") : L("New name for “\(shown(t!.name))”"), 13, .semibold), row([field, cancel, go]), problem], spacing: 6)])
         case .remove(let all, let count):
-            let title = all.count == 1 ? L("Delete “\(shown(all[0].name))”?") : L("Delete the selected objects, \(all.count) of them?")
-            let what = count.map { L("Files in all: \($0).") } ?? L("Counting the files…")
-            let go = button(L("Delete")) { [unowned self] in start(.remove(all, folder), L("Deleting from “\(partition.name)”")) { [unowned self] in ended($0, L("Not everything has been deleted"), last) } }
+            let title = all.count == 1 ? L("Delete “\(shown(all[0].name))”?") : L("Delete the selected items (\(all.count))?")
+            let what = count.map { L("Total files: \($0).") } ?? L("Counting the files…")
+            let go = button(L("Delete")) { [unowned self] in start(.remove(all, folder), L("Deleting from “\(partition.name)”")) { [unowned self] in ended($0, L("Some items haven’t been deleted"), last) } }
             go.hasDestructiveAction = true
             go.bezelColor = .systemRed
             go.isEnabled = count != nil
             let cancel = button(L("Cancel")) { [unowned self] in show(select: all.map(\.name)) }
             cancel.keyEquivalent = "\u{1b}"
             return box(
-                [row([firstLine(symbol("trash.fill", 18, .systemRed, width: 28)), column([label(title, 13, .semibold), text(what + " " + L("This disk has no trash on a Mac: they cannot be recovered."), 12)], spacing: 3), cancel, go], .top)],
+                [row([firstLine(symbol("trash.fill", 18, .systemRed, width: 28)), column([label(title, 13, .semibold), text(what + " " + L("The files are deleted immediately, without going to the Trash. They can’t be recovered."), 12)], spacing: 3), cancel, go], .top)],
                 fill: .systemRed.withAlphaComponent(0.1))
         }
     }
@@ -237,7 +243,7 @@ final class FilesPage: NSObject {
         p.allowsMultipleSelection = adding
         p.canCreateDirectories = !adding
         p.prompt = adding ? L("Add") : L("Copy Here")
-        p.message = adding ? L("What to copy to “\(shown(folder.name.isEmpty ? partition.name : folder.name))”") : L("Where to copy the selected files")
+        p.message = adding ? L("Choose files to copy to “\(shown(folder.name.isEmpty ? partition.name : folder.name))”") : L("Choose a destination folder")
         guard let window = table.window else { return }
         p.beginSheetModal(for: window) { [weak self] answer in
             guard answer == .OK, let self else { return }
@@ -250,14 +256,14 @@ final class FilesPage: NSObject {
     private var last = Carrier()
 
     func put(_ paths: [String], _ to: Thing? = nil) {
-        start(.put(paths, to ?? folder), L("Copying to “\(partition.name)”")) { [unowned self] in ended($0, L("Not everything has been copied"), last) }
+        start(.put(paths, to ?? folder), L("Copying to “\(partition.name)”")) { [unowned self] in ended($0, L("Some files haven’t been copied"), last) }
     }
     func take(_ all: [Thing], _ to: String, _ done: ((Error?) -> Void)? = nil) {
         // Finder may ask for the next file when the page has already said something about the last one.
         unread = done == nil ? nil : told
         start(.take(all, to), L("Copying to this Mac")) { [unowned self] in
             done?($0)
-            ended($0, L("Not everything has been copied"), last)
+            ended($0, L("Some files haven’t been copied"), last)
         }
     }
 
@@ -355,7 +361,7 @@ final class FilesPage: NSObject {
         }
         browser.show(
             [
-                browser.heading(title, L("Do not disconnect the disk until the work is done.")),
+                browser.heading(title, L("Don’t disconnect the disk until the operation is complete.")),
                 box([column([row([name, spacer(), count]), bar], spacing: 8)]), place,
             ], right: [stop])
     }
@@ -363,7 +369,7 @@ final class FilesPage: NSObject {
     private var answer: (((Carrier.Answer, Bool)) -> Void)?
 
     private func showTaken(_ q: Carrier.Question, _ place: NSStackView, _ done: @escaping ((Carrier.Answer, Bool)) -> Void) {
-        let others = NSButton(checkboxWithTitle: L("The same for the others"), target: nil, action: nil)
+        let others = NSButton(checkboxWithTitle: L("Apply to All"), target: nil, action: nil)
         others.controlSize = .large
         func say(_ a: Carrier.Answer) { answer?((a, others.state == .on)) }
         answer = { [weak self] said in
@@ -383,7 +389,7 @@ final class FilesPage: NSObject {
             [
                 column(
                     [
-                        label(L("“\(shown(q.old.name))” is there already"), 13, .semibold),
+                        label(L("“\(shown(q.old.name))” already exists"), 13, .semibold),
                         text((inside.isEmpty ? "" : L("In the folder “\(inside)”.") + " ") + (toMac ? L("On this Mac: \(about(q.old)). On the disk: \(about(q.new)).") : L("On the disk: \(about(q.old)). On this Mac: \(about(q.new))."))),
                         row([replace, button(L("Skip")) { say(.skip) }, button(L("Keep Both")) { say(.both) }, others, spacer()], spacing: 8),
                     ], spacing: 9)
@@ -400,19 +406,19 @@ final class FilesPage: NSObject {
         unread = nil
         func told(_ note: String) { read(.told(title, (before.map { $0.note + " " } ?? "") + note, (before?.left ?? []) + c.left, (before?.count ?? 0) + c.leftCount)) }
         func well() { if let before { read(.told(before.title, before.note, before.left, before.count)) } else { read() } }
-        let done = (c.now.all > 0 ? " " + L("Files done: \(c.safe) of \(c.now.all).") : "") + (notBegun > 0 ? " " + L("Not begun: \(notBegun).") : "")
+        let done = (c.now.all > 0 ? " " + L("Files processed: \(c.safe) of \(c.now.all).") : "") + (notBegun > 0 ? " " + L("Not started: \(notBegun).") : "")
         let hasSlept = slept
         slept = false
         switch error {
-        case nil: c.leftCount == 0 ? well() : told((c.removes ? L("Not deleted: \(c.leftCount).") : L("Files left out: \(c.leftCount).")) + done)
+        case nil: c.leftCount == 0 ? well() : told((c.removes ? L("Not deleted: \(c.leftCount).") : L("Not copied: \(c.leftCount).")) + done)
         case KeepTrouble.stopped as KeepTrouble where hasSlept:
-            told(L("The Mac fell asleep, and the work was stopped so that the disk could be closed. Start it again.") + done)
-        case KeepTrouble.stopped as KeepTrouble: c.safe == 0 && c.leftCount == 0 && notBegun == 0 ? well() : told(L("The work has been stopped.") + done)
-        case CarryTrouble.noRoom(let n) as CarryTrouble: told((n.map { L("Not enough room: free up \(bytes($0)) more and start again.") } ?? L("There is no room left.")) + done)
-        case CarryTrouble.damaged as CarryTrouble: told(L("The list of files in this folder is damaged, and nothing can be put there.") + done)
-        case CarryTrouble.noPlace as CarryTrouble: told(L("The folder on this Mac is not there any more, or its disk has gone.") + done)
-        case CarryTrouble.noPermission as CarryTrouble: told(L("macOS does not let the app write to this folder. Choose another one.") + done)
-        default: told(L("The disk has refused it.") + done)
+            told(L("The operation was stopped because the Mac went to sleep. Start again.") + done)
+        case KeepTrouble.stopped as KeepTrouble: c.safe == 0 && c.leftCount == 0 && notBegun == 0 ? well() : told(L("The operation was stopped.") + done)
+        case CarryTrouble.noRoom(let n) as CarryTrouble: told((n.map { L("Not enough space. Free up \(bytes($0)) more and try again.") } ?? L("Not enough space.")) + done)
+        case CarryTrouble.damaged as CarryTrouble: told(L("The list of files in the folder is damaged, files can’t be added to it.") + done)
+        case CarryTrouble.noPlace as CarryTrouble: told(L("The destination folder has been deleted or its disk has been disconnected.") + done)
+        case CarryTrouble.noPermission as CarryTrouble: told(L("No permission to write to this folder. Choose another one.") + done)
+        default: told(L("The operation on the disk couldn’t be completed.") + done)
         }
     }
 }

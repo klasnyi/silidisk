@@ -15,9 +15,9 @@ func resize(
             p.container.isEmpty ? ["resizeVolume", p.bsd, "\(size)B"] : ["apfs", "resizeContainer", p.bsd, size == d.most(p) ? "0" : "\(size)B"]
         ) { _ in }
     }
-    said(L("Closing the disk"))
+    said(L("Preparing the disk"))
     try releaseAll(d, t, images, stop)
-    said(L("Waiting for the password in the macOS window"))
+    said(L("Waiting for the password"))
     do {
         let fd = try t.open("/dev/r" + d.bsd)
         defer { close(fd) }
@@ -27,7 +27,7 @@ func resize(
             try resizeNTFS(fd, p, size, d, t, stop, said, begin)
         } else {
             let write = try t.inTable(fd, d, p.start, size)
-            said(L("Changing the partition table"))
+            said(L("Changing the partition map"))
             begin()
             // Of the old volume nothing may come back to life.
             let zeros = [UInt8](repeating: 0, count: 1 << 20)
@@ -41,7 +41,7 @@ func resize(
         said(L("Creating \(purpose.format.name)"))
         try t.diskutil(["eraseVolume", purpose.firstFormat("").0, p.nameAnew, new.bsd]) { _ in }
     }
-    said(L("Connecting the disk"))
+    said(L("Mounting the disk"))
     _ = try appeared(t, d) { $0.partitions.first { $0.start == p.start && $0.size == size } }
     try? t.diskutil(["mountDisk", d.bsd]) { _ in }
 }
@@ -117,14 +117,14 @@ private func resizeNTFS(
     if size < p.size {
         try change(volume)
         stop.refuse()
-        said(L("Changing the partition table"))
+        said(L("Changing the partition map"))
         return try write()
     }
     // Opened anew: the volume may grow only as far as the partition it was opened with.
     left = nil
     try volume.close()
     stop.refuse()
-    said(L("Changing the partition table"))
+    said(L("Changing the partition map"))
     try write()
     // The table is written: whatever goes wrong now, the size has not stayed what it was.
     do { try change(opened(size)) } catch { throw Trouble.failed(nil) }

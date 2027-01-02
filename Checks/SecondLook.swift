@@ -91,7 +91,7 @@ func checkSecondLook(_ folder: String) throws {
     // It is known how many of the old files may be gone.
     let (g, _) = put(s!, [mine + "/Мои"], DiskPlace.root, always)
     check("how many files have been replaced", g.replaced == 40 && put(s!, [mine + "/Мои/1.bin"]).0.replaced == 0, "\(g.replaced)")
-    check("and it is said when the disk is gone", Browser.lost(g).contains(L("Of the files being replaced \(40) at most are new already. The others are not touched.")) && Browser.lost(Carrier()).contains(L("The files that were there before are not touched.")))
+    check("and it is said when the disk is gone", Browser.lost(g).contains(L("Files replaced: up to \(40). The others haven’t changed.")) && Browser.lost(Carrier()).contains(L("The files that were already on the disk haven’t changed.")))
 
     let none = v.hasAttribute("нет такого", of: font)
     // A damaged size: one file must not keep the others from being saved.

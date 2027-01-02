@@ -27,6 +27,24 @@ struct Stage {
         window.layoutIfNeeded()
         RunLoop.main.run(until: Date() + seconds)
     }
+    /// Chooses a partition or a free place of the disk by a click on its piece.
+    func choose(_ name: String) {
+        guard let b = all(PieceButton.self).first(where: { $0.accessibilityLabel()!.hasPrefix(name + ", ") }) else { fatalError("no piece: \(name)") }
+        b.fire()
+        wait(0.1)
+    }
+    /// The same by its number among the partitions; the only one is chosen already.
+    func choose(_ n: Int) {
+        let d = browser.shown!, i = d.pieces.firstIndex { $0.partition?.start == d.partitions[n].start }!
+        if d.pieces.count > 1 {
+            all(PieceButton.self)[i].fire()
+            wait(0.1)
+        }
+    }
+    func press(_ title: String, of n: Int) {
+        choose(n)
+        press(title)
+    }
     func wait(for title: String, _ seconds: Double = 60) -> Bool {
         let end = Date() + seconds
         while Date() < end {
@@ -46,11 +64,17 @@ struct Stage {
     }
     /// The page on the right, without the list of disks.
     var texts: [String] { all(NSTextField.self, in: browser.splitViewItems[1].viewController.view).map(\.stringValue) }
-    func count(_ title: String) -> Int { all(ActionButton.self).filter { $0.title == title }.count }
+    /// What is in the menus of the page: for the person that is offered as well as any button.
+    var menus: [ActionItem] { all(MoreButton.self).flatMap(\.items) }
+    func count(_ title: String) -> Int { all(ActionButton.self).filter { $0.title == title }.count + menus.filter { $0.title == title }.count }
     func find(_ title: String) -> ActionButton? { all(ActionButton.self).first { $0.title == title || $0.accessibilityLabel() == title } }
     /// `n`: which of the buttons with this title, from the top.
     func press(_ title: String, _ n: Int = 0) {
         let all = all(ActionButton.self).filter { $0.title == title || $0.accessibilityLabel() == title }
+        if all.isEmpty, n == 0, let item = menus.first(where: { $0.title == title }) {
+            item.fire()
+            return wait(0.1)
+        }
         guard all.indices.contains(n), all[n].isEnabled else { fatalError("no button to press: \(title)") }
         let b = all[n]
         b.performClick(nil)

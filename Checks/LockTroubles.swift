@@ -128,16 +128,16 @@ func checkLockTroubles(_ folder: String, _ vhd: String, _ password: String) thro
     let s = Stage("", all(), work)
     _ = DiskWatcher(all) { s.browser.update($0) }
     func until(_ good: () -> Bool) -> Bool { (0..<400).contains { _ in good() || { s.wait(0.05); return false }() } }
-    s.press(L("Open with a Password…"))
+    s.press(L("Unlock…"))
     s.write("не тот")
-    s.press(L("Open"))
-    check("the window: a wrong password", until { s.texts.contains(L("This password or key does not fit.")) })
+    s.press(L("Unlock"))
+    check("the window: a wrong password", until { s.texts.contains(L("Incorrect password or recovery key.")) })
     Opened.isLost = true
     s.write(password)
-    s.press(L("Open"))
+    s.press(L("Unlock"))
     check("the window: the password fits, and macOS has not taken the disk", until { s.texts.contains(BitLocker.Problem.notShown.words) } && s.browser.lock != nil && addresses() == others, "\(s.texts)")
     Opened.isLost = false
-    s.press(L("Open"))
+    s.press(L("Unlock"))
     check("the window: the disk is open, and has its name", until { s.texts.contains("LOCKED") && s.find(L("Lock")) != nil }, "\(s.texts)")
     check("the window: Finder has it", until { all().first?.partitions[0].mounts.isEmpty == false })  // on a busy Mac it takes longer
     // The person quits while another app reads a file there.
@@ -158,10 +158,10 @@ func checkLockTroubles(_ folder: String, _ vhd: String, _ password: String) thro
     reader.terminate()
     s.browser.showDisk(all()[0])
     // The list is as it was before until macOS tells of the change.
-    check("the window: locked, and it may be opened again", until { s.find(L("Open with a Password…")) != nil }, "\(s.texts)")
-    s.press(L("Open with a Password…"))
+    check("the window: locked, and it may be opened again", until { s.find(L("Unlock…")) != nil }, "\(s.texts)")
+    s.press(L("Unlock…"))
     s.write(password)
-    s.press(L("Open"))
+    s.press(L("Unlock"))
     _ = until { s.find(L("Lock")) != nil }
     w.pull()
     check("the window: taken out, and nothing is left", until { s.browser.page == .empty && Opened.everything.isEmpty && addresses() == others }, "\(s.browser.page) \(Opened.everything.count) \(addresses())")
@@ -177,7 +177,7 @@ private func checkOddOnes(_ folder: String, _ vhd: String, _ password: String, _
     func disk(_ i: Image) -> Disk { Opened.fill([i.disk], readDisks())[0] }
     try autoreleasepool {
         let i = Image(folder, copyOf: vhd, ["-readonly"]), o = try? unlocked(i), s = Stage("", [disk(i)], sampleWork())
-        check("a card with its switch on: its files are seen, and nothing is offered but that", o != nil && !i.disk.writable && disk(i).partitions[0].mounts.count == 1 && s.find(L("Open")) != nil && s.find(L("Change Files…")) == nil && s.texts.contains { $0.contains(L("It is write-protected and can only be read, as long as this app is open. If the card or the drive has a switch, move it and connect the disk again.")) }, "\(s.texts)")
+        check("a card with its switch on: its files are seen, and nothing is offered but that", o != nil && !i.disk.writable && disk(i).partitions[0].mounts.count == 1 && s.find(L("Open")) != nil && s.find(L("Open in Finder")) == nil && s.texts.contains { $0.contains(L("The disk is write-protected. It’s available only while Silidisk is open, and only for reading. If it has a lock switch, move the switch and connect the disk again.")) }, "\(s.texts)")
         try o?.close()
     }
     try autoreleasepool {
@@ -196,7 +196,7 @@ private func checkOddOnes(_ folder: String, _ vhd: String, _ password: String, _
             try f.write(contentsOf: Data(repeating: 9, count: 8192))
         }
         let o = try? unlocked(i), s = Stage("", [disk(i)], sampleWork())
-        check("unlocked, and macOS cannot read it: the password is not blamed", o != nil && disk(i).partitions[0].isOpened && s.texts.contains(L("It is unlocked, but macOS cannot read its format")) && s.find(L("Lock")) != nil && s.find(L("Open with a Password…")) == nil, "\(s.texts)")
+        check("unlocked, and macOS cannot read it: the password is not blamed", o != nil && disk(i).partitions[0].isOpened && s.texts.contains(L("The partition is unlocked, but macOS can’t read its format")) && s.find(L("Lock")) != nil && s.find(L("Unlock…")) == nil, "\(s.texts)")
         try o?.close()
     }
     autoreleasepool {

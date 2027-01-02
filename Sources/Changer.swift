@@ -24,7 +24,7 @@ func perform(_ job: Job, _ d: Disk, _ said: (String) -> Void, _ t: Tools, images
         case .rename(let p, _): try rename(p, job.name, now, t, images, said) { begun = true }
         case .delete(let old):
             let p = try release(old, now, t, images, said)
-            said(L("Changing the partition table"))
+            said(L("Changing the partition map"))
             begun = true
             try t.diskutil(
                 p.container.isEmpty ? ["eraseVolume", "free", "free", p.bsd] : ["apfs", "deleteContainer", p.bsd, "free", "free", "0"]
@@ -146,7 +146,7 @@ private func release(_ p: Partition, _ d: Disk, _ t: Tools, _ images: Bool, _ sa
     try readFirst(d, t, images, said)
     // The volumes of APFS lie on a disk of their own, and not all of them are shown to the person.
     if !p.mounted.isEmpty || !p.container.isEmpty {
-        said(L("Closing the partition"))
+        said(L("Unmounting the partition"))
         do { try t.diskutil(p.container.isEmpty ? ["unmount", p.bsd] : ["unmountDisk", p.container]) { _ in } } catch {
             var only = d
             only.partitions = [p]
@@ -164,7 +164,7 @@ private func release(_ p: Partition, _ d: Disk, _ t: Tools, _ images: Bool, _ sa
 /// The partition table, if there may be something in it that macOS does not show.
 func readFirst(_ d: Disk, _ t: Tools, _ images: Bool, _ said: (String) -> Void) throws {
     guard t.known.mustRead(d) else { return }
-    said(L("Waiting for the password in the macOS window"))
+    said(L("Waiting for the password"))
     let fd = try t.openToRead("/dev/r" + d.bsd)
     defer { close(fd) }
     _ = try verified(d, t, images)
@@ -181,7 +181,7 @@ private func create(
     // An empty MBR may hide what macOS does not show; only a table the app knows is made anew without looking.
     let anew = d.entries == 0 && (d.table == .gpt || t.known.has(d))
     if d.table == .gpt || anew {
-        said(L("Changing the partition table"))
+        said(L("Changing the partition map"))
         begin()
         if anew {
             // Nothing is on the disk, and to an empty GPT diskutil adds nothing: the table is made anew.
@@ -192,16 +192,16 @@ private func create(
             try t.diskutil(["addPartition", g.after, kind, first, length]) { _ in }
         }
     } else {
-        said(L("Closing the disk"))
+        said(L("Preparing the disk"))
         do { try t.diskutil(["unmountDisk", d.bsd]) { _ in } } catch { throw withHolders(error, d) }
-        said(L("Waiting for the password in the macOS window"))
+        said(L("Waiting for the password"))
         do {
             let fd = try t.open("/dev/r" + d.bsd)
             defer { close(fd) }
             // The window with the password may have stayed open for long. While the whole disk is open, macOS does not
             // list its partitions, so they are compared with the table itself.
             _ = try verified(d, t, images)
-            said(L("Changing the partition table"))
+            said(L("Changing the partition map"))
             try t.table(fd, d, g.start, size) {
                 if p == .windows { try t.ntfs(fd, g.start, size, d.sector, name) }
                 begin()
@@ -214,7 +214,7 @@ private func create(
             said(L("Creating \(p.format.name)"))
             try t.diskutil(["eraseVolume", kind, first, new.bsd]) { _ in }
         }
-        said(L("Connecting the disk"))
+        said(L("Mounting the disk"))
         try? t.diskutil(["mountDisk", d.bsd]) { _ in }
     } else if p == .windows {
         try makeNTFS(d, at: new.start, name, said, t, images)
@@ -234,7 +234,7 @@ func appeared(_ t: Tools, _ d: Disk, _ look: (Disk) -> Partition?) throws -> Par
 private func rename(
     _ p: Partition, _ name: String, _ d: Disk, _ t: Tools, _ images: Bool, _ said: (String) -> Void, _ begin: () -> Void
 ) throws {
-    said(L("Changing the name"))
+    said(L("Renaming"))
     guard p.format == .ntfs else {
         let volume = p.volumes.first ?? p.bsd
         if p.mounts.isEmpty {
@@ -251,14 +251,14 @@ private func rename(
             throw withHolders(error, only)
         }
     }
-    said(L("Waiting for the password in the macOS window"))
+    said(L("Waiting for the password"))
     do {
         let fd = try t.open("/dev/r" + p.bsd)
         defer { close(fd) }
         guard try verified(d, t, images).partitions.contains(where: { $0.start == p.start && $0.bsd == p.bsd && $0.mounts.isEmpty }) else {
             throw Trouble.changed
         }
-        said(L("Changing the name"))
+        said(L("Renaming"))
         begin()
         do { try t.label(fd, p.size, d.sector, name) } catch {
             guard error as? Trouble == .notClosed else { throw Trouble.failed(nil) }

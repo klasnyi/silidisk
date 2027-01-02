@@ -6,7 +6,7 @@ let russian = Bundle.main.preferredLocalizations.first == "ru"
 private func t(_ ru: String, _ en: String) -> String { russian ? ru : en }
 let movies = t("КИНО", "MOVIES")
 let archive = t("Архив", "Archive")
-let untitled = t("Без имени", "Untitled")
+let unnamed = "Lumen SD"  // a disk without a name is called by its model
 let mac = t("Диск Mac", "Macintosh HD")
 
 let sampleDisks = [
@@ -92,7 +92,7 @@ func sampleWork(
             done(attempts == 1 ? .busy([]) : nil, disks)
         },
         change: { d, job, _, said, done in
-            said(L("Changing the partition table"))
+            said(L("Changing the partition map"))
             after(2) {
                 if job.purpose != nil, d.partitions.contains(where: { $0.format == nil }) { return done(.lost, disks) }
                 disks = disks.map { $0.id == d.id ? job.result($0) : $0 }

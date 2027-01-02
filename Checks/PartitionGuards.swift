@@ -405,23 +405,40 @@ private func checkPartitionPages() {
     s.pick(mac)
     check(
         "the disk of the Mac: no way to change it",
-        [L("Delete…"), L("Format…"), L("Rename…"), L("Create Partition…"), L("Format Disk…")].allSatisfy { s.find($0) == nil })
+        s.menus.isEmpty && [L("Create Partition…"), L("New name of the partition “\(mac)”")].allSatisfy { s.find($0) == nil })
     s.pick(movies)
-    check("the only partition: only the whole disk is formatted", s.find(L("Format…")) == nil && s.find(L("Delete…")) != nil)
+    check("the only partition: nothing is said of partitions, and the disk is not erased as a whole by another item", s.count(L("Erase All Files…")) == 1 && [L("Delete Partition…"), L("Erase Partition Files…"), L("Erase Whole Disk…")].allSatisfy { s.count($0) == 0 }, "\(s.menus.map(\.title))")
+    s.press(L("Change Format…"))
+    check("the only partition: the whole disk is formatted, with the right table", s.browser.target == .disk)
+    s.press(L("Cancel"))
+    check("what takes the files away is never beside what opens them", s.all(ActionButton.self).allSatisfy { ![L("Erase All Files…"), L("Delete Partition…"), L("Erase Whole Disk…")].contains($0.title) })
     s.pick(archive)
-    check("free space is shown", s.texts.contains(L("Free space, \(bytes(200_000_143_360))")), "\(s.texts)")
-    s.press(L("Rename…"), 0)
+    let pieces = s.all(PieceButton.self)
+    check("free space is shown", pieces.count == 3 && pieces[2].accessibilityLabel() == L("Free space") + ", " + bytes(200_000_143_360), "\(pieces.map { $0.accessibilityLabel() ?? "" })")
+    s.choose(L("Free space"))
+    check("free space is chosen: a partition can be made there, and nothing else is offered but the whole disk", s.find(L("Create Partition…")) != nil && s.menus.map(\.title) == [L("Erase Whole Disk…")] && s.texts.contains(L("Free space, \(bytes(200_000_143_360))")), "\(s.texts)")
+    s.choose(exchange)
+    check("another partition is chosen: the page is about it", s.texts.contains { $0.contains(bytes(48_600_000_000)) } && !s.texts.contains { $0.contains(bytes(312_000_000_000)) }, "\(s.texts)")
+    var moved = sampleDisks
+    moved[1].partitions[1].used = 50_000_000_000
+    s.browser.update(moved)
+    s.wait(0.1)
+    check("something has happened to the disk: the same partition stays chosen", s.texts.contains { $0.contains(bytes(50_000_000_000)) }, "\(s.texts)")
+    s.browser.update(sampleDisks)
+    s.wait(0.1)
+    s.choose(0)
+    s.press(L("Rename…"))
     s.type("")
     check("another name: an empty one is no name", s.find(L("Rename"))?.isEnabled == false && s.texts.contains(L("Enter a name.")), "\(s.texts)")
     s.pick(archive)
-    s.press(L("Delete…"), 1)
+    s.press(L("Delete Partition…"), of: 1)
     let bars = s.all(DiskBar.self).map { $0.accessibilityLabel() ?? "" }
     check(
         "deleting: now and after, the partition beside stays",
         bars.count == 2 && bars[0].contains(exchange) && !bars[1].contains(exchange) && bars[1].contains(archive), "\(bars)")
     check(
         "deleting: the partition is named, the files on the others are not threatened",
-        s.texts.contains(L("Delete the partition “\(exchange)”?")) && s.texts.contains(L("The other partitions and their files will not change."))
+        s.texts.contains(L("Delete the partition “\(exchange)”?")) && s.texts.contains(L("The other partitions and their files won’t change."))
             && s.find(partitionAgreement(exchange)) != nil, "\(s.texts)")
     check("no tick — no deleting, and never by Return", !go(L("Delete Partition")).isEnabled && go(L("Delete Partition")).keyEquivalent.isEmpty)
     s.press(partitionAgreement(exchange))
@@ -441,31 +458,32 @@ private func checkPartitionPages() {
 
     let t = Stage()
     t.pick(archive)
+    t.choose(L("Free space"))
     t.press(L("Create Partition…"))
-    check("a Mac partition on this table is not offered", t.find("\(Purpose.mac.title), APFS")?.isEnabled == false)
+    check("a Mac partition on this table is not offered", t.find("APFS")?.isEnabled == false)
     let sizes = t.all(NameField.self)
     sizes[0].stringValue = "5000"
     sizes[0].controlTextDidChange(Notification(name: NSControl.textDidChangeNotification))
-    check("more than there is: the way is closed", t.find(L("Next"))?.isEnabled == false)
+    check("more than there is: the way is closed", t.find(L("Create Partition"))?.isEnabled == false)
     for word in ["nan", "-nan", "inf", "-inf", "-9999999999", "1e999"] {
         sizes[0].stringValue = word
         sizes[0].controlTextDidChange(Notification(name: NSControl.textDidChangeNotification))
-        check("a size nobody can mean, «\(word)»: the way is closed", t.find(L("Next"))?.isEnabled == false)
+        check("a size nobody can mean, «\(word)»: the way is closed", t.find(L("Create Partition"))?.isEnabled == false)
     }
     sizes[0].stringValue = "120"
     sizes[0].controlTextDidChange(Notification(name: NSControl.textDidChangeNotification))
     sizes[1].stringValue = "VIDEO"
     sizes[1].controlTextDidChange(Notification(name: NSControl.textDidChangeNotification))
     t.wait(0.1)
-    t.press(L("Next"))
-    let after = t.all(DiskBar.self).last?.accessibilityLabel() ?? ""
-    check("creating: the size that was typed, the rest is free", after.contains("VIDEO, \(bytes(119_999_037_440))") && after.contains(L("Free space")), after)
     check("creating destroys nothing: no tick", t.find(L("Create Partition"))?.isEnabled == true && !t.all(ActionButton.self).contains { $0.title.contains("VIDEO") })
-    check("the password is announced", t.texts.contains(L("macOS will ask for a password")), "\(t.texts)")
+    check("the password is announced", t.texts.contains(L("Administrator password required")), "\(t.texts)")
     t.press(L("Create Partition"))
-    check("created", t.wait(for: L("The partition “\("VIDEO")” is ready"), 5), "\(t.texts)")
+    check("created", t.wait(for: L("The partition “\("VIDEO")” is ready to use"), 5), "\(t.texts)")
     t.press(L("Done"))
-    t.press(L("Rename…"), 0)
+    let after = t.all(PieceButton.self).map { $0.accessibilityLabel()! }
+    check("created: the size that was typed, the rest is free, and the new one is chosen", after.contains { $0.hasPrefix("VIDEO, \(bytes(119_999_037_440))") } && after.last!.hasPrefix(L("Free space")) && t.browser.place == sampleDisks[1].gaps[0].start, "\(after)")
+    t.choose(0)
+    t.press(L("New name of the partition “\(archive)”"))
     check("the same name: nothing to do", t.find(L("Rename"))?.isEnabled == false)
     t.type("NEW")
     t.press(L("Rename"))
@@ -473,7 +491,7 @@ private func checkPartitionPages() {
     // A page for a new format is open, and meanwhile files are put on the partition.
     let choosing = Stage()
     choosing.pick(archive)
-    choosing.press(L("Format…"), 1)
+    choosing.press(L("Change Format…"), of: 1)
     choosing.browser.update(fuller)
     choosing.wait(0.1)
     choosing.press(L("Next"))
@@ -489,26 +507,30 @@ private func checkPartitionPages() {
     }
     let busy = Stage("", sampleDisks, held)
     busy.pick(archive)
-    busy.press(L("Delete…"), 1)
+    busy.press(L("Delete Partition…"), of: 1)
     busy.press(partitionAgreement(exchange))
     busy.press(L("Delete Partition"))
     check(
         "in use: only those who hold this partition are looked for",
-        asked.map(\.label) == [exchange] && busy.texts.contains(L("The disk is in use, it cannot be changed yet")), "\(asked) \(busy.texts)")
+        asked.map(\.label) == [exchange] && busy.texts.contains(L("The disk is in use and can’t be changed now")), "\(asked) \(busy.texts)")
 
     var four = sampleDisks[1]
     four.entries = 4
     let full = Stage("", [four])
+    full.choose(L("Free space"))
     check("four partitions on MBR: a reason in place of the button", full.find(L("Create Partition…")) == nil && full.texts.contains(four.problem(four.gaps[0])!))
     var logical = sampleDisks[1]
     logical.logical = true
     let closed = Stage("", [logical])
     check(
         "logical partitions: only the whole disk can be formatted",
-        [L("Delete…"), L("Format…"), L("Create Partition…")].allSatisfy { closed.find($0) == nil } && closed.find(L("Format Disk…"))?.isEnabled == true)
+        (0...2).allSatisfy { n in
+            closed.all(PieceButton.self)[n].fire()
+            return [L("Delete Partition…"), L("Change Format…"), L("Erase Partition Files…"), L("Create Partition…")].allSatisfy { closed.count($0) == 0 } && closed.count(L("Erase Whole Disk…")) == 1
+        } && closed.texts.contains(L("Individual partitions can’t be changed: the disk has logical partitions.")))
     let none = Stage("", [divided])
     check("no partitions: the disk has a name, a partition can be created", none.texts.contains("Vela Mini") && none.find(L("Create Partition…")) != nil, "\(none.texts)")
-    none.press(L("Format Disk…"))
+    none.press(L("Erase Whole Disk…"))
     none.press(L("Next"))
-    check("formatting a disk without partitions", none.texts.contains(L("macOS shows no partitions on this disk.")), "\(none.texts)")
+    check("formatting a disk without partitions", none.texts.contains(L("macOS found no partitions on this disk.")), "\(none.texts)")
 }

@@ -70,9 +70,9 @@ final class Sidebar: NSViewController, NSTableViewDataSource, NSTableViewDelegat
         let content: NSView
         switch rows[i] {
         case .header(let s): content = label(s, 11, .semibold, .secondaryLabelColor)
-        case .nothing: content = label(L("Nothing is connected"), 13, .regular, .secondaryLabelColor)
+        case .nothing: content = label(L("No disks connected"), 13, .regular, .secondaryLabelColor)
         case .kept(let k):
-            let lines = NSStackView(views: [label(k.name, 13, .medium), label(k.isReadable ? "\(bytes(k.bytes)), " + L("wait for the disk") : L("the note cannot be read"), 11)])
+            let lines = NSStackView(views: [label(k.name, 13, .medium), label(k.isReadable ? "\(bytes(k.bytes)), " + L("waiting for the disk") : L("the record can’t be read"), 11)])
             lines.orientation = .vertical
             lines.alignment = .leading
             lines.spacing = 1
@@ -81,7 +81,7 @@ final class Sidebar: NSViewController, NSTableViewDataSource, NSTableViewDelegat
             let format =
                 d.partitions.isEmpty
                 ? L("no partitions")
-                : d.partitions.count > 1 ? L("\(d.partitions.count) partitions") : d.partitions[0].isDisguised ? L("locked with BitLocker") : d.partitions[0].format?.name ?? L("not recognised")
+                : d.partitions.count > 1 ? L("\(d.partitions.count) partitions") : d.partitions[0].isDisguised ? L("protected by BitLocker") : d.partitions[0].format?.name ?? L("unrecognized")
             let lines = NSStackView(views: [label(d.name, 13, .medium), label("\(bytes(d.size)), \(format)", 11)])
             lines.orientation = .vertical
             lines.alignment = .leading

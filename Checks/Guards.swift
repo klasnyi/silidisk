@@ -188,18 +188,25 @@ func checkGuards() {
 
     print("What the person sees")
     let s = Stage()
-    let unknown = L("The format is not recognised, there may be files on the disk")
+    let unknown = L("Unrecognized format. There may be files on the disk")
     s.pick(mac)
-    check("the built-in disk: no buttons to erase or eject", s.find(L("Format Disk…")) == nil && s.find(L("Eject")) == nil)
-    s.pick(untitled)
+    check("the built-in disk: no buttons to erase or eject", s.menus.isEmpty && s.find(L("Eject")) == nil && s.count(L("Open")) == 1, "\(s.menus.map(\.title))")
+    s.pick(unnamed)
     check("an unknown format is called so", s.texts.contains(unknown), "\(s.texts)")
-    s.press(L("Format Disk…"))
+    check("an unknown format: nobody is told that its files can stay", s.count(L("Change Format…")) == 0)
+    s.press(L("Erase All Files…"))
     s.press(L("Next"))
     check("an unknown format before erasing", s.texts.contains(unknown + "."), "\(s.texts)")
     s.pick(movies)
-    s.press(L("Format Disk…"))
-    s.press("\(Purpose.tv.title), FAT32")
-    check("a wrong name closes the way at once", s.find(L("Next"))?.isEnabled == !russian)
+    s.press(L("Change Format…"))
+    s.press("FAT32")
+    let name = s.all(NameField.self)[0]
+    check("the name does not suit FAT32: it is changed for the person, and it is said", name.stringValue == (russian ? "KINO" : movies) && s.texts.contains(L("The name has been changed to “\("KINO")”: FAT32 allows only Latin letters and digits.")) == russian && s.find(L("Next"))?.isEnabled == true, "\(s.texts)")
+    s.press("exFAT")
+    check("another format after that: the old name is back", name.stringValue == movies)
+    s.press("FAT32")
+    s.type("КИНО")
+    check("a wrong name that was typed closes the way at once, and stays as it was typed", s.find(L("Next"))?.isEnabled == false && name.stringValue == "КИНО" && s.texts.contains(L("In FAT32, a name can contain only Latin letters and digits, for example MOVIES.")))
     s.type("KINO")
     s.press(L("Next"))
     let bars = s.all(DiskBar.self).map { $0.accessibilityLabel() ?? "" }
@@ -209,8 +216,8 @@ func checkGuards() {
         "\(bars)")
     for (p, typed) in [(Purpose.both, ""), (.tv, "  "), (.windows, "")] {
         let empty = Stage()
-        empty.press(L("Format Disk…"))
-        empty.press("\(p.title), \(p.format.name)")
+        empty.press(L("Change Format…"))
+        empty.press(p.format.name)
         empty.type(typed)
         check("no name is typed, \(p.format.name): the way is open", empty.find(L("Next"))?.isEnabled == true && !empty.texts.contains(L("Enter a name.")), "\(empty.texts)")
         guard empty.find(L("Next"))?.isEnabled == true else { continue }
@@ -249,13 +256,13 @@ func checkGuards() {
         s.browser.update(update)
         s.wait(0.1)
         s.press(L("Done"))
-        s.press(L("Format Disk…"))
+        s.press(L("Erase Whole Disk…"))
         s.press(L("Next"))
         return s.texts
     }
     func formatted(_ work: Work = sampleWork()) -> Stage {
         let s = Stage("", sampleDisks, work)
-        s.press(L("Format Disk…"))
+        s.press(L("Change Format…"))
         s.type("KINO")
         s.press(L("Next"))
         s.press(agreement(movies))
@@ -273,7 +280,7 @@ func checkGuards() {
     check(
         "files copied after formatting are seen before the next erasing",
         said.contains { $0.contains("PHOTOS") } && said.contains { $0.contains("WORK") }, "\(said)")
-    check("a disk with several partitions is not called by the first one", said.contains(L("Erase the disk “\("Vela Mini")”?")), "\(said)")
+    check("a disk with several partitions: the person agrees to lose the files of each of them, not only of the first", after.find(L("I understand that all files on the partitions \("\(L("“\("PHOTOS")”")), \(L("“\("WORK")”"))") will be deleted")) != nil, "\(after.all(ActionButton.self).map(\.title))")
     let out = formatted()
     out.browser.update(Array(sampleDisks.dropFirst()))
     out.wait(0.1)
@@ -295,15 +302,14 @@ func checkGuards() {
     let shared = Stage("", raid)
     check(
         "a part of a RAID set: no way to erase it",
-        shared.find(L("Format Disk…"))?.isEnabled == false && shared.find(L("Open")) == nil, "\(shared.texts)")
+        shared.menus.isEmpty && shared.find(L("Open")) == nil && shared.texts.contains(Format.raid.note), "\(shared.texts)")
     var vanished = sampleWork()
     vanished.change = { _, _, _, _, done in done(nil, []) }
     check(
         "the disk is not found after the work: the window does not say it is ready",
-        !formatted(vanished).texts.contains { $0.contains(L("The disk “\(movies)” is ready")) })
+        !formatted(vanished).texts.contains { $0.contains(L("The disk “\(movies)” is ready to use")) })
     let fuller = Stage()
-    fuller.press(L("Format Disk…"))
-    fuller.press(L("Next"))
+    fuller.press(L("Erase All Files…"))
     fuller.press(agreement(movies))
     var full = sampleDisks
     full[0].partitions[0].used = 60_000_000_000
@@ -318,7 +324,7 @@ func checkGuards() {
     held.press(L("Eject"))
     check(
         "not ejected for an unknown reason: the window does not say the disk is in use",
-        !held.texts.contains(L("The disk is in use, it cannot be ejected yet")), "\(held.texts)")
+        !held.texts.contains(L("The disk couldn’t be ejected because it’s in use")), "\(held.texts)")
 
     print("The strip with partitions")
     for (sizes, room) in [([700, 300], 590.0), ([1000, 1, 1, 1, 1, 1, 500], 590), ([1, 1, 1, 1, 1, 1, 1, 1, 1, 9], 590)]

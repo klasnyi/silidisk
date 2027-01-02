@@ -1,6 +1,6 @@
 import AppKit
 
-final class ActionButton: NSButton {
+class ActionButton: NSButton {
     var run: () -> Void = {}
     @objc func fire() { run() }
     /// A page that has left the window must not keep itself in memory through its own buttons.
@@ -118,20 +118,51 @@ func box(_ rows: [NSView], fill: NSColor = .quaternarySystemFill) -> NSBox {
 final class DiskBar: NSView {
     private static let colors: [NSColor] = [.systemBlue, .systemTeal, .systemPurple, .systemGreen, .systemPink]
     static func color(_ i: Int, _ p: Partition) -> NSColor { p.format == nil ? .systemGray : colors[i % colors.count] }
-    private let pieces: [Disk.Piece]
-    init(_ pieces: [Disk.Piece]) {
-        self.pieces = pieces
+    private let pieces: [Disk.Piece], chosen: Int?, pressed: ((Int, _ twice: Bool, _ keyboard: Bool) -> Void)?
+    private var buttons: [PieceButton] = []
+    /// `chosen`: each piece is a button, and this one is pressed. Two clicks open it, as in Finder.
+    init(_ pieces: [Disk.Piece], chosen: Int? = nil, _ pressed: ((Int, Bool, Bool) -> Void)? = nil) {
+        (self.pieces, self.chosen, self.pressed) = (pieces, chosen, pressed)
         super.init(frame: .zero)
-        setAccessibilityElement(true)
-        setAccessibilityRole(.image)
-        setAccessibilityLabel(
-            pieces.map {
-                switch $0 {
-                case .partition(_, let p): "\(p.name), \(bytes(p.size)), \(p.isDisguised ? L("locked with BitLocker") : p.format?.name ?? L("format not recognised"))"
-                case .gap(let g): L("Free space") + ", " + bytes(g.size)
-                }
-            }.joined(separator: "; "))
+        let words = pieces.map {
+            switch $0 {
+            case .partition(_, let p): "\(p.name), \(bytes(p.size)), \(p.isDisguised ? L("protected by BitLocker") : p.format?.name ?? L("unrecognized format"))"
+            case .gap(let g): L("Free space") + ", " + bytes(g.size)
+            }
+        }
+        guard chosen != nil else {
+            setAccessibilityElement(true)
+            setAccessibilityRole(.image)
+            setAccessibilityLabel(words.joined(separator: "; "))
+            return
+        }
+        buttons = pieces.indices.map { i in
+            let b = PieceButton(title: "", target: nil, action: #selector(ActionButton.fire))
+            b.target = b
+            b.isTransparent = true
+            b.run = { pressed?(i, false, NSApp.currentEvent?.type == .keyDown) }
+            b.twice = { pressed?(i, true, false) }
+            b.setAccessibilityLabel(words[i])
+            b.setAccessibilityRole(.radioButton)
+            b.setAccessibilityValue(i == chosen)
+            addSubview(b)
+            return b
+        }
     }
+    func button(_ i: Int) -> NSView? { buttons.indices.contains(i) ? buttons[i] : nil }
+    private static let gap: CGFloat = 4
+    private var places: [NSRect] {
+        var x: CGFloat = 0
+        return Self.widths(pieces.map { Double($0.size) }, bounds.width - Self.gap * CGFloat(pieces.count - 1)).map { w in
+            defer { x += w + Self.gap }
+            return NSRect(x: x, y: 0, width: w, height: bounds.height)
+        }
+    }
+    override func layout() {
+        super.layout()
+        for (b, r) in zip(buttons, places) { b.frame = r }
+    }
+    override func mouseDown(with e: NSEvent) { if e.clickCount == 2, pieces.count == 1 { pressed?(0, true, false) } }
     required init?(coder: NSCoder) { fatalError() }
     override var isFlipped: Bool { true }
     override var intrinsicContentSize: NSSize { NSSize(width: NSView.noIntrinsicMetric, height: 74) }
@@ -153,14 +184,19 @@ final class DiskBar: NSView {
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        let gap: CGFloat = 4
-        let widths = Self.widths(pieces.map { Double($0.size) }, bounds.width - gap * CGFloat(pieces.count - 1))
+        let places = places
         let style = NSMutableParagraphStyle()
         style.lineBreakMode = .byTruncatingTail
-        var x: CGFloat = 0
         for (n, piece) in pieces.enumerated() {
-            let r = NSRect(x: x, y: 0, width: widths[n], height: bounds.height)
-            x += widths[n] + gap
+            let r = places[n]
+            defer {
+                if n == chosen {
+                    let edge = NSBezierPath(roundedRect: r.insetBy(dx: 1, dy: 1), xRadius: 9, yRadius: 9)
+                    edge.lineWidth = 2
+                    NSColor.controlAccentColor.setStroke()
+                    edge.stroke()
+                }
+            }
             func line(_ s: String, _ y: CGFloat, _ font: NSFont, _ color: NSColor = .labelColor) {
                 s.draw(
                     in: NSRect(x: r.minX + 12, y: y, width: r.width - 20, height: 18),
@@ -188,7 +224,7 @@ final class DiskBar: NSView {
             let top: CGFloat = p.used == nil ? 19 : 10  // no strip below: the text goes to the middle
             line(p.name, top, bold)
             let size = bytes(p.size)
-            let full = "\(size), \(p.isDisguised ? L("locked with BitLocker") : p.format?.name ?? L("format not recognised"))"
+            let full = "\(size), \(p.isDisguised ? L("protected by BitLocker") : p.format?.name ?? L("unrecognized format"))"
             line(full.size(withAttributes: [.font: small]).width < r.width - 20 ? full : size, top + 18, small)
             guard let used = p.used else { continue }
             let track = NSRect(x: r.minX + 12, y: 54, width: r.width - 24, height: 8)
@@ -197,6 +233,76 @@ final class DiskBar: NSView {
                 fill(NSRect(x: track.minX, y: track.minY, width: max(8, track.width * Double(used) / Double(p.size)), height: 8), 4, 1)
             }
         }
+    }
+}
+
+final class PieceButton: ActionButton {
+    var twice: () -> Void = {}
+    override func mouseDown(with e: NSEvent) { if e.clickCount == 2 { twice() } else { run() } }
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window == nil { twice = {} }
+    }
+}
+
+final class ActionItem: NSMenuItem {
+    var run: () -> Void
+    init(_ title: String, danger: Bool = false, _ run: @escaping () -> Void) {
+        self.run = run
+        super.init(title: title, action: #selector(fire), keyEquivalent: "")
+        target = self
+        if danger { image = NSImage(systemSymbolName: "trash", accessibilityDescription: nil)?.withSymbolConfiguration(.init(paletteColors: [.systemRed])) }
+    }
+    required init(coder: NSCoder) { fatalError() }
+    @objc func fire() { run() }
+}
+
+/// What is done seldom: a menu under one button, with a line between the groups.
+final class MoreButton: NSPopUpButton {
+    init(_ groups: [[ActionItem]]) {
+        super.init(frame: .zero, pullsDown: true)
+        controlSize = .large
+        addItem(withTitle: L("More"))
+        for (n, g) in groups.enumerated() {
+            if n > 0 { menu!.addItem(.separator()) }
+            g.forEach(menu!.addItem)
+        }
+        keepSize(self)
+    }
+    required init?(coder: NSCoder) { fatalError() }
+    var items: [ActionItem] { menu!.items.compactMap { $0 as? ActionItem } }
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window == nil { items.forEach { $0.run = {} } }
+    }
+}
+
+/// Files let go anywhere on the page go to the partition it shows.
+final class DropPage: NSView {
+    var drop: (([String]) -> Void)? { didSet { registerForDraggedTypes(drop == nil ? [] : [.fileURL]) } }
+    private var isOver = false { didSet { needsDisplay = true } }
+    private func paths(_ s: NSDraggingInfo) -> [String] {
+        (s.draggingPasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []).map(\.path)
+    }
+    override func draggingEntered(_ s: NSDraggingInfo) -> NSDragOperation {
+        isOver = drop != nil && !paths(s).isEmpty
+        return isOver ? .copy : []
+    }
+    override func draggingExited(_: NSDraggingInfo?) { isOver = false }
+    override func draggingEnded(_: NSDraggingInfo) { isOver = false }
+    override func performDragOperation(_ s: NSDraggingInfo) -> Bool {
+        let all = paths(s)
+        guard let drop, !all.isEmpty else { return false }
+        // Finder waits for the answer, and the page changes.
+        DispatchQueue.main.async { drop(all) }
+        return true
+    }
+    override func draw(_ dirtyRect: NSRect) {
+        guard isOver else { return }
+        let edge = NSBezierPath(roundedRect: bounds.insetBy(dx: 8, dy: 8), xRadius: 12, yRadius: 12)
+        edge.lineWidth = 3
+        NSColor.controlAccentColor.setStroke()
+        edge.stroke()
     }
 }
 

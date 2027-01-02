@@ -246,7 +246,7 @@ private func checkSizeThroughThisMac(_ folder: String, _ table: String) {
                 if step == .copy { copying = words }
                 if step == .format { chmod("/dev/r" + i.disk.bsd, 0o600) }
             })
-            check("\(kind), \(size / MB) MB: while the files are copied nobody is told to look for a window with the password", copying != L("Waiting for the password in the macOS window"), copying)
+            check("\(kind), \(size / MB) MB: while the files are copied nobody is told to look for a window with the password", copying != L("Waiting for the password"), copying)
             check("\(kind), \(size / MB) MB: the format, the name and every file are there", trouble == nil && partition().size == size && partition().format == format && partition().start == start && partition().label == name && same(), "\(String(describing: trouble)) \(difference(was.0, told(rootOf(i)))) \(partition())")
         }
         // The power goes when the partition is empty already.

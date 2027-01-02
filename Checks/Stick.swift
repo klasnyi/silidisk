@@ -26,14 +26,16 @@ func checkStick(_ serial: String) {
         let start = Date()
         s.browser.showDisk(was)
         s.wait(0.1)
-        s.press(L("Format Disk…"))
-        s.press("\(p.title), \(p.format.name)")
+        let isOnly = was.pieces.count == 1
+        s.press(isOnly && was.partitions.first?.format != nil ? L("Change Format…") : isOnly ? L("Erase All Files…") : L("Erase Whole Disk…"))
+        s.press(p.format.name)
         s.type(typed)
+        if s.find(L("Keep files"))?.state == .on { s.press(L("Keep files")) }
         s.press(L("Next"))
-        if s.find(L("Keep the files")) != nil { s.press(L("Keep the files")) }
-        s.press(agreement(was.whole))
+        s.all(ActionButton.self).first { $0.title.hasPrefix(L("I understand that all files on the disk “\("|")” will be deleted").components(separatedBy: "|")[0]) || (2...3).contains(was.partitions.count) && $0.title.contains(was.partitions[1].name) }!.performClick(nil)
+        s.wait(0.1)
         s.press(L("Erase Disk"))
-        let ready = s.wait(for: L("The disk “\(name)” is ready"), 180)
+        let ready = s.wait(for: L("The disk “\(name)” is ready to use"), 180)
         let took = Date().timeIntervalSince(start)
         check("\(p.format.name): the window says it is ready, \(Int(took)) s", ready, "\(s.texts)")
         guard let d = stick() else { return check("\(p.format.name): the disk is still here", false) }
@@ -211,12 +213,11 @@ func checkStickKeeping(_ serial: String) {
         let start = Date()
         s.browser.showDisk(stick()!)
         s.wait(0.1)
-        s.press(L("Format Disk…"))
-        s.press("\(p.title), \(p.format.name)")
+        s.press(L("Change Format…"))
+        s.press(p.format.name)
         s.type(name)
-        s.press(L("Next"))
         s.press(L("Change Format"))
-        let ready = s.wait(for: L("The disk “\(name)” is ready"), 600)
+        let ready = s.wait(for: L("The disk “\(name)” is ready to use"), 600)
         let took = Date().timeIntervalSince(start)
         let now = told(root())
         check(

@@ -446,8 +446,8 @@ private func checkTrouble(_ folder: String) {
     // At every step; the last ones may be over before the image is gone, and the window looks for the disk again itself.
     // More than once diskutil itself waited for ever here (seen 24.12.2026).
     let steps = [
-        L("Closing the disk"), L("Creating the partition table"), L("Waiting for the new partition"), L("Creating \("exFAT")"),
-        L("Connecting the disk"),
+        L("Preparing the disk"), L("Creating the partition map"), L("Waiting for the new partition"), L("Creating \("exFAT")"),
+        L("Mounting the disk"),
     ]
     let results = Results()
     DispatchQueue.concurrentPerform(iterations: steps.count) { n in
@@ -483,8 +483,8 @@ private func checkTrouble(_ folder: String) {
 /// Taken out, and another disk is connected while the service behind diskutil still works by the number.
 private func checkReplaced(_ folder: String) {
     print("Another disk instead")
-    let (table, last) = (L("Creating the partition table"), L("Connecting the disk"))
-    for (step, later) in [(L("Closing the disk"), UInt32(1)), (table, 1), (table, 3), (L("Waiting for the new partition"), 1), (L("Creating \("exFAT")"), 1), (last, 1)] {
+    let (table, last) = (L("Creating the partition map"), L("Mounting the disk"))
+    for (step, later) in [(L("Preparing the disk"), UInt32(1)), (table, 1), (table, 3), (L("Waiting for the new partition"), 1), (L("Creating \("exFAT")"), 1), (last, 1)] {
         let (first, second) = (Image(folder, "1g"), Image(folder, "1g"))
         first.layout("MBR", "ExFAT", "FIRST", "R")
         second.layout("MBR", "ExFAT", "SECOND", "R")
@@ -561,50 +561,49 @@ private func checkWindowAndEvents(_ folder: String) {
         return false
     }
     s.wait(1)
-    check("no disks", s.texts.contains(L("Insert a flash drive or connect a disk")))
+    check("no disks", s.texts.contains(L("Connect a disk or flash drive")))
     let i = Image(folder, "1234m")
     check(
-        "connected: the window shows it", until { s.texts.contains(L("The format is not recognised, there may be files on the disk")) },
+        "connected: the window shows it", until { s.texts.contains(L("Unrecognized format. There may be files on the disk")) },
         "\(s.texts)")
     check("the app itself does not show images", !realDisks().contains { $0.id == i.id } && i.connected != nil)
-    s.press(L("Format Disk…"))
-    s.press("\(Purpose.windows.title), NTFS")
+    s.press(L("Erase All Files…"))
+    s.press("NTFS")
     s.type("Кино")
     s.press(L("Next"))
-    s.press(agreement(L("Untitled")))
+    s.press(agreement(i.disk.name))
     s.press(L("Erase Disk"))
     check(
-        "erased by the buttons of the window", s.wait(for: L("The disk “\("Кино")” is ready")) && i.disk.partitions[0].format == .ntfs,
+        "erased by the buttons of the window", s.wait(for: L("The disk “\("Кино")” is ready to use")) && i.disk.partitions[0].format == .ntfs,
         "\(s.texts)")
     s.press(L("Done"))
-    s.press(L("Format Disk…"))
+    s.press(L("Change Format…"))
+    s.press(L("Keep files"))
     s.press(L("Next"))
-    s.press(L("Keep the files"))
     s.press(agreement("Кино"))
     s.press(L("Erase Disk"))
-    _ = s.wait(for: L("The disk “\("Кино")” is ready"))
+    _ = s.wait(for: L("The disk “\("Кино")” is ready to use"))
     s.press(L("Done"))
     run("/usr/sbin/diskutil", "rename", i.disk.partitions[0].bsd, "NEW")
     check("renamed: the window shows it", until { s.texts.contains("NEW") }, "\(s.texts)")
     func film() -> String { (i.disk.partitions[0].mounts.first ?? "/nowhere") + "/film.txt" }
     try! "film".write(toFile: film(), atomically: false, encoding: .utf8)
-    s.press(L("Format Disk…"))
-    s.press("\(Purpose.tv.title), FAT32")
-    s.press(L("Next"))
+    s.press(L("Change Format…"))
+    s.press("FAT32")
     s.press(L("Change Format"))
     check(
         "another format by the buttons of the window: the file is there",
-        s.wait(for: L("The disk “\("NEW")” is ready")) && i.disk.partitions[0].format == .fat32
+        s.wait(for: L("The disk “\("NEW")” is ready to use")) && i.disk.partitions[0].format == .fat32
             && (try? String(contentsOfFile: film(), encoding: .utf8)) == "film", "\(s.texts)")
     s.press(L("Done"))
     i.layout("GPT", "ExFAT", "ONE", "300m", "APFS", "TWO", "R")
-    check("divided: the window shows both partitions", until { s.texts.contains("ONE") && s.texts.contains("TWO") }, "\(s.texts)")
+    check("divided: the window shows both partitions", until { ["ONE, ", "TWO, "].allSatisfy { n in s.all(PieceButton.self).contains { $0.accessibilityLabel()!.hasPrefix(n) } } }, "\(s.texts)")
     s.press(L("Eject"))
     check("ejected by the button", s.wait(for: L("The disk “\("ONE")” can be disconnected")), "\(s.texts)")
     let j = Image(folder, "1234m")
     check("connected again", until { !seen.isEmpty })
     j.detach()
-    check("taken out: the window shows it", until { s.texts.contains(L("Insert a flash drive or connect a disk")) }, "\(s.texts)")
+    check("taken out: the window shows it", until { s.texts.contains(L("Connect a disk or flash drive")) }, "\(s.texts)")
 }
 
 /// The rules for names against diskutil: what the app lets through is accepted and kept, what it stops is refused or spoiled.
