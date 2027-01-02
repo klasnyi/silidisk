@@ -161,17 +161,17 @@ extension Browser {
         if offersSize(d, p) {
             let divides = alone && !p.isShort
             changing.append(
-                ActionItem(divides ? L("Divide Disk…") : L("Change Partition Size…")) { [unowned self] in showSize(d, p, size: divides ? p.size / 2 / Gap.step * Gap.step : nil) })
+                ActionItem(divides ? L("Divide Disk…") : L("Change Partition Size…")) { [unowned self] in showSize(d, p, size: divides ? p.size / 2 / Gap.step * Gap.step : nil, dividing: divides) })
         }
         if d.formats {
             // The only partition: the whole disk becomes the same, and with the right table.
             let what: Target? = alone ? .disk : d.divisible ? .partition(p) : nil
             if let what {
                 if p.format != nil, !p.isDisguised { changing.append(ActionItem(L("Change Format…")) { [unowned self] in showChoice(d, what) }) }
-                erasing.append(ActionItem(alone ? L("Erase All Files…") : L("Erase Partition Files…"), danger: true) { [unowned self] in eraseFiles(d, what) })
+                erasing.append(ActionItem(alone ? L("Erase All Files…") : L("Erase Partition Files…")) { [unowned self] in eraseFiles(d, what) })
             }
             if !alone {
-                if d.divisible { erasing.append(ActionItem(L("Delete Partition…"), danger: true) { [unowned self] in showConsent(d, .delete(p)) }) }
+                if d.divisible { erasing.append(ActionItem(L("Delete Partition…")) { [unowned self] in showConsent(d, .delete(p)) }) }
                 erasing.append(eraseDisk(d))
             }
         }
@@ -182,7 +182,7 @@ extension Browser {
         return all.isEmpty ? [] : [MoreButton(all)]
     }
     private func eraseDisk(_ d: Disk) -> ActionItem {
-        ActionItem(L("Erase Whole Disk…"), danger: true) { [unowned self] in eraseFiles(d, .disk) }
+        ActionItem(L("Erase Whole Disk…")) { [unowned self] in eraseFiles(d, .disk) }
     }
 
     private func gapCard(_ d: Disk, _ g: Gap) -> NSView {

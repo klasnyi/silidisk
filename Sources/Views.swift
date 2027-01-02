@@ -126,7 +126,7 @@ final class DiskBar: NSView {
         super.init(frame: .zero)
         let words = pieces.map {
             switch $0 {
-            case .partition(_, let p): "\(p.name), \(bytes(p.size)), \(p.isDisguised ? L("protected by BitLocker") : p.format?.name ?? L("unrecognized format"))"
+            case .partition(_, let p): "\(p.name), \(bytes(p.size)), \(p.isDisguised ? L("BitLocker") : p.format?.name ?? L("unrecognized format"))"
             case .gap(let g): L("Free space") + ", " + bytes(g.size)
             }
         }
@@ -225,7 +225,7 @@ final class DiskBar: NSView {
             let top: CGFloat = p.used == nil ? 19 : 10  // no strip below: the text goes to the middle
             line(p.name, top, bold)
             let size = bytes(p.size)
-            let full = "\(size), \(p.isDisguised ? L("protected by BitLocker") : p.format?.name ?? L("unrecognized format"))"
+            let full = "\(size), \(p.isDisguised ? L("BitLocker") : p.format?.name ?? L("unrecognized format"))"
             line(full.size(withAttributes: [.font: small]).width < r.width - 20 ? full : size, top + 18, small)
             guard let used = p.used else { continue }
             let track = NSRect(x: r.minX + 12, y: 54, width: r.width - 24, height: 8)
@@ -251,11 +251,10 @@ final class PieceButton: ActionButton {
 
 final class ActionItem: NSMenuItem {
     var run: () -> Void
-    init(_ title: String, danger: Bool = false, _ run: @escaping () -> Void) {
+    init(_ title: String, _ run: @escaping () -> Void) {
         self.run = run
         super.init(title: title, action: #selector(fire), keyEquivalent: "")
         target = self
-        if danger { image = NSImage(systemSymbolName: "trash", accessibilityDescription: nil)?.withSymbolConfiguration(.init(paletteColors: [.systemRed])) }
     }
     required init(coder: NSCoder) { fatalError() }
     @objc func fire() { run() }

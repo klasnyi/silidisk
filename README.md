@@ -3,7 +3,7 @@
 All your flash drives and external disks in one window, on a Mac with Apple Silicon: what is on them, which app keeps them busy, partitions and their sizes, files on NTFS, which macOS itself only reads, disks locked with BitLocker, and formatting as exFAT, FAT32, APFS or NTFS.
 Free and open source under the [MIT license](LICENSE), under 5 MB to download.
 
-![Silidisk: a disk with two partitions and free space, and the page that makes its NTFS partition smaller](docs/silidisk.jpg)
+![Silidisk: a disk with two partitions and free space, one of them chosen, and the page where the format of a flash drive is changed with its files kept](docs/silidisk.jpg)
 
 ## What it does
 

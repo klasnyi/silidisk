@@ -27,7 +27,7 @@ func checkSizeGuards() {
     }
     var s = Stage("", [only], sampleWork([only]))
     s.press(L("Divide Disk…"))
-    check("the only partition: one divides the disk, and half of it is offered", s.count(L("Change Partition Size…")) == 0 && s.all(NameField.self)[0].stringValue.hasPrefix("499"), s.all(NameField.self)[0].stringValue)
+    check("the only partition: one divides the disk, and half of it is offered", s.count(L("Change Partition Size…")) == 0 && s.all(NameField.self)[0].stringValue.hasPrefix("499") && s.texts.contains(L("Divide the disk “\(archive)”")) && s.find(L("Divide Disk")) != nil && s.find(L("Change Size")) == nil, s.all(NameField.self)[0].stringValue)
     check("not on the disk of the Mac, on one that is write-protected, and on one with logical partitions", [with { $0.kind = .builtIn }, with { $0.writable = false }, with { $0.logical = true }].allSatisfy { offers($0) == 0 })
     check("not for exFAT that is not connected: its files could not be kept", offers(with { $0.partitions[1].mounts = [] }) == 1)
     check("not for NTFS on sectors of 4096 bytes", offers(with { $0.sector = 4096 }) == 1)

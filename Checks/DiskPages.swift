@@ -165,7 +165,7 @@ func checkDiskPages() {
     ready.partitions[0].format = .exFAT
     let same = keeps(ready)
     same.press(L("Change Format…"))
-    check("the format it has is marked, and with the files kept there is nothing to begin", same.find(L("Change Format"))?.isEnabled == false && same.texts.contains { $0.hasSuffix(L("Current format.")) })
+    check("the format it has is marked, and with the files kept there is nothing to begin", same.find(L("Change Format"))?.isEnabled == false && same.texts.filter { $0 == L("Current") }.count == 1)
     same.press("FAT32")
     check("another one: now there is", same.find(L("Change Format"))?.isEnabled == true)
     var away = fromWindows

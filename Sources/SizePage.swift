@@ -14,8 +14,8 @@ extension Browser {
         d.divisible && !p.isDisguised && d.canResize(p) && (![.exFAT, .fat32].contains(p.format) || p.canKeep) && (least(p) < p.size || d.most(p) > p.size || p.isShort)
     }
 
-    /// `known`: how small it may be, when somebody has told it for certain.
-    func showSize(_ asked: Disk, _ asks: Partition, least known: Int64? = nil, size chosen: Int64? = nil) {
+    /// `known`: how small it may be, when somebody has told it for certain. `dividing`: the person wants two partitions instead of one.
+    func showSize(_ asked: Disk, _ asks: Partition, least known: Int64? = nil, size chosen: Int64? = nil, dividing: Bool = false) {
         guard let d = disks.first(where: { $0.id == asked.id }), let p = d.partitions.first(where: { $0.start == asks.start }), offersSize(d, p),
             let format = p.format, let purpose = format.purpose
         else { return start() }
@@ -26,7 +26,7 @@ extension Browser {
         let hint = text("", 12), way = text("", 12)
         let place = NSView()
         let byMac = format == .apfs || format == .hfs
-        let go = button(L("Change Size")) {}
+        let go = button(dividing ? L("Divide Disk") : L("Change Size")) {}
         var agreed = format != .ntfs
         func job() -> Job? { field.size.map { .resize(p, $0) }.flatMap { $0.suits(d) ? $0 : nil } }
         let why: String
@@ -61,7 +61,7 @@ extension Browser {
             if let after = after ?? nil { pin(after, to: place, NSEdgeInsets()) } else { pin(DiskBar(d.pieces), to: place, NSEdgeInsets()) }
         }
         var body: [NSView] = [
-            heading(L("The size of “\(p.name)”"), L("\(format.name), \(bytes(p.size)). Make sure this is the right disk.")), diskBox(d),
+            heading(dividing ? L("Divide the disk “\(p.name)”") : L("The size of “\(p.name)”"), L("\(format.name), \(bytes(p.size)). Make sure this is the right disk.")), diskBox(d),
             box([column([row([label(L("New size"), 13, .semibold), field], spacing: 24), hint], spacing: 6)]), place,
         ]
         if p.isShort {
@@ -103,7 +103,7 @@ extension Browser {
         check()
         go.run = { [unowned self] in
             let now = shown ?? d
-            guard let job = job()?.on(now), job.suits(now) else { return showSize(now, p, least: known) }
+            guard let job = job()?.on(now), job.suits(now) else { return showSize(now, p, least: known, dividing: dividing) }
             if format == .exFAT || format == .fat32 { showKeepWork(now, job) } else { showWork(now, job) }
         }
         show(body, right: [button(L("Cancel")) { [unowned self] in showDisk(shown ?? d) }, go])
@@ -111,7 +111,7 @@ extension Browser {
             work.least(p) { [weak self] said in
                 guard let self, page == .choice, field.window != nil, let said else { return }
                 let sure = self.least(p, said + said / 10)
-                if sure != least { showSize(d, p, least: sure, size: field.size) }
+                if sure != least { showSize(d, p, least: sure, size: field.size, dividing: dividing) }
             }
         }
     }

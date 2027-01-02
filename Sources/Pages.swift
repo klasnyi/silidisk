@@ -116,8 +116,8 @@ extension Browser {
             return ClickableRow(
                 row([
                     radio, symbol(p.symbol, 18, problem == nil ? .controlAccentColor : .tertiaryLabelColor, width: 30),
-                    column([label(p.format.name, 13, .semibold, color), text(problem ?? p.note + (p.format == now ? " " + L("Current format.") : ""), 12)], spacing: 2),
-                ])
+                    column([label(p.format.name, 13, .semibold, color), text(problem ?? p.note, 12)], spacing: 2),
+                ] + (p.format == now ? [{ let l = label(L("Current"), 12, .regular, .secondaryLabelColor); keepSize(l); return l }()] : []))
             ) { choose(p) }
         }
         field.changed = {
