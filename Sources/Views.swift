@@ -239,10 +239,7 @@ final class DiskBar: NSView {
 
 final class PieceButton: ActionButton {
     var twice: () -> Void = {}, isChosen = false
-    override func mouseDown(with e: NSEvent) {
-        guard isEnabled else { return }
-        if e.clickCount == 2 { twice() } else { run() }
-    }
+    override func mouseDown(with e: NSEvent) { if e.clickCount == 2 { twice() } else { run() } }
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         if window == nil { twice = {} }

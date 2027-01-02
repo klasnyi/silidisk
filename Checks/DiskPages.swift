@@ -44,14 +44,15 @@ func checkDiskPages() {
     let leaving = stage(two) { w in
         w.eject = { _, _ in }
         w.open = { p, _ in opened.append(p.label) }
+        w.files = { _, p, _ in opened.append("files of \(p.label)") }
     }
     leaving.press(L("Eject"))
     click(leaving, 1)
     click(leaving, 1, 2)
-    check("while the disk is being ejected nothing on the page can be pressed", leaving.browser.busy && opened.isEmpty && leaving.all(PieceButton.self).allSatisfy { !$0.isEnabled }, "\(opened)")
+    check("while the disk is being ejected nothing on the page can be pressed", leaving.browser.busy && opened.isEmpty && leaving.browser.place == nil && leaving.all(PieceButton.self).allSatisfy { !$0.isEnabled }, "\(opened)")
     check("nor can files be let go there", leaving.all(DropPage.self).allSatisfy { $0.drop == nil })
     leaving.browser.openFiles(two, two.partitions[0], adding: ["/a"])
-    check("and no other work begins", !leaving.texts.contains(L("Opening the files on “\(archive)”")) && leaving.find(L("Eject")) != nil)
+    check("and no other work begins", opened.isEmpty, "\(opened)")
     s = stage(two)
     check("the strip can be used without the mouse: every piece is a button with a name, and it is told which is chosen", s.all(PieceButton.self).allSatisfy { $0.acceptsFirstResponder && $0.accessibilityLabel()?.isEmpty == false } && s.all(PieceButton.self).map { $0.accessibilityValue() as? Bool } == [true, false, false])
     s.all(PieceButton.self)[1].performClick(nil)
@@ -87,7 +88,7 @@ func checkDiskPages() {
     put = []
     // The mouse over the strip: the chosen partition takes files, the others would only seem to.
     s = taking(.init(things: [], whole: true, free: 1, onlyRead: nil))
-    let page = s.all(DropPage.self)[0], file = FileManager.default.temporaryDirectory.appending(path: "let go.txt")
+    let page = s.all(DropPage.self)[0], file = FileManager.default.temporaryDirectory.appending(path: "let go \(UUID().uuidString).txt")
     FileManager.default.createFile(atPath: file.path, contents: Data())
     func over(_ v: NSView) -> Dragged { Dragged(v.convert(NSPoint(x: 20, y: 20), to: nil), [file]) }
     let strip = s.all(PieceButton.self)
@@ -151,6 +152,12 @@ func checkDiskPages() {
     s = erases(card)
     s.press(L("Erase All Files…"))
     check("a format macOS does not know cannot stay: the person chooses one", s.browser.page == .choice && s.find(L("Next")) != nil && s.find(L("Keep files")) == nil)
+
+    s = stage(movie)
+    s.browser.showChoice(two, .disk)
+    let choosing = s.browser.page
+    s.browser.eraseFiles(two, .disk)
+    check("a disk that has gone: neither its format can be chosen nor its files erased", choosing == .disk && s.browser.page == .disk && s.browser.shown?.id == movie.id)
 
     // Another format with the files.
     var kept: [Job] = []
