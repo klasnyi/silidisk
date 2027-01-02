@@ -96,6 +96,7 @@ extension OpenFiles {
 extension Browser {
     /// Asks for the password and opens the page. `adding`: files from this Mac that have been let go on the page of the disk.
     func openFiles(_ d: Disk, _ p: Partition, adding: [String] = []) {
+        guard !busy else { return }
         turn(.work, d)
         message("key.fill", .controlAccentColor, L("Opening the files on “\(p.name)”"), p.isOpened ? L("The partition won’t be available in Finder during this time.") : L("Enter an administrator password for this Mac in the macOS window. It’s required to write to NTFS. Silidisk doesn’t receive the password."), [])
         work.files(d, p) { [unowned self] answer, now in

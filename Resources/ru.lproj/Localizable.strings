@@ -473,3 +473,6 @@
 "I understand that all files on the partitions %@ will be deleted" = "Я понимаю, что все файлы на разделах %@ будут удалены";
 "“%@”" = "«%@»";
 "Change Disk Format…" = "Изменить формат диска…";
+"This Mac has started up from this disk. It can’t be ejected or erased." = "С этого диска загружен Mac. Извлечь или стереть его нельзя.";
+"Current format." = "Текущий формат.";
+"The files can’t be kept: the partition isn’t mounted, or the disk has several partitions or volumes." = "Сохранить файлы нельзя: раздел не подключён либо на диске несколько разделов или томов.";

@@ -57,15 +57,14 @@ final class FilesPage: NSObject {
             guard browser.filesPage === self, carrier == nil, mine == reading else { return }
             // An event about the disk may have come in the middle of the work.
             guard browser.disks.contains(where: { $0.id == disk.id }) else { return browser.forgetFiles() }
+            let dropped = coming
+            coming = []  // whatever the answer is: later nobody waits for them
             switch answer {
             case .success(let l):
                 (way, look, files.onlyRead) = (new, l, l.onlyRead)  // it may have been in another computer
                 look.things.sort { shown($0.name).localizedStandardCompare(shown($1.name)) == .orderedAscending }
                 show(p, select: select)
-                guard !coming.isEmpty else { return }
-                let new = coming
-                coming = []
-                if l.onlyRead == nil, l.whole { put(new) }
+                if !dropped.isEmpty, l.onlyRead == nil, l.whole { put(dropped) }
             case .failure:
                 if new.count > 1 { return read(p, way: new.dropLast()) }  // the folder is not there any more
                 (way, look) = (new, .init(things: [], whole: false, free: nil, onlyRead: files.onlyRead))

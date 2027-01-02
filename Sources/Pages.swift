@@ -27,6 +27,7 @@ extension Browser {
         var chosen = start
         var radios: [ActionButton] = []
         var size: SizeField?
+        var now: Format?  // what it is
         let table = text("", 12)
         let hint = text("", 12)
         let files = NSView()  // what becomes of them, and who asks for a password
@@ -39,16 +40,18 @@ extension Browser {
         case .disk:
             old = d.partitions.contains { $0.format == nil } || d.partitions.first?.label.isEmpty != false ? "" : d.name
             part = nil
-            about = L("“\(d.name)”, \(d.title)")
+            now = d.partitions.count == 1 ? d.partitions[0].format : nil
+            about = L("“\(d.name)”, \(d.title)") + (now.map { ", " + $0.name } ?? "")
         case .partition(let p):
             old = p.format == nil ? "" : p.label
             part = d.room(p).0
-            about = L("The partition “\(p.name)”, \(bytes(p.size))")
+            now = p.format
+            about = L("The partition “\(p.name)”, \(bytes(p.size))") + (now.map { ", " + $0.name } ?? "") + ". " + d.title
         case .gap(let g):
             old = ""
             part = g.size
             size = SizeField(g.size)
-            about = L("New partition on the disk “\(d.name)”")
+            about = L("New partition on the disk “\(d.name)”") + ". " + d.title
         }
         // FAT32 takes only Latin letters. The person has not chosen the old name now, so it is not an error of theirs: it is changed for them.
         var own = oldName ?? old, isOwn = oldName != nil
@@ -61,13 +64,14 @@ extension Browser {
             case .gap(let g): .create(g, size?.size ?? 0, chosen, typed())
             }
         }
-        func stays() -> Bool { self.keeps && chosen != .windows && job().source(d)?.used != nil }
+        func stays() -> Bool { self.keeps && chosen != .windows && job().source(shown ?? d)?.used != nil }
         func check() {
             let wrongSize = size != nil && size!.size == nil
             let problem =
                 wrongSize ? L("Allowed size: from \(bytes(Gap.least)) to \(bytes(part ?? 0)).") : chosen.nameProblem(typed())
             let name = chosen.diskName(typed())
-            next.isEnabled = problem == nil && job().suits(d)
+            // With the files kept there is nothing to do where the format is the same.
+            next.isEnabled = problem == nil && job().suits(d) && !(stays() && chosen.format == now)
             hint.stringValue =
                 problem
                 ?? (chosen == .tv && !isOwn && field.stringValue != own
@@ -76,16 +80,16 @@ extension Browser {
             hint.textColor = problem == nil ? .secondaryLabelColor : .systemRed
             hint.isHidden = hint.stringValue.isEmpty
             // A coloured button that cannot be pressed has no readable title.
-            next.bezelColor = next.isEnabled && stays() ? .controlAccentColor : nil
+            next.bezelColor = next.isEnabled && next.keyEquivalent.isEmpty ? .controlAccentColor : nil
         }
         func showFiles() {
             files.subviews.forEach { $0.removeFromSuperview() }
-            let boxes = filesBoxes(d, job()) { showFiles() }
+            let boxes = filesBoxes(shown ?? d, job(), keeping: keeps) { showFiles() }
             if !boxes.isEmpty { pin(column(boxes, spacing: 14), to: files, NSEdgeInsets()) }
             files.isHidden = boxes.isEmpty
             next.title = size != nil ? L("Create Partition") : stays() ? L("Change Format") : L("Next")
             // No Return key where the work begins at once: pressed twice, it would leave this page unread.
-            next.keyEquivalent = stays() ? "" : "\r"
+            next.keyEquivalent = stays() || size != nil ? "" : "\r"
             check()
         }
         func choose(_ p: Purpose) {
@@ -112,7 +116,7 @@ extension Browser {
             return ClickableRow(
                 row([
                     radio, symbol(p.symbol, 18, problem == nil ? .controlAccentColor : .tertiaryLabelColor, width: 30),
-                    column([label(p.format.name, 13, .semibold, color), text(problem ?? p.note, 12)], spacing: 2),
+                    column([label(p.format.name, 13, .semibold, color), text(problem ?? p.note + (p.format == now ? " " + L("Current format.") : ""), 12)], spacing: 2),
                 ])
             ) { choose(p) }
         }
@@ -126,6 +130,7 @@ extension Browser {
             // Files may have been put on it since this page was opened.
             let now = shown ?? d
             let job = job().on(now) ?? job()
+            typedName = isOwn ? field.stringValue : nil
             guard size == nil else { return showWork(now, job) }
             if stays() { showKeepWork(now, job) } else { showConsent(now, job) }
         }
@@ -152,6 +157,7 @@ extension Browser {
                 files,
             ] + (asks == .disk ? [details] : []),
             right: [button(L("Cancel")) { [unowned self] in showDisk(shown ?? d) }, next])
+        refresh = showFiles
     }
 
     /// Who will ask for a password in the middle of the work, and what for.
@@ -227,13 +233,14 @@ extension Browser {
         var will: [String]
         switch job {
         case .erase(let p, _):
-            title = L("Erase the disk “\(d.name)”?")
+            // The disk has the name of its first partition, and here all of them are meant.
+            let whole = d.partitions.count > 1 && !d.model.isEmpty ? d.model : d.name
+            title = L("Erase the disk “\(whole)”?")
             doing = L("Erase Disk")
             warning = L("All files on the disk will be permanently deleted")
-            // The disk has the name of its first partition, and here all of them are meant.
             promise = (2...3).contains(d.partitions.count)
                 ? L("I understand that all files on the partitions \(d.partitions.map { L("“\($0.name)”") }.joined(separator: ", ")) will be deleted")
-                : L("I understand that all files on the disk “\(d.name)” will be deleted")
+                : L("I understand that all files on the disk “\(whole)” will be deleted")
             if was.isEmpty { was = [L("macOS found no partitions on this disk.")] }
             will = [L("Empty disk. \(p.title).")]
         case .format(let x, let p, _):
@@ -281,7 +288,7 @@ extension Browser {
             fill: .systemRed.withAlphaComponent(0.1))
         let back: [NSView]
         if let purpose = job.purpose, comesBack {
-            back = [button(L("Back")) { [unowned self] in showChoice(shown ?? d, target, purpose, name: job.typed, keeps: keeps) }]
+            back = [button(L("Back")) { [unowned self] in showChoice(shown ?? d, target, purpose, name: typedName, keeps: keeps) }]
         } else {
             back = []
         }
@@ -384,7 +391,7 @@ extension Browser {
         }
         let close = button(L("Close")) { [unowned self] in if here { showDisk(shown ?? d) } else { start() } }
         if case .erase = job, here {
-            let again = primary(button(L("Repeat")) { [unowned self] in showChoice(shown ?? d, .disk) })
+            let again = primary(button(L("Repeat")) { [unowned self] in showConsent(shown ?? d, job) })
             return message("xmark.circle.fill", .systemRed, title, t.words(job), [close, again])
         }
         if case .resize(let p, _) = job, here {

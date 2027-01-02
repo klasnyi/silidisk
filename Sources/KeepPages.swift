@@ -3,9 +3,12 @@ import AppKit
 /// Another format with the files kept: the consent, the work step by step, what stands in the way, and files waiting on this Mac.
 extension Browser {
     /// What becomes of the files when the format changes: whether they stay, what does not come back, and the passwords on the way.
-    func filesBoxes(_ d: Disk, _ job: Job, _ changed: @escaping () -> Void) -> [NSView] {
+    /// `keeping`: the person has come to change the format, not to erase.
+    func filesBoxes(_ d: Disk, _ job: Job, keeping: Bool, _ changed: @escaping () -> Void) -> [NSView] {
         guard !job.isNew else { return [passwordNote(d, job)].compactMap { $0 } }
-        guard let p = job.source(d), let purpose = job.purpose, let used = p.used else { return [] }
+        guard let p = job.source(d), let purpose = job.purpose, let used = p.used else {
+            return keeping ? [box([row([symbol("tray.and.arrow.down", 18, width: 28), text(L("The files can’t be kept: the partition isn’t mounted, or the disk has several partitions or volumes."))])])] : []
+        }
         guard purpose != .windows else {
             return [box([row([symbol("tray.and.arrow.down", 18, width: 28), text(L("Keeping files when changing to NTFS isn’t supported yet."))])])]
         }

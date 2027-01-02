@@ -140,11 +140,12 @@ final class DiskBar: NSView {
             let b = PieceButton(title: "", target: nil, action: #selector(ActionButton.fire))
             b.target = b
             b.isTransparent = true
-            b.run = { pressed?(i, false, NSApp.currentEvent?.type == .keyDown) }
+            b.run = { pressed?(i, false, NSApp.currentEvent?.type != .leftMouseDown) }
             b.twice = { pressed?(i, true, false) }
             b.setAccessibilityLabel(words[i])
             b.setAccessibilityRole(.radioButton)
             b.setAccessibilityValue(i == chosen)
+            b.isChosen = i == chosen
             addSubview(b)
             return b
         }
@@ -237,8 +238,11 @@ final class DiskBar: NSView {
 }
 
 final class PieceButton: ActionButton {
-    var twice: () -> Void = {}
-    override func mouseDown(with e: NSEvent) { if e.clickCount == 2 { twice() } else { run() } }
+    var twice: () -> Void = {}, isChosen = false
+    override func mouseDown(with e: NSEvent) {
+        guard isEnabled else { return }
+        if e.clickCount == 2 { twice() } else { run() }
+    }
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         if window == nil { twice = {} }
@@ -284,15 +288,22 @@ final class DropPage: NSView {
     private func paths(_ s: NSDraggingInfo) -> [String] {
         (s.draggingPasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []).map(\.path)
     }
-    override func draggingEntered(_ s: NSDraggingInfo) -> NSDragOperation {
-        isOver = drop != nil && !paths(s).isEmpty
-        return isOver ? .copy : []
+    /// Over another partition in the strip nothing is taken: the files would go to the chosen one, not to that.
+    private func takes(_ s: NSDraggingInfo) -> Bool {
+        let under = superview.flatMap { hitTest($0.convert(s.draggingLocation, from: nil)) } as? PieceButton
+        return drop != nil && under?.isChosen != false && !paths(s).isEmpty
+    }
+    override func draggingEntered(_ s: NSDraggingInfo) -> NSDragOperation { draggingUpdated(s) }
+    override func draggingUpdated(_ s: NSDraggingInfo) -> NSDragOperation {
+        let may = takes(s)
+        if may != isOver { isOver = may }
+        return may ? .copy : []
     }
     override func draggingExited(_: NSDraggingInfo?) { isOver = false }
     override func draggingEnded(_: NSDraggingInfo) { isOver = false }
     override func performDragOperation(_ s: NSDraggingInfo) -> Bool {
+        guard let drop, takes(s) else { return false }
         let all = paths(s)
-        guard let drop, !all.isEmpty else { return false }
         // Finder waits for the answer, and the page changes.
         DispatchQueue.main.async { drop(all) }
         return true

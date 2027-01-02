@@ -292,7 +292,7 @@ func checkGuards() {
     repeated.browser.update(later)
     repeated.wait(0.1)
     repeated.press(L("Repeat"))
-    repeated.press(L("Next"))
+    check("repeated: the same is asked once more, and not begun", repeated.find(L("Erase Disk"))?.isEnabled == false)
     check(
         "files copied after a failure are seen when it is repeated",
         repeated.texts.contains { $0.contains("PHOTOS") } && repeated.texts.contains { $0.contains("WORK") }, "\(repeated.texts)")

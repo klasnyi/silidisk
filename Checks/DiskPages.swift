@@ -29,10 +29,34 @@ func checkDiskPages() {
     check("NTFS in Finder by the other button; exFAT in Finder by the main one, and there is no other", opened == ["Finder \(archive)", "Finder \(exchange)"] && s.count(L("Open in Finder")) == 0, "\(opened)")
     opened = []
     s = opens(two)
-    s.all(PieceButton.self)[1].twice()
-    s.all(PieceButton.self)[2].twice()
+    /// As the mouse does it, past everything the buttons are asked by the checks themselves.
+    func click(_ s: Stage, _ n: Int, _ times: Int = 1) {
+        let b = s.all(PieceButton.self)[n], at = b.convert(NSPoint(x: 20, y: 20), to: nil)
+        b.mouseDown(with: NSEvent.mouseEvent(with: .leftMouseDown, location: at, modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil, eventNumber: 0, clickCount: times, pressure: 1)!)
+        s.wait(0.05)
+    }
+    click(s, 1, 2)
+    click(s, 2, 2)
     check("two clicks on a partition open it, on free space nothing", opened == ["Finder \(exchange)"], "\(opened)")
+    click(s, 1)
+    check("one click chooses it", s.browser.place == two.partitions[1].start && opened.count == 1)
+    opened = []
+    let leaving = stage(two) { w in
+        w.eject = { _, _ in }
+        w.open = { p, _ in opened.append(p.label) }
+    }
+    leaving.press(L("Eject"))
+    click(leaving, 1)
+    click(leaving, 1, 2)
+    check("while the disk is being ejected nothing on the page can be pressed", leaving.browser.busy && opened.isEmpty && leaving.all(PieceButton.self).allSatisfy { !$0.isEnabled }, "\(opened)")
+    check("nor can files be let go there", leaving.all(DropPage.self).allSatisfy { $0.drop == nil })
+    leaving.browser.openFiles(two, two.partitions[0], adding: ["/a"])
+    check("and no other work begins", !leaving.texts.contains(L("Opening the files on “\(archive)”")) && leaving.find(L("Eject")) != nil)
+    s = stage(two)
     check("the strip can be used without the mouse: every piece is a button with a name, and it is told which is chosen", s.all(PieceButton.self).allSatisfy { $0.acceptsFirstResponder && $0.accessibilityLabel()?.isEmpty == false } && s.all(PieceButton.self).map { $0.accessibilityValue() as? Bool } == [true, false, false])
+    s.all(PieceButton.self)[1].performClick(nil)
+    s.wait(0.05)
+    check("chosen from the keyboard: it goes on from there", s.window.firstResponder === s.all(PieceButton.self)[1])
 
     // Files let go on the page.
     func drops(_ s: Stage) -> Bool { s.all(DropPage.self).contains { $0.drop != nil } }
@@ -61,6 +85,22 @@ func checkDiskPages() {
     s.wait(0.3)
     check("files let go are copied once the disk is open, and only once", put == [["/film.mov"]] && s.browser.filesPage != nil, "\(put)")
     put = []
+    // The mouse over the strip: the chosen partition takes files, the others would only seem to.
+    s = taking(.init(things: [], whole: true, free: 1, onlyRead: nil))
+    let page = s.all(DropPage.self)[0], file = FileManager.default.temporaryDirectory.appending(path: "let go.txt")
+    FileManager.default.createFile(atPath: file.path, contents: Data())
+    func over(_ v: NSView) -> Dragged { Dragged(v.convert(NSPoint(x: 20, y: 20), to: nil), [file]) }
+    let strip = s.all(PieceButton.self)
+    check("files over the chosen partition and over the page are taken, over another partition and free space not", page.draggingEntered(over(strip[0])) == .copy && page.draggingUpdated(over(page)) == .copy && page.draggingUpdated(over(strip[1])) == [] && page.draggingUpdated(over(strip[2])) == [])
+    check("let go over another partition: nothing happens", !page.performDragOperation(over(strip[1])))
+    _ = page.performDragOperation(over(strip[0]))
+    s.wait(0.3)
+    check("let go over the chosen one: they are copied", put == [[file.path]], "\(put)")
+    put = []
+    let refused = stage(two) { w in w.files = { _, _, done in done(.failure(Trouble.password), [two]) } }
+    refused.all(DropPage.self)[0].drop!(["/film.mov"])
+    refused.wait(0.1)
+    check("no password: it is said, and the page is as before", refused.browser.page == .disk && refused.texts.contains(L("The files couldn’t be opened")))
     for look in [OpenFiles.Look(things: [], whole: true, free: 1, onlyRead: .asleep), .init(things: [], whole: false, free: 1, onlyRead: nil)] {
         s = taking(look)
         s.all(DropPage.self)[0].drop!(["/film.mov"])
@@ -95,6 +135,19 @@ func checkDiskPages() {
     s = erases(nameless)
     s.press(L("Erase All Files…"))
     check("no name: one is given, as with a new disk", s.all(DiskBar.self).last?.accessibilityLabel()?.contains(Purpose.both.anyName) == true, "\(s.texts)")
+    for old in [Format.hfs, .fat] {
+        var d = movie
+        d.partitions[0].format = old
+        s = erases(d)
+        s.press(L("Erase All Files…"))
+        check("\(old.name), which the app does not make: nobody finds another format there without having chosen it", s.browser.page == .choice && s.find(L("Next")) != nil && s.find(L("Keep files")) == nil && s.find(old == .hfs ? "APFS" : "FAT32")?.state == .on)
+    }
+    var many = crowded
+    many.partitions.removeLast()
+    s = erases(many)
+    s.press(L("Erase Whole Disk…"))
+    s.press(L("Next"))
+    check("many partitions: the disk is not called by the first of them", s.find(agreement(many.model)) != nil && s.texts.contains(L("Erase the disk “\(many.model)”?")), "\(s.texts)")
     s = erases(card)
     s.press(L("Erase All Files…"))
     check("a format macOS does not know cannot stay: the person chooses one", s.browser.page == .choice && s.find(L("Next")) != nil && s.find(L("Keep files")) == nil)
@@ -108,11 +161,31 @@ func checkDiskPages() {
     s.press("NTFS")
     check("to NTFS they cannot be kept: it is said so, and the next page asks", s.find(L("Keep files")) == nil && s.texts.contains(L("Keeping files when changing to NTFS isn’t supported yet.")) && s.find(L("Change Format")) == nil && s.find(L("Next")) != nil)
     s.press("exFAT")
+    var ready = fromWindows
+    ready.partitions[0].format = .exFAT
+    let same = keeps(ready)
+    same.press(L("Change Format…"))
+    check("the format it has is marked, and with the files kept there is nothing to begin", same.find(L("Change Format"))?.isEnabled == false && same.texts.contains { $0.hasSuffix(L("Current format.")) })
+    same.press("FAT32")
+    check("another one: now there is", same.find(L("Change Format"))?.isEnabled == true)
+    var away = fromWindows
+    away.partitions[0].mounts = []
+    let late = keeps(away)
+    late.press(L("Change Format…"))
+    check("not connected yet: it is said why the files cannot stay", late.find(L("Keep files")) == nil && late.find(L("Next")) != nil && late.texts.contains(L("The files can’t be kept: the partition isn’t mounted, or the disk has several partitions or volumes.")))
+    late.browser.update([fromWindows])
+    late.wait(0.1)
+    check("connected meanwhile: now they can, on the same page", late.find(L("Keep files"))?.state == .on && late.find(L("Change Format")) != nil && late.find(L("Next")) == nil)
     s.press(L("Keep files"))
     s.press(L("Next"))
     check("the tick is taken off: nothing is begun, it is asked", kept.isEmpty && s.find(L("Erase Disk"))?.isEnabled == false)
     s.press(L("Back"))
     check("back: the tick is as the person has left it", s.find(L("Keep files"))?.state == .off)
+    s.press("FAT32")
+    s.press(L("Next"))
+    s.press(L("Back"))
+    s.press("exFAT")
+    check("back: a name the app has changed is not taken for one that was typed", s.all(NameField.self)[0].stringValue == movies)
     s.press(L("Keep files"))
     s.press(L("Change Format"))
     check("the files stay: the work begins at once", kept == [.erase(.both, movies)], "\(kept)")
@@ -162,9 +235,14 @@ func checkDiskPages() {
     s.press(L("Erase All Files…"))
     s.press(agreement(movies))
     s.press(L("Erase Disk"))
-    _ = s.wait(for: L("The disk “\(movies)” is ready to use"), 5)
+    check("ready", s.wait(for: L("The disk “\(movies)” is ready to use"), 5))
     s.press(L("Eject"))
-    check("ready: it can be ejected from there", s.browser.page != .result || s.texts.contains(L("The disk “\(movies)” can be disconnected")), "\(s.texts)")
+    s.press(L("Try Again"))  // the first time somebody holds it
+    check("and it can be ejected from there", s.wait(for: L("The disk “\(movies)” can be disconnected"), 5), "\(s.texts)")
+    s = stage(two)
+    s.choose(L("Free space"))
+    s.press(L("Create Partition…"))
+    check("a partition is not created by Return: pressed twice, it would leave the page unread", s.find(L("Create Partition"))?.keyEquivalent == "")
     let half = toResize
     s = Stage("", [half], sampleWork([half], 0.05))
     s.press(L("Change Partition Size…"), of: 0)
@@ -184,4 +262,28 @@ func checkDiskPages() {
     s.press(L("Eject"))
     s.wait(0.3)
     check("from the page of files: they are closed, then the disk is ejected", ejected == 1 && s.browser.filesPage == nil && s.texts.contains(L("The disk “\(archive)” can be disconnected")), "\(ejected) \(s.texts)")
+}
+
+/// Files held by the mouse over a point of the window.
+private final class Dragged: NSObject, NSDraggingInfo {
+    let draggingLocation: NSPoint, draggingPasteboard = NSPasteboard.withUniqueName()
+    init(_ at: NSPoint, _ files: [URL]) {
+        draggingLocation = at
+        super.init()
+        draggingPasteboard.clearContents()
+        draggingPasteboard.writeObjects(files.map { $0 as NSURL })
+    }
+    var draggingDestinationWindow: NSWindow? { nil }
+    var draggingSourceOperationMask: NSDragOperation { .copy }
+    var draggedImageLocation: NSPoint { draggingLocation }
+    var draggedImage: NSImage? { nil }
+    var draggingSource: Any? { nil }
+    var draggingSequenceNumber: Int { 0 }
+    func slideDraggedImage(to _: NSPoint) {}
+    var draggingFormation: NSDraggingFormation = .none
+    var animatesToDestination = false
+    var numberOfValidItemsForDrop = 1
+    func enumerateDraggingItems(options _: NSDraggingItemEnumerationOptions, for _: NSView?, classes _: [AnyClass], searchOptions _: [NSPasteboard.ReadingOptionKey: Any], using _: (NSDraggingItem, Int, UnsafeMutablePointer<ObjCBool>) -> Void) {}
+    var springLoadingHighlight: NSSpringLoadingHighlight { .none }
+    func resetSpringLoading() {}
 }

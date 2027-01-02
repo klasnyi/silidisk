@@ -109,7 +109,7 @@ extension Browser {
         show(body, right: [button(L("Cancel")) { [unowned self] in showDisk(shown ?? d) }, go])
         if byMac, known == nil {
             work.least(p) { [weak self] said in
-                guard let self, page == .choice, target == .partition(p), let said else { return }
+                guard let self, page == .choice, field.window != nil, let said else { return }
                 let sure = self.least(p, said + said / 10)
                 if sure != least { showSize(d, p, least: sure, size: field.size) }
             }

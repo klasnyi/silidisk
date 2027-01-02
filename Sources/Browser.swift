@@ -111,6 +111,8 @@ final class Browser: NSSplitViewController {
     var notice: Notice?
     var shown: Disk?, consent: Job?, target = Target.disk
     var place: Int64?  // where the chosen partition or free place begins
+    var refresh: (() -> Void)?  // the disk has changed while its format is being chosen
+    var typedName: String?  // by the person, on that page
     var comesBack = false  // from the consent one may go back to the choice of the format
     var keeps = true, kept: Kept?, problem: KeepTrouble.Problem?, waiting: [Kept]  // files of disks that are on this Mac
     var busy: Bool { page == .work }
@@ -143,6 +145,8 @@ final class Browser: NSSplitViewController {
 
     /// Something has happened to the disks.
     func update(_ all: [Disk]) {
+        // A menu is open or a slider is being moved: made anew now, the page would leave the person with nothing in the hand.
+        guard RunLoop.main.currentMode != .eventTracking else { return RunLoop.main.perform(inModes: [.default]) { [weak self] in self?.update(all) } }
         let new = all.filter { $0.id != ejected }  // a late event may still tell about it
         forgetGone(new)
         guard new != disks else { return }
@@ -154,6 +158,7 @@ final class Browser: NSSplitViewController {
         switch page {
         case .empty, .result:
             if let added, now == nil { return showDisk(added) }
+            if let now { shown = now }
         case .disk, .choice, .consent:
             guard let now else { return start() }
             if page == .disk, now != shown { return showDisk(now, notice) }
@@ -163,6 +168,7 @@ final class Browser: NSSplitViewController {
                 return showConsent(now, job)
             }
             shown = now
+            if page == .choice { refresh?() }
         case .kept:
             guard let kept else { break }
             // What was wrong is about this disk as it was.
@@ -193,6 +199,7 @@ final class Browser: NSSplitViewController {
         page = p
         shown = d
         if p != .kept { kept = nil }
+        refresh = nil
         if p != .secret, p != .work { lock = nil }
         sidebar.locked = p == .work
         sidebar.update(disks, waiting, selected: d)
@@ -208,13 +215,16 @@ final class Browser: NSSplitViewController {
 
     func open(_ p: Partition) {
         work.open(p) { [unowned self] opened in
-            if !opened, page != .work, let d = shown, d.partitions.contains(where: { $0.bsd == p.bsd }) { showDisk(d, .closed) }
+            guard !opened, page == .disk || page == .result, let d = shown, d.partitions.contains(where: { $0.bsd == p.bsd }) else { return }
+            place = p.start
+            showDisk(d, .closed)
         }
     }
 
     func eject(_ d: Disk) {
         func freeze(_ v: NSView) {
             (v as? NSButton)?.isEnabled = false
+            (v as? DropPage)?.drop = nil
             v.subviews.forEach(freeze)
         }
         turn(.work, d)

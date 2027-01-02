@@ -20,6 +20,7 @@ extension Browser {
         var body: [NSView] = [header(d, alone ? piece?.partition.map { nameView(d, $0, 22, naming) } : nil, eject)]
         if let n { body.append(noticeBox(d, n)) }
         let bar = DiskBar(pieces, chosen: alone ? nil : chosen) { [unowned self] i, twice, keyboard in
+            guard page == .disk || naming && page == .choice else { return }
             let p = pieces[i].partition
             if twice { if let p, page == .disk { openAny(d, p) } } else if i != chosen || naming {
                 place = pieces[i].start
@@ -36,7 +37,7 @@ extension Browser {
         case nil: body.append(box([bareCard(d)]))
         }
         if d.locked {
-            body.append(box([row([symbol("lock.fill", 18, width: 28), text(L("The built-in disk of this Mac. It can’t be ejected or erased."), 13, .labelColor)])]))
+            body.append(box([row([symbol("lock.fill", 18, width: 28), text(d.kind == .builtIn ? L("The built-in disk of this Mac. It can’t be ejected or erased.") : L("This Mac has started up from this disk. It can’t be ejected or erased."), 13, .labelColor)])]))
         } else if let why = limits(d) {
             body.append(box([text(why)]))
         }
@@ -209,7 +210,7 @@ extension Browser {
         if d.changes(p) { openFiles(d, p) } else { open(p) }
     }
 
-    /// The format and the name stay, only the files go. Where they cannot stay, the person chooses them first.
+    /// The format and the name stay, only the files go. Where they cannot stay, the person chooses them first: the app makes no Mac OS Extended and no old FAT.
     func eraseFiles(_ asked: Disk, _ asks: Target) {
         guard let d = disks.first(where: { $0.id == asked.id }) else { return start() }
         target = asks
@@ -218,7 +219,8 @@ extension Browser {
         if let p, let purpose = p.format?.purpose, !p.isDisguised {
             let name = purpose.nameProblem(p.label) == nil ? p.label : purpose.anyName
             let job: Job = asks == .disk ? .erase(purpose, name) : .format(p, purpose, name)
-            if job.suits(d) { return showConsent(d, job) }
+            if purpose.format == p.format, job.suits(d) { return showConsent(d, job) }
+            return showChoice(d, asks, purpose, keeps: false)
         }
         showChoice(d, asks, keeps: false)
     }
