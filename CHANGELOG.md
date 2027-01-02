@@ -1,5 +1,17 @@
 # Changes
 
+## 0.8
+
+- **A new page of a disk.** Click a partition in the strip to choose it. One button opens it, everything else is in the menu “More”, and nothing that deletes files is beside what opens them. With six partitions there are three buttons on the page instead of 27
+- “Open” shows the files where they can be changed: for NTFS and for disks locked with BitLocker in the app, for the others in Finder. Files can be dragged onto the page of such a disk
+- **A format is chosen by its name**: exFAT, FAT32, APFS or NTFS, with the devices that open it below. Before, it was “for a TV or a car stereo”
+- When the files stay, the format is changed from one page instead of two. A name that FAT32 does not take is changed for you, “КИНО” to “KINO”. If a file is too large for FAT32, another format can be chosen at once
+- “Erase All Files…” is apart from “Change Format…”: the format and the name stay, only the files go. Before, one button did both, and said that it deletes files even when it would keep them
+- “Divide Disk…” offers half of the disk, and when it is done, a partition can be created in the free space at once
+- The name of a partition is changed where it stands. “Eject” is on the page of files and where a work ends
+- A partition whose format macOS does not know is told apart by the partition table: one that may be locked by Windows, and one of Linux. A disk without a name is called by its model
+- Every text has been written anew, in English and Russian: shorter, and with one word for one thing
+
 ## 0.7
 
 - **Files on exFAT and FAT32 behind BitLocker can be changed.** “Change Files…” adds, replaces, renames and deletes them on every disk the app has unlocked, as on NTFS so far. If such a disk is pulled out in the middle, the files that were there are whole, and “Change Files…” puts the disk in order the next time; with less than about 2 MB free, Windows may have to check it

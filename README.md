@@ -1,16 +1,16 @@
 # Silidisk
 
-All your flash drives and external disks in one window, on a Mac with Apple Silicon: what is on them, which app keeps them busy, partitions and their sizes, files on NTFS, which macOS itself only reads, disks locked with BitLocker, and formatting for Windows, a Mac or a TV.
+All your flash drives and external disks in one window, on a Mac with Apple Silicon: what is on them, which app keeps them busy, partitions and their sizes, files on NTFS, which macOS itself only reads, disks locked with BitLocker, and formatting as exFAT, FAT32, APFS or NTFS.
 Free and open source under the [MIT license](LICENSE), under 5 MB to download.
 
 ![Silidisk: a disk with two partitions and free space, and the page that makes its NTFS partition smaller](docs/silidisk.jpg)
 
 ## What it does
 
-- **Shows every disk**: model, size, partitions, formats, space used. The disk of the Mac itself is there under a lock: the app cannot eject or erase it.
-- **Formats a disk by its purpose**: for Windows and Mac (exFAT), for a TV or a car stereo (FAT32), only for Mac (APFS), only for Windows (NTFS). The right partition table, MBR or GPT, is chosen for you.
+- **Shows every disk**: model, size, partitions, formats, space used. Click a partition in the strip to choose it: “Open” shows its files, everything else is under “More”. The disk of the Mac itself is there under a lock: the app cannot eject or erase it.
+- **Formats a disk** as exFAT (Windows and macOS), FAT32 (most devices, including older ones), APFS (macOS) or NTFS (Windows), and says which devices open it. The right partition table, MBR or GPT, is chosen for you.
 - **Changes partitions one by one**: creates them in free space, deletes, renames, gives another format. The files on the other partitions stay.
-- **Changes the size of a partition with its files on it**: NTFS, exFAT, FAT32, APFS and Mac OS Extended. To divide a flash drive in two, make its only partition smaller and create another one in the free space. How it is done is described below.
+- **Changes the size of a partition with its files on it**: NTFS, exFAT, FAT32, APFS and Mac OS Extended. To divide a flash drive in two, choose “Divide Disk…” and create another partition in the free space. How it is done is described below.
 - **Changes the format and keeps the files**: from NTFS, exFAT, FAT32, APFS or Mac OS Extended to exFAT, FAT32 or APFS, a whole disk or one partition. How it is done is described below.
 - **Changes files on NTFS**: adds, replaces, renames and deletes them, makes folders, copies to the Mac and back, also by dragging to and from Finder. How it is done is described below.
 - **Opens disks locked with BitLocker** in Windows, with the password or the recovery key: Finder reads the files, and they can be changed in the app. How it is done is described below.
@@ -25,7 +25,7 @@ A partition is closed first, and if an app has files open on it, nothing happens
 
 - **Save to NTFS from other programs.** Files there are changed in the window of the app. A document on such a disk opens in its program, but to change it, copy it to the Mac and back.
 - Move the beginning of a partition: it can only take free space right behind it. An NTFS partition cannot be smaller than the place where Windows keeps the list of files and its log, about 3 GB from the start on most disks.
-- Keep the files when the new format is NTFS, when a whole disk has several partitions or more than one hidden, or when an APFS partition has several volumes. There is no “Keep the files” on the page then, and formatting erases them.
+- Keep the files when the new format is NTFS, when a whole disk has several partitions or more than one hidden, or when an APFS partition has several volumes. There is no “Keep files” on the page then, and formatting erases them.
 - Format one partition for a Mac on a disk with the old partition table, MBR: macOS loses such a partition. The whole disk can be formatted for a Mac.
 - Create a partition before the first one on a disk with GPT, or change single partitions where Windows has made logical ones.
 - NTFS on disks with 4096-byte sectors, FAT32 larger than 2 TB, names of partitions other than Latin in FAT32.
@@ -54,7 +54,7 @@ The other partitions of the disk do not change by a byte. For NTFS they are disc
 
 ## Files on NTFS
 
-“Change Files…” at a partition with NTFS opens its files. macOS asks for the password of an administrator, and until you click “Done” Finder does not show this partition; the others stay.
+“Open” at a partition with NTFS opens its files in the app; you can also drag files onto the page of the disk. macOS asks for the password of an administrator, and until you click “Done” Finder does not show this partition; the others stay.
 
 - Folders with the same name become one. About every file with a name that is taken you are asked: replace, skip or keep both. A package, like an app or a photo library, is one file for this: it is skipped or kept beside.
 - A file gets its name on the disk when it is whole. Until then it lies in a folder of the app, `.silidisk-files-…`, and if the disk is pulled out in the middle, the app clears it the next time. An old file goes only when the new one is in its place, so replacing needs room for both.
@@ -66,11 +66,11 @@ The other partitions of the disk do not change by a byte. For NTFS they are disc
 
 ## Disks locked with BitLocker
 
-macOS does not know such disks at all: the app shows “The format is not recognised” and the button “Open with a Password…”. Type the password or the 48 digits of the recovery key, and then, in a window of macOS, the password of an administrator of the Mac. If BitLocker is paused on the disk, or has no password yet, leave the field empty: it opens without one, as in Windows. Without the password of the Mac nobody is let to the disk, so the app cannot tell beforehand whether it is BitLocker. The exception is a flash drive with FAT32 that Windows has locked so that its older versions can read it: on a Mac it looks like a full one with a small program on it, and the app calls it what it is as soon as macOS has connected it.
+macOS does not know such disks at all: the app says that the partition may be protected by BitLocker, as far as the partition table tells it, and shows the button “Unlock…”. Type the password or the 48 digits of the recovery key, and then, in a window of macOS, the password of an administrator of the Mac. If BitLocker is paused on the disk, or has no password yet, leave the field empty: it opens without one, as in Windows. Without the password of the Mac nobody is let to the disk, so the app cannot tell beforehand whether it is BitLocker. The exception is a flash drive with FAT32 that Windows has locked so that its older versions can read it: on a Mac it looks like a full one with a small program on it, and the app calls it what it is as soon as macOS has connected it.
 
 - Finder gets the disk only for reading, whatever its format is, and only as long as the app is open. That is on purpose: macOS writes to the places where BitLocker keeps its keys as soon as they look free, and after that nobody could open the disk, with any password.
-- Files are changed with “Change Files…”, as on any NTFS disk, see above, whatever the format of the partition is. They are encrypted on the way. What would touch the places of BitLocker is refused, and the three copies of its records are compared before: if they differ, the disk is only read.
-- exFAT and FAT32 have no log by which a disk could be put in order after it was pulled out. While files are changed, the app keeps one of its own there, a hidden file of 2 MB, and deletes it when you are done. If the disk was pulled out, “Change Files…” puts it in order; with less than about 2 MB free there is no room for the log, and Windows may have to check the disk. A disk that was not ejected is checked as a whole before anything is written to it; if it is not in order, its files can only be copied from it. A disk that is marked as closed is taken at its word, as Windows and macOS do. Neither format has a place for the tags of Finder, and FAT32 takes no file of 4 GB or more. macOS keeps tags and icons there in hidden files beside yours, `._name`: when a file is renamed or deleted here, its own goes with it; a file that is replaced, or copied to the Mac, loses them.
+- Files are changed in the app, with “Open”, as on any NTFS disk, see above, whatever the format of the partition is. They are encrypted on the way. What would touch the places of BitLocker is refused, and the three copies of its records are compared before: if they differ, the disk is only read.
+- exFAT and FAT32 have no log by which a disk could be put in order after it was pulled out. While files are changed, the app keeps one of its own there, a hidden file of 2 MB, and deletes it when you are done. If the disk was pulled out, opening its files puts it in order; with less than about 2 MB free there is no room for the log, and Windows may have to check the disk. A disk that was not ejected is checked as a whole before anything is written to it; if it is not in order, its files can only be copied from it. A disk that is marked as closed is taken at its word, as Windows and macOS do. Neither format has a place for the tags of Finder, and FAT32 takes no file of 4 GB or more. macOS keeps tags and icons there in hidden files beside yours, `._name`: when a file is renamed or deleted here, its own goes with it; a file that is replaced, or copied to the Mac, loses them.
 - A disk that Windows has not finished locking or unlocking is refused: a part of it is encrypted and a part is not, and only Windows knows which. Connect it to that computer and wait for the end.
 - While a partition is open, the sizes, formats and names of the partitions of that disk cannot be changed: lock it first.
 - “Lock”, ejecting the disk in Finder or quitting the app locks it again. The password is not kept, the key is only in memory.
@@ -126,7 +126,7 @@ It downloads the engine for disks of Windows, builds it and puts the app into `b
 | `Sources/System.swift` | `diskutil`, ejecting, the password window, who keeps a disk busy |
 | `Sources/Watch.swift` | what happens when a disk is taken out in the middle: no other disk gets its number |
 | `Sources/Disk.swift` | formats, purposes, rules for names |
-| `Sources/Browser.swift`, `Pages.swift`, `KeepPages.swift`, `FilesPage.swift`, `FilesTable.swift`, `OpenFiles.swift`, `Layout.swift`, `Sidebar.swift`, `Views.swift` | the window |
+| `Sources/Browser.swift`, `DiskPage.swift`, `Pages.swift`, `KeepPages.swift`, `FilesPage.swift`, `FilesTable.swift`, `OpenFiles.swift`, `Layout.swift`, `Sidebar.swift`, `Views.swift` | the window |
 | `Checks/` | everything below |
 
 `./build.sh check` tries every condition of erasing on invented disks, then really erases disk images of its own, pulling some of them out in the middle; macOS is the judge.
